@@ -1,0 +1,119 @@
+package currency
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"baseprog/internal/core"
+)
+
+// symbolCreate/symbolUpdate/symbolDelete/symbolGet are currency's write
+// endpoints (svc.v1.currency.symbol-create/-update/-delete/-get) — the
+// admin panel's full CRUD over the catalog, replacing the old add-only
+// symbol-define. Every service.go endpoint before these was read-only;
+// like every svc.v1.* endpoint, they go through natsapi with no auth of
+// their own (see ARCHITECTURE.md's admin-panel section) — the admin
+// panel calls them, but so could anything else reachable on the same
+// NATS server; that's an accepted, already-existing trust boundary, not
+// something new these endpoints introduce.
+//
+// Every write here does the same three things: validate, tell
+// s.catalog (Redis) to do it, then synchronously refresh the in-memory
+// index (Service.symbolIdx, Store.indexes) from a fresh LoadAll before
+// replying — so the very next request already sees it, no restart
+// needed. catalog_refresh_agent.go does the same refresh on a timer, for
+// changes made by another process.
+
+func (s *Service) symbolCreate(ctx context.Context, req []byte) ([]byte, error) {
+	var body SymbolRecord
+	if err := json.Unmarshal(req, &body); err != nil {
+		return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
+	}
+	rec, err := validateSymbol(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+	}
+	if err := s.catalog.Create(ctx, rec); err != nil {
+		if errors.Is(err, ErrSymbolAlreadyExists) {
+			return nil, fmt.Errorf("%w: symbol %q already exists", core.ErrBadRequest, rec.Symbol)
+		}
+		return nil, fmt.Errorf("create: %w", err)
+	}
+	if err := s.refreshCatalog(ctx); err != nil {
+		return nil, fmt.Errorf("created, but refreshing the live index failed: %w", err)
+	}
+	return json.Marshal(map[string]any{"created": true, "symbol": rec.Symbol})
+}
+
+func (s *Service) symbolUpdate(ctx context.Context, req []byte) ([]byte, error) {
+	var body SymbolRecord
+	if err := json.Unmarshal(req, &body); err != nil {
+		return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
+	}
+	rec, err := validateSymbol(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+	}
+	if err := s.catalog.Update(ctx, rec); err != nil {
+		if errors.Is(err, ErrSymbolNotFound) {
+			return nil, fmt.Errorf("%w: symbol %q not found", core.ErrNotFound, rec.Symbol)
+		}
+		return nil, fmt.Errorf("update: %w", err)
+	}
+	if err := s.refreshCatalog(ctx); err != nil {
+		return nil, fmt.Errorf("updated, but refreshing the live index failed: %w", err)
+	}
+	return json.Marshal(map[string]any{"updated": true, "symbol": rec.Symbol})
+}
+
+func (s *Service) symbolDelete(ctx context.Context, req []byte) ([]byte, error) {
+	var body struct {
+		Symbol string `json:"symbol"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil || body.Symbol == "" {
+		return nil, fmt.Errorf("%w: body must be {\"symbol\":\"..\"}", core.ErrBadRequest)
+	}
+	if _, ok := s.symbolIndexSnapshot().find(body.Symbol); !ok {
+		return nil, fmt.Errorf("%w: symbol %q not found", core.ErrNotFound, body.Symbol)
+	}
+	if err := s.catalog.Delete(ctx, body.Symbol); err != nil {
+		return nil, fmt.Errorf("delete: %w", err)
+	}
+	if err := s.refreshCatalog(ctx); err != nil {
+		return nil, fmt.Errorf("deleted, but refreshing the live index failed: %w", err)
+	}
+	return json.Marshal(map[string]any{"deleted": true, "symbol": body.Symbol})
+}
+
+// symbolGet returns one full record (sources + aliases) — the admin
+// panel's edit view. Distinct from the public "symbol" endpoint
+// (service.go), which resolves a live price, not raw catalog config.
+func (s *Service) symbolGet(ctx context.Context, req []byte) ([]byte, error) {
+	var body struct {
+		Symbol string `json:"symbol"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil || body.Symbol == "" {
+		return nil, fmt.Errorf("%w: body must be {\"symbol\":\"..\"}", core.ErrBadRequest)
+	}
+	rec, ok := s.symbolIndexSnapshot().find(body.Symbol)
+	if !ok {
+		return nil, fmt.Errorf("%w: symbol %q not found", core.ErrNotFound, body.Symbol)
+	}
+	return json.Marshal(rec)
+}
+
+// refreshCatalog rebuilds the in-memory read-hot cache from Redis —
+// called synchronously after every local write, and on a timer by
+// catalog_refresh_agent.go for changes made elsewhere.
+func (s *Service) refreshCatalog(ctx context.Context) error {
+	records, err := s.catalog.LoadAll(ctx)
+	if err != nil {
+		return err
+	}
+	idx := newSymbolIndex(records)
+	s.symbolIdx.Store(&idx)
+	s.store.updateIndexes(records)
+	return nil
+}

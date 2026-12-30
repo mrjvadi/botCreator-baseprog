@@ -1,0 +1,108 @@
+services:
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js"]
+    restart: always
+    ports:
+      - "127.0.0.1:4422:4222"
+      - "127.0.0.1:8422:8222"
+    mem_limit: 256m
+    cpus: 0.5
+
+  # Redis-protocol compatible (RESP2/RESP3) — same REDIS_URL, same go-redis
+  # client, no application code changes. Swapped from redis:7-alpine for
+  # Dragonfly's higher throughput/lower memory overhead at the same
+  # protocol surface every service already speaks.
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    restart: always
+    ulimits:
+      memlock: -1
+    ports:
+      - "127.0.0.1:6479:6379"
+    volumes:
+      - dragonfly-data:/data
+    mem_limit: 512m
+    cpus: 1.0
+
+  mongo:
+    image: mongo:7
+    restart: always
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - mongo-data:/data/db
+    mem_limit: 512m
+    cpus: 1.0
+
+  # Single-node, security disabled — dev/local search backend only. Port
+  # 9250 (not the 9200 default) for the same reason every other port here
+  # is non-default: avoid colliding with another stack on the same host.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    restart: always
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9250:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    mem_limit: 1g
+    cpus: 1.0
+
+  # سرویس خودِ Go — env واقعی (توکن‌ها/کلیدها) از .env میاد؛ فقط آدرس‌های
+  # اتصال به زیرساخت این‌جا override می‌شن چون داخل شبکه‌ی Compose باید با
+  # اسمِ سرویس صحبت کنن، نه 127.0.0.1:{پورتِ روی هاست} (اون پورت‌ها فقط برای
+  # دسترسیِ خودِ هاست/دیباگ باز شدن). برای دیپلوی روی سروری که NATS مشترک
+  # داره (چند پروژه از یک NATS استفاده می‌کنن)، docker-compose.server.yml
+  # رو ببین — این‌جا فرض پیش‌فرض یک NATS محلیِ مخصوصِ همین stack‌ـه.
+  #
+  # پورتِ ۸۰۹۰ فقط روی 127.0.0.1 باز می‌شه — این API هیچ‌وقت قرار نبوده
+  # مستقیم روی اینترنت در دسترس باشه؛ تنها راهِ رسیدن به‌ش SSH tunnel یا
+  # یک reverse proxyِ TLS-دار با احرازهویتِ واقعیه (مثل الگوی Caddy که
+  # antispam برای webhook خودش استفاده می‌کنه) — نه یک API key ساده‌ی
+  # پشتِ یک پورتِ باز.
+  app:
+    build: .
+    restart: always
+    env_file:
+      - .env
+    environment:
+      HTTP_ADDR: ":8090"
+      NATS_URL: "nats://nats:4222"
+      REDIS_URL: "redis://dragonfly:6379/0"
+      MONGO_URL: "mongodb://mongo:27017/baseprog"
+      ELASTICSEARCH_URL: "http://elasticsearch:9200"
+    ports:
+      - "127.0.0.1:8090:8090"
+      # CDN raw file listener (uploads/serving — see internal/services/cdn).
+      # Same rule as 8090: bound to localhost only. The public path is
+      # Caddy's cdn.ir404.site block reverse-proxying straight to this
+      # container by its compose container name on the shared antispam_default
+      # network (see docker-compose.server.yml and antispam/infra/Caddyfile) —
+      # this host-bound mapping is for local/debug access only.
+      - "127.0.0.1:8095:8095"
+    volumes:
+      - cdn-data:/app/data/cdn
+    depends_on:
+      - nats
+      - dragonfly
+      - mongo
+      - elasticsearch
+    # Raised from 512m/1.0 for the chart service: resvg runs as a
+    # subprocess inside this container, chart.workers of them at once
+    # (2 by default), and rasterizing an 800x450 card costs real memory
+    # for the moment it runs. Set CHART_WORKERS=1 to put this back to
+    # 512m/1.0 — renders then serialize, which on a small host is the
+    # right trade.
+    mem_limit: 768m
+    cpus: 1.5
+
+volumes:
+  dragonfly-data:
+  mongo-data:
+  es-data:
+  cdn-data:

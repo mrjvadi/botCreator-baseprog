@@ -1,0 +1,512 @@
+package currency
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"sort"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+// Store is the Redis-backed snapshot the endpoints read from. Requests
+// never hit a source (tgju, Wallex, Tabdeal, ...) directly — each source's
+// agent keeps this fresh.
+//
+// Three independent agents write into one Store concurrently (tgju's bulk
+// snapshot every FETCH_INTERVAL, Wallex/Tabdeal's single-quote writes per
+// WebSocket message). A naive "GET old, compare in Go, SET new" round trip
+// has a race window between the GET and the SET across those writers, so
+// UpsertAll runs the whole compare-and-set as a single Redis Lua script —
+// atomic on Redis's side, not just locked in this process.
+//
+// Every quote lives in a Redis hash, resolved by redisLocation:
+//
+//   - Raw keys that are one of a canonical Symbol's sources (see
+//     symbol_index.go, built from the live catalog — symbolstore.go)
+//     share ONE hash per Symbol — "currency:{category}:{symbol}" — with
+//     one price/json field
+//     pair per source ("tgju_price"/"tgju_json", "wallex_price"/
+//     "wallex_json", ...). bitcoin's tgju, Wallex, and Tabdeal quotes end
+//     up as three field-pairs on "currency:crypto:bitcoin", not three
+//     separate top-level keys — `HGETALL currency:crypto:bitcoin` shows
+//     everything this platform knows about Bitcoin in one place.
+//   - Every other raw key (the ~600 tgju keys with no canonical Symbol —
+//     world forex cross-rates, IME funds/futures/options, ...) keeps one
+//     hash per key: "currency:{category}:{key}", fields "price"/"json".
+//
+// Either way it's a hash with a plain-string "price" field (cheap to
+// compare inside the Lua script with no JSON decoding needed) and a
+// "json" field (the full encoded quote, for reads). This used to be two
+// separate top-level keys per quote ("currency:{key}" and
+// "currency:{key}:price") — halved to one hash per quote because with
+// ~800 real quotes, 1600+ top-level keys made `SCAN`/`KEYS currency:*`
+// genuinely hard to read. The {category} segment (see category.go's
+// categoryForKey) groups that further — a flat "currency:*" SCAN over
+// ~800 quotes is one undifferentiated wall of keys, "currency:gold:*",
+// "currency:fx:*", "currency:crypto:*", ... makes browsing/inspecting the
+// store in redis-cli actually usable. None of this is visible to
+// callers: every public API (Get/Some/All/Keys, the item/latest/keys
+// endpoints) still addresses quotes by their bare raw name — the
+// category and symbol-grouping are purely where the hash physically
+// lives.
+type Store struct {
+	rdb     *redis.Client
+	history *mongo.Collection // nil disables history recording
+
+	// indexes are built from the live catalog (symbolstore.go, Redis-
+	// backed) — the runtime replacement for what used to be package-level
+	// vars computed from a compiled-in symbolCatalog. A nil/empty record
+	// list degrades cleanly: redisLocation just falls back to one hash
+	// per raw key for everything, same as any key with no canonical
+	// symbol always had. Atomic, not a plain field: symbol_crud.go's
+	// write handlers can change the catalog live, from a NATS request, on
+	// a goroutine that isn't the one calling redisLocation from an
+	// in-flight UpsertAll — a swap must never be observed half-applied.
+	indexes atomic.Pointer[storeIndexes]
+}
+
+type storeIndexes struct {
+	keyIndex      map[string]keySource
+	categoryIndex map[string]string
+}
+
+func NewStore(rdb *redis.Client, history *mongo.Collection, records []SymbolRecord) *Store {
+	s := &Store{rdb: rdb, history: history}
+	s.updateIndexes(records)
+	return s
+}
+
+// updateIndexes rebuilds both indexes from the full current record list
+// and atomically swaps them in — called once at construction and again,
+// with the full refreshed list, whenever the catalog changes (see
+// symbol_crud.go's refreshCatalog, catalog_refresh_agent.go).
+func (s *Store) updateIndexes(records []SymbolRecord) {
+	s.indexes.Store(&storeIndexes{
+		keyIndex:      buildKeySourceIndex(records),
+		categoryIndex: buildSymbolCategoryIndex(records),
+	})
+}
+
+// historyRecord is one point-in-time snapshot of a quote, for
+// price-history queries (e.g. "show me BTC's price over the last day") —
+// something the Redis store's latest-only design can't answer.
+type historyRecord struct {
+	Symbol     string    `json:"key" bson:"symbol"`
+	Price      float64   `json:"price" bson:"price"`
+	High       float64   `json:"high,omitempty" bson:"high"`
+	Low        float64   `json:"low,omitempty" bson:"low"`
+	ChangePct  float64   `json:"change_pct,omitempty" bson:"change_pct"`
+	Direction  string    `json:"direction,omitempty" bson:"direction"`
+	UpdatedAt  string    `json:"updated_at,omitempty" bson:"updated_at"`
+	RecordedAt time.Time `json:"recorded_at" bson:"recorded_at"`
+
+	// Kind says which sort of point this is (historyKindRaw / historyKindSymbol);
+	// absent on documents written before retention existed — see
+	// classifyKind. Granularity is empty for an original tick and "1h" / "1d"
+	// for a downsampled point, which then also carries Open/Close/Count (High
+	// and Low are the bucket's extremes and Price is the close). See
+	// history_rollup.go.
+	Kind        string  `json:"kind,omitempty" bson:"kind,omitempty"`
+	Granularity string  `json:"granularity,omitempty" bson:"granularity,omitempty"`
+	Open        float64 `json:"open,omitempty" bson:"open,omitempty"`
+	Close       float64 `json:"close,omitempty" bson:"close,omitempty"`
+	Count       int64   `json:"count,omitempty" bson:"count,omitempty"`
+}
+
+var errHistoryUnavailable = errors.New("price history is unavailable")
+
+const keysSetKey = "currency:keys"
+
+// redisLocation resolves a raw store key to where it physically lives:
+// the hash key, and the price/json field names within that hash. See the
+// Store doc comment above for why this isn't always one hash per key.
+func (s *Store) redisLocation(name string) (key, priceField, jsonField string) {
+	idx := s.indexes.Load()
+	if ks, ok := idx.keyIndex[name]; ok {
+		return "currency:" + idx.categoryIndex[ks.Symbol] + ":" + ks.Symbol, ks.Source + "_price", ks.Source + "_json"
+	}
+	return "currency:" + categoryForKey(name) + ":" + name, "price", "json"
+}
+
+// upsertScript atomically, for each (key, price, json, name, priceField,
+// jsonField) tuple in the batch: reads the hash's current price field,
+// writes the new price/json fields, adds the bare name to the keys set,
+// and records the name as "changed" if the hash didn't have that price
+// field yet or its value differs from what was stored. Returns the list
+// of changed names. No cjson needed — comparison is a plain string
+// compare on the price field, which is why price is stored separately
+// from the full JSON blob rather than requiring a decode of it. The
+// field names are parameters (not hardcoded "price"/"json") because
+// symbol-grouped keys (see redisLocation) share one hash across multiple
+// sources, each writing its own field pair.
+var upsertScript = redis.NewScript(`
+local keysSet = KEYS[#KEYS]
+local n = #KEYS - 1
+local changed = {}
+for i = 0, n - 1 do
+	local key        = KEYS[i + 1]
+	local price      = ARGV[i*5 + 1]
+	local blob       = ARGV[i*5 + 2]
+	local name       = ARGV[i*5 + 3]
+	local priceField = ARGV[i*5 + 4]
+	local jsonField  = ARGV[i*5 + 5]
+	local old = redis.call('HGET', key, priceField)
+	redis.call('HSET', key, priceField, price, jsonField, blob)
+	redis.call('SADD', keysSet, name)
+	if old == false or old ~= price then
+		table.insert(changed, name)
+	end
+end
+return changed
+`)
+
+// UpsertAll atomically merges q into the store and returns only the
+// entries that are new or whose price changed — replacing the old
+// diff()-then-SetAll() two-call pattern (see the package doc comment on
+// why that's required, not stylistic). A nil/empty q is a no-op.
+func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Quote, error) {
+	if len(q) == 0 {
+		return nil, nil
+	}
+	keys := make([]string, 0, len(q)+1)
+	argv := make([]any, 0, len(q)*5)
+	for name, quote := range q {
+		blob, err := json.Marshal(quote)
+		if err != nil {
+			return nil, fmt.Errorf("currency store: marshal %q: %w", name, err)
+		}
+		key, priceField, jsonField := s.redisLocation(name)
+		keys = append(keys, key)
+		argv = append(argv, strconv.FormatFloat(quote.Price, 'f', -1, 64), string(blob), name, priceField, jsonField)
+	}
+	keys = append(keys, keysSetKey)
+
+	res, err := upsertScript.Run(ctx, s.rdb, keys, argv...).Result()
+	if err != nil {
+		return nil, fmt.Errorf("currency store: upsert: %w", err)
+	}
+	names, ok := res.([]any)
+	if !ok {
+		return nil, fmt.Errorf("currency store: unexpected script result type %T", res)
+	}
+	changed := make(map[string]Quote, len(names))
+	for _, n := range names {
+		name, _ := n.(string)
+		changed[name] = q[name]
+	}
+	// Best-effort freshness marker — not part of the atomic step, a stale
+	// read of this one field isn't a correctness issue the way the price
+	// comparison above is.
+	s.rdb.Set(ctx, "currency:fetched_at", time.Now().Format(time.RFC3339), 0)
+
+	s.recordHistory(ctx, changed)
+	return changed, nil
+}
+
+// recordHistory appends one document per changed quote to the history
+// collection. Best-effort: nil history or an insert error is logged, never
+// returned as an error — history must never be able to break the
+// Redis-backed read/write path the API actually depends on.
+func (s *Store) recordHistory(ctx context.Context, changed map[string]Quote) {
+	if s.history == nil || len(changed) == 0 {
+		return
+	}
+	docs := make([]any, 0, len(changed))
+	now := time.Now().UTC()
+	for name, q := range changed {
+		docs = append(docs, historyRecord{
+			Symbol:     name,
+			Price:      q.Price,
+			High:       q.High,
+			Low:        q.Low,
+			ChangePct:  q.ChangePct,
+			Direction:  q.Direction,
+			UpdatedAt:  q.UpdatedAt,
+			RecordedAt: now,
+			Kind:       historyKindRaw,
+		})
+	}
+	if _, err := s.history.InsertMany(ctx, docs); err != nil {
+		log.Printf("currency store: history insert: %v", err)
+	}
+}
+
+// History returns the newest recorded price changes for one raw quote key.
+// The collection is optional, so callers get a clear error when MongoDB was
+// unavailable at startup instead of a misleading empty history.
+func (s *Store) History(ctx context.Context, key string, limit int) ([]historyRecord, error) {
+	if s.history == nil {
+		return nil, errHistoryUnavailable
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	opts := options.Find().SetSort(bson.D{{Key: "recorded_at", Value: -1}}).SetLimit(int64(limit))
+	// A downsampled point (see history_rollup.go) comes back as one record
+	// whose High/Low/Open/Close/Count describe the whole bucket. Canonical
+	// symbol prices that share the name are not raw ticks.
+	cur, err := s.history.Find(ctx, bson.M{"symbol": key, "kind": bson.M{"$ne": historyKindSymbol}}, opts)
+	if err != nil {
+		return nil, fmt.Errorf("currency store: history %q: %w", key, err)
+	}
+	defer cur.Close(ctx)
+	out := make([]historyRecord, 0)
+	if err := cur.All(ctx, &out); err != nil {
+		return nil, fmt.Errorf("currency store: decode history %q: %w", key, err)
+	}
+	return out, nil
+}
+
+// RecordSymbolPrice appends one canonical-symbol-level price point to
+// the same history collection raw per-source ticks already use — same
+// {symbol, recorded_at} index, just Symbol holds a canonical id (e.g.
+// "usd") instead of a raw provider key. This is what DailyRange reads
+// back: a symbol's already-blended, multi-source aggregate price isn't
+// represented by any single raw key's own history, so symbolChangeAgent
+// records its own computed result here on every genuine change.
+// Best-effort, same as recordHistory — nil history or an insert error
+// is logged, never returned as an error.
+func (s *Store) RecordSymbolPrice(ctx context.Context, symbol string, price float64) {
+	if s.history == nil {
+		return
+	}
+	if _, err := s.history.InsertOne(ctx, historyRecord{Symbol: symbol, Price: price, RecordedAt: time.Now().UTC(), Kind: historyKindSymbol}); err != nil {
+		log.Printf("currency store: symbol price history insert: %v", err)
+	}
+}
+
+// DailyRange returns symbol's lowest and highest recorded price over the
+// last 24 hours, from the same history RecordSymbolPrice writes to — ok
+// is false (never guessed as 0) when history is unavailable or nothing
+// was recorded for this symbol in that window yet.
+func (s *Store) DailyRange(ctx context.Context, symbol string) (min, max float64, ok bool, err error) {
+	if s.history == nil {
+		return 0, 0, false, nil
+	}
+	since := time.Now().UTC().Add(-24 * time.Hour)
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"symbol": symbol, "kind": bson.M{"$ne": historyKindRaw}, "recorded_at": bson.M{"$gte": since}}}},
+		// Canonical points stay at full resolution for 7 days, so 24h never
+		// reaches a rollup today; reading through the extremes keeps this
+		// right if that window is ever shortened.
+		{{Key: "$group", Value: bson.M{"_id": nil, "min": bson.M{"$min": readLowExpr}, "max": bson.M{"$max": readHighExpr}}}},
+	}
+	cur, err := s.history.Aggregate(ctx, pipeline)
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("currency store: daily range %q: %w", symbol, err)
+	}
+	defer cur.Close(ctx)
+	if !cur.Next(ctx) {
+		return 0, 0, false, nil // nothing recorded for this symbol in the last 24h
+	}
+	var result struct {
+		Min float64 `bson:"min"`
+		Max float64 `bson:"max"`
+	}
+	if err := cur.Decode(&result); err != nil {
+		return 0, 0, false, fmt.Errorf("currency store: decode daily range %q: %w", symbol, err)
+	}
+	return result.Min, result.Max, true, nil
+}
+
+// Candle is one OHLC bucket of a symbol's recorded prices. Time is the
+// bucket's start (inclusive); a bucket with no recorded price in it is
+// simply absent from the result rather than emitted as a flat or
+// carried-forward candle, so a gap stays visibly a gap instead of being
+// invented — the same "never guess a value" rule the rest of this
+// service follows.
+type Candle struct {
+	Time  time.Time `json:"time"`
+	Open  float64   `json:"open"`
+	High  float64   `json:"high"`
+	Low   float64   `json:"low"`
+	Close float64   `json:"close"`
+}
+
+// Candles aggregates symbol's recorded price points from since until now
+// into exactly buckets equal-width OHLC candles, computed by MongoDB
+// itself ($group over a bucket index) rather than by pulling every raw
+// point into this process and folding it here — a 7-day window can hold
+// far more points than the handful of candles a caller wants back.
+//
+// Open/Close are the first/last point inside each bucket by recorded_at
+// (hence the $sort before the $group, which is what makes $first/$last
+// meaningful), High/Low its extremes.
+//
+// Points older than the full-resolution window may have been downsampled
+// (history_rollup.go). A rolled point is read through its own open/high/
+// low/close rather than a single price, and lands in the candle that holds
+// its bucket start, so a candle narrower than the rolled bucket (an hour
+// or a day) is coarser than the width asked for. Inside the untouched
+// 7-day window nothing changes: the expressions reduce to the price.
+func (s *Store) Candles(ctx context.Context, symbol string, since time.Time, buckets int) ([]Candle, error) {
+	if s.history == nil {
+		return nil, errHistoryUnavailable
+	}
+	if buckets <= 0 {
+		return nil, fmt.Errorf("currency store: candles %q: buckets must be positive", symbol)
+	}
+	now := time.Now().UTC()
+	if !since.Before(now) {
+		return []Candle{}, nil
+	}
+	width := now.Sub(since) / time.Duration(buckets)
+	if width <= 0 {
+		return nil, fmt.Errorf("currency store: candles %q: window too short for %d buckets", symbol, buckets)
+	}
+	widthMillis := float64(width / time.Millisecond)
+
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"symbol": symbol, "kind": bson.M{"$ne": historyKindRaw}, "recorded_at": bson.M{"$gte": since}}}},
+		{{Key: "$sort", Value: bson.D{{Key: "recorded_at", Value: 1}}}},
+		{{Key: "$group", Value: bson.M{
+			"_id": bson.M{"$floor": bson.M{"$divide": bson.A{
+				bson.M{"$subtract": bson.A{"$recorded_at", since}},
+				widthMillis,
+			}}},
+			"open":  bson.M{"$first": readOpenExpr},
+			"close": bson.M{"$last": "$price"},
+			"high":  bson.M{"$max": readHighExpr},
+			"low":   bson.M{"$min": readLowExpr},
+		}}},
+		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
+	}
+	cur, err := s.history.Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, fmt.Errorf("currency store: candles %q: %w", symbol, err)
+	}
+	defer cur.Close(ctx)
+
+	out := make([]Candle, 0, buckets)
+	for cur.Next(ctx) {
+		var row struct {
+			Bucket float64 `bson:"_id"`
+			Open   float64 `bson:"open"`
+			Close  float64 `bson:"close"`
+			High   float64 `bson:"high"`
+			Low    float64 `bson:"low"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			return nil, fmt.Errorf("currency store: decode candle %q: %w", symbol, err)
+		}
+		out = append(out, Candle{
+			Time:  since.Add(time.Duration(row.Bucket) * width),
+			Open:  row.Open,
+			High:  row.High,
+			Low:   row.Low,
+			Close: row.Close,
+		})
+	}
+	return out, cur.Err()
+}
+
+func (s *Store) Get(ctx context.Context, key string) (Quote, bool, error) {
+	redisKey, _, jsonField := s.redisLocation(key)
+	blob, err := s.rdb.HGet(ctx, redisKey, jsonField).Bytes()
+	if err == redis.Nil {
+		return Quote{}, false, nil
+	}
+	if err != nil {
+		return Quote{}, false, fmt.Errorf("currency store: get %q: %w", key, err)
+	}
+	var q Quote
+	if err := json.Unmarshal(blob, &q); err != nil {
+		return Quote{}, false, fmt.Errorf("currency store: decode %q: %w", key, err)
+	}
+	return q, true, nil
+}
+
+// PreviousPrices batches an HGET-per-key read of just the raw "price"
+// string field (not the full JSON blob) for every key in keys into one
+// pipelined Redis round trip, instead of N sequential ones — used by
+// quality.go's jump-detection, which used to call Get once per quote in
+// a plain for-loop (up to ~970 sequential round trips per tgju fetch
+// cycle, sharing snapshotAgent's fixed 30s budget with the HTTP fetch
+// itself; under any Redis latency this risked exhausting that budget and
+// dropping the whole cycle's UpsertAll). A key with no previous value is
+// simply absent from the result, not an error — same as Get's ok=false.
+func (s *Store) PreviousPrices(ctx context.Context, keys []string) (map[string]float64, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	pipe := s.rdb.Pipeline()
+	cmds := make(map[string]*redis.StringCmd, len(keys))
+	for _, key := range keys {
+		redisKey, priceField, _ := s.redisLocation(key)
+		cmds[key] = pipe.HGet(ctx, redisKey, priceField)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+		return nil, fmt.Errorf("currency store: previous prices: %w", err)
+	}
+	out := make(map[string]float64, len(cmds))
+	for key, cmd := range cmds {
+		v, err := cmd.Result()
+		if err != nil { // redis.Nil (never seen before) or a per-command error — just skip it
+			continue
+		}
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			out[key] = f
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) Some(ctx context.Context, names []string) (map[string]Quote, time.Time, error) {
+	out := make(map[string]Quote, len(names))
+	for _, name := range names {
+		q, ok, err := s.Get(ctx, name)
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		if ok {
+			out[name] = q
+		}
+	}
+	fetchedAt, err := s.fetchedAt(ctx)
+	return out, fetchedAt, err
+}
+
+func (s *Store) All(ctx context.Context) (map[string]Quote, time.Time, error) {
+	names, err := s.Keys(ctx)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	out, fetchedAt, err := s.Some(ctx, names)
+	return out, fetchedAt, err
+}
+
+func (s *Store) Keys(ctx context.Context) ([]string, error) {
+	names, err := s.rdb.SMembers(ctx, keysSetKey).Result()
+	if err != nil {
+		return nil, fmt.Errorf("currency store: keys: %w", err)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func (s *Store) fetchedAt(ctx context.Context) (time.Time, error) {
+	v, err := s.rdb.Get(ctx, "currency:fetched_at").Result()
+	if err == redis.Nil {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("currency store: fetched_at: %w", err)
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, nil
+	}
+	return t, nil
+}

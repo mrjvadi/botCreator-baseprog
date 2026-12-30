@@ -1,0 +1,105 @@
+package currency
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+)
+
+// coinmarketcapClient is a broad-coverage global crypto source — "every
+// currency", not just the handful this service already tracks — alongside
+// Binance/Kraken's curated, real-time pairs. One REST call
+// (cryptocurrency/listings/latest) returns up to 5000 assets ranked by
+// market cap, each with a USD price; every returned asset becomes its own
+// raw key (coinmarketcap_<slug>), same bulk-ingestion pattern as tgju and
+// alanchand rather than a filtered subset.
+//
+// Requires a paid API key (X-CMC_PRO_API_KEY) — verified live before
+// shipping: limit=5000 costs ~20 credits and takes 60+ seconds to return
+// (a typical Basic-plan monthly budget is 15,000 credits), so the poll
+// interval this agent runs on (see service.go/defaults.go's
+// CoinMarketCapInterval) must stay coarse — this is supplementary market
+// breadth, not a real-time feed; the symbols this service actively curates
+// already get sub-minute updates from Binance/Kraken/Nobitex/Bitpin.
+// coinmarketcapTimeout covers both the http.Client's own Timeout and the
+// snapshotAgent's context deadline for this provider (agent.go's default
+// 30s — and cfg.Timeout, this service's usual 30s HTTP client timeout —
+// are both far too short for this specific call; see this file's own doc
+// comment for the measured ~60s response time).
+const coinmarketcapTimeout = 90 * time.Second
+
+type coinmarketcapClient struct {
+	url    string
+	apiKey string
+	http   *http.Client
+}
+
+type coinmarketcapResponse struct {
+	Status struct {
+		ErrorCode    int    `json:"error_code"`
+		ErrorMessage string `json:"error_message"`
+	} `json:"status"`
+	Data []struct {
+		Slug  string `json:"slug"`
+		Quote struct {
+			USD struct {
+				Price       float64 `json:"price"`
+				LastUpdated string  `json:"last_updated"`
+			} `json:"USD"`
+		} `json:"quote"`
+	} `json:"data"`
+}
+
+func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-CMC_PRO_API_KEY", c.apiKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("coinmarketcap: unexpected status %d", resp.StatusCode)
+	}
+	var body coinmarketcapResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("coinmarketcap: decode: %w", err)
+	}
+	if body.Status.ErrorCode != 0 {
+		return nil, fmt.Errorf("coinmarketcap: %s (code %d)", body.Status.ErrorMessage, body.Status.ErrorCode)
+	}
+
+	quotes := make(map[string]Quote, len(body.Data))
+	for _, d := range body.Data {
+		if d.Slug == "" || d.Quote.USD.Price <= 0 {
+			continue
+		}
+		key := "coinmarketcap_" + d.Slug
+		quotes[key] = Quote{
+			Key:       key,
+			Price:     d.Quote.USD.Price,
+			Currency:  "USD",
+			UpdatedAt: coinmarketcapTimestamp(d.Quote.USD.LastUpdated),
+		}
+	}
+	return quotes, nil
+}
+
+// coinmarketcapTimestamp reparses CoinMarketCap's own ISO-8601 timestamp
+// into this service's usual "2006-01-02 15:04:05" wall-clock format.
+// Malformed input returns "" rather than a guessed value — same contract
+// as alanchandTimestamp, which convert.go's aggregate already relies on
+// ("don't let a source's missing timestamp override a real one").
+func coinmarketcapTimestamp(s string) string {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return ""
+	}
+	return t.Format("2006-01-02 15:04:05")
+}

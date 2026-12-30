@@ -1,0 +1,99 @@
+package music
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"time"
+)
+
+// Publisher lets the agent announce updates (e.g. on NATS). Nil disables events.
+type Publisher func(subject string, data []byte)
+
+// musicAgent incrementally polls a MusicProvider for releases inside a
+// date window, with an overlap so a provider's own eventual consistency
+// (or our own downtime) doesn't silently drop releases at the boundary.
+// The window's end (cursor) is persisted in Mongo so a restart, or a
+// second API instance, resumes from the same point rather than re-walking
+// history or losing ground.
+type musicAgent struct {
+	provider                   MusicProvider
+	store                      *Store
+	interval, timeout, overlap time.Duration
+	publish                    Publisher
+	now                        func() time.Time
+}
+
+func (a *musicAgent) Name() string            { return a.provider.Name() + "-music-fetcher" }
+func (a *musicAgent) Interval() time.Duration { return a.interval }
+
+func (a *musicAgent) Run(ctx context.Context) error {
+	timeout := a.timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	now := time.Now
+	if a.now != nil {
+		now = a.now
+	}
+	cycleEnd := now().UTC()
+
+	overlap := a.overlap
+	if overlap <= 0 {
+		overlap = 72 * time.Hour
+	}
+
+	cursor, exists, err := a.store.Cursor(ctx)
+	if err != nil {
+		return err
+	}
+	// First run: bound the initial fetch to the overlap window rather than
+	// the provider's entire history — this service is explicit about being
+	// an incremental scope, not a bulk import (see plan 008's maintenance
+	// notes). Later runs: resume from the last cursor, minus overlap.
+	from := cycleEnd.Add(-overlap)
+	if exists {
+		from = cursor.Add(-overlap)
+	}
+	if from.After(cycleEnd) {
+		from = cycleEnd
+	}
+
+	batch, err := a.provider.FetchWindow(ctx, from, cycleEnd)
+	if err != nil {
+		return err
+	}
+
+	changedReleases, err := a.store.UpsertReleases(ctx, batch.Releases)
+	if err != nil {
+		return err
+	}
+	if err := a.store.UpsertRecordings(ctx, batch.Recordings); err != nil {
+		return err
+	}
+	if err := a.store.UpsertArtists(ctx, batch.Artists); err != nil {
+		return err
+	}
+	if err := a.store.RecordChanges(ctx, changedReleases); err != nil {
+		return err
+	}
+	if err := a.store.SetCursor(ctx, cycleEnd); err != nil {
+		return err
+	}
+
+	log.Printf("music: %s fetched %d releases (%d changed, %d recordings, %d artists)", a.provider.Name(), len(batch.Releases), len(changedReleases), len(batch.Recordings), len(batch.Artists))
+
+	if a.publish != nil && len(changedReleases) > 0 {
+		summaries := make(map[string]ReleaseSummary, len(changedReleases))
+		for id, r := range changedReleases {
+			summaries[id] = r.Summary()
+		}
+		if payload, err := json.Marshal(summaries); err == nil {
+			a.publish("events.music.updated", payload)
+		}
+	}
+	return nil
+}

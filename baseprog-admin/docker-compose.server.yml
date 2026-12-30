@@ -1,0 +1,17 @@
+# Production override — join the same external network baseProg's own
+# "app" service joins (see baseProg's docker-compose.server.yml), so this
+# binary can reach NATS by the production container name instead of a
+# host-mapped port. Apply with:
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d
+services:
+  admin:
+    networks:
+      - default
+      - antispam_shared
+    environment:
+      NATS_URL: "nats://antispam-nats-1:4222"
+
+networks:
+  antispam_shared:
+    external: true
+    name: antispam_default

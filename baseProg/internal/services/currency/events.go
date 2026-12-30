@@ -1,0 +1,187 @@
+package currency
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"strconv"
+	"time"
+)
+
+// events.go defines this service's NATS events and, above all, which
+// audience each one is for. The versioned envelope (event id, schema
+// version, timestamp) follows this domain's Data Hub convention
+// (<noun>.<verb>.v1); the raw map[string]Quote payload is the older,
+// internal shape this service's own agents still consume.
+
+const eventSchemaVersion = 1
+
+// NATS subjects, split by audience — the same split core.Endpoint.Internal
+// draws for request/reply.
+//
+// The two raw subjects carry map[string]Quote keyed by raw provider keys,
+// and those keys are provider-prefixed (wallex_btctmn, coinmarketcap_
+// bitcoin, ...) — so merely reading one tells you which upstreams this
+// platform buys from. They exist for this service's own agents
+// (symbol-change-notifier, usdt-peg-adjuster) and the admin dashboard,
+// which is why they live under internal.* rather than in the consumer
+// namespace.
+//
+// subjectSymbolPriceChangedV1 is the consumer-facing one: canonical
+// symbols, no provider identity anywhere in it.
+const (
+	subjectRawUpdated = "internal.currency.raw.updated"
+	subjectRawQuoteV1 = "internal.currency.raw.quote.updated.v1"
+
+	subjectSymbolPriceChangedV1 = "currency.symbol.price_changed.v1"
+)
+
+// newEventID returns a random correlation id for one event envelope —
+// same crypto/rand-based approach as translation's newRequestID
+// (internal/services/translation/model.go), not a new uuid dependency.
+func newEventID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "evt-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// quoteUpdatedV1 is subjectRawQuoteV1's payload: the same changed-quotes
+// map subjectRawUpdated carries, wrapped in an envelope giving an event
+// id and a schema version to code against.
+//
+// Internal (see the subject constants): its map keys are raw
+// provider-prefixed keys. It also carries no source/provider field —
+// stripped when provider identity was pulled out of every payload — but
+// the keys alone are why this stays off the consumer namespace.
+type quoteUpdatedV1 struct {
+	EventID       string           `json:"event_id"`
+	SchemaVersion int              `json:"schema_version"`
+	OccurredAt    time.Time        `json:"occurred_at"`
+	Quotes        map[string]Quote `json:"quotes"`
+}
+
+// providerStatusChangedV1 is currency.provider.status_changed.v1's
+// payload — published only on an actual status transition (see
+// health.go's record()), so consumers only see a message when there's
+// something to react to, not a heartbeat on every check.
+type providerStatusChangedV1 struct {
+	Provider string `json:"provider"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+}
+
+// publishQuoteUpdatedV1 wraps changed and publishes it to
+// subjectRawQuoteV1, alongside (never instead of) the caller's existing
+// subjectRawUpdated publish. Mirrors the existing agents' "nil publish /
+// empty batch is a no-op, marshal errors are swallowed rather than
+// breaking ingestion" pattern exactly.
+func publishQuoteUpdatedV1(publish Publisher, changed map[string]Quote) {
+	if publish == nil || len(changed) == 0 {
+		return
+	}
+	data, err := json.Marshal(quoteUpdatedV1{
+		EventID:       newEventID(),
+		SchemaVersion: eventSchemaVersion,
+		OccurredAt:    time.Now().UTC(),
+		Quotes:        changed,
+	})
+	if err != nil {
+		return
+	}
+	publish(subjectRawQuoteV1, data)
+}
+
+// symbolPriceChangedV1 is currency.symbol.price_changed.v1's payload —
+// see symbol_change_agent.go. Deliberately carries no source attribution
+// (a subscriber learns "bitcoin moved to X", never which raw source
+// moved it) and is only ever published when Price differs from
+// PreviousPrice — an unchanged aggregate, or a symbol observed for the
+// first time with nothing yet to compare against, produces no event.
+type symbolPriceChangedV1 struct {
+	EventID       string    `json:"event_id"`
+	SchemaVersion int       `json:"schema_version"`
+	OccurredAt    time.Time `json:"occurred_at"`
+	Symbol        string    `json:"symbol"`
+	Label         string    `json:"label"`
+	Price         float64   `json:"price"`
+	PreviousPrice float64   `json:"previous_price"`
+	Currency      string    `json:"currency"`
+	Direction     string    `json:"direction"` // "up" | "down" — never equal, see the doc comment above
+	UpdatedAt     string    `json:"updated_at"`
+	// DailyMin/DailyMax are this symbol's lowest/highest recorded price
+	// over the last 24h (see Store.DailyRange) — omitted entirely (not
+	// zero) when history is unavailable or this symbol has no recorded
+	// point yet in that window, never guessed as 0.
+	DailyMin float64 `json:"daily_min,omitempty"`
+	DailyMax float64 `json:"daily_max,omitempty"`
+	// History is this symbol's last 7 days as OHLC candles, 7 per day
+	// (49 total, oldest first) — enough for a subscriber to draw a week's
+	// trend straight from the event without a follow-up query. Same
+	// source as DailyMin/DailyMax (the canonical symbol's own recorded
+	// points). Candles with no recorded price in them are omitted rather
+	// than padded, so early on — or after an outage — the array is simply
+	// shorter; it's omitted entirely when history is unavailable.
+	History []Candle `json:"history,omitempty"`
+}
+
+// The event's history window, fixed rather than configurable: every
+// subscriber gets the same shape, so none has to negotiate one.
+const (
+	eventHistoryDays          = 7
+	eventHistoryCandlesPerDay = 7
+)
+
+// publishSymbolPriceChangedV1 wraps sym's newly computed price into an
+// envelope and publishes it — same "nil publish is a no-op, marshal
+// errors are swallowed rather than breaking ingestion" pattern as
+// publishQuoteUpdatedV1. dailyMin/dailyMax are only included if
+// haveDailyRange is true (see Store.DailyRange's own ok return); history
+// is only included if non-empty.
+func publishSymbolPriceChangedV1(publish Publisher, sym SymbolRecord, res aggregateResult, prevPrice float64, direction string, dailyMin, dailyMax float64, haveDailyRange bool, history []Candle) {
+	if publish == nil {
+		return
+	}
+	evt := symbolPriceChangedV1{
+		EventID:       newEventID(),
+		SchemaVersion: eventSchemaVersion,
+		OccurredAt:    time.Now().UTC(),
+		Symbol:        sym.Symbol,
+		Label:         sym.PrimaryLabel("fa"),
+		Price:         res.Price,
+		PreviousPrice: prevPrice,
+		Currency:      res.Currency,
+		Direction:     direction,
+		UpdatedAt:     res.UpdatedAt,
+		History:       history,
+	}
+	if haveDailyRange {
+		evt.DailyMin, evt.DailyMax = dailyMin, dailyMax
+	}
+	data, err := json.Marshal(evt)
+	if err != nil {
+		return
+	}
+	publish(subjectSymbolPriceChangedV1, data)
+}
+
+// marshalEventV1 is the shared envelope-marshal step for events that
+// don't carry a Quotes map (e.g. provider health) — id/version/timestamp
+// are handled here so each event type only defines its own payload
+// fields.
+func marshalEventV1(source string, payload providerStatusChangedV1) ([]byte, error) {
+	return json.Marshal(struct {
+		EventID       string    `json:"event_id"`
+		SchemaVersion int       `json:"schema_version"`
+		Source        string    `json:"source"`
+		OccurredAt    time.Time `json:"occurred_at"`
+		providerStatusChangedV1
+	}{
+		EventID:                 newEventID(),
+		SchemaVersion:           eventSchemaVersion,
+		Source:                  source,
+		OccurredAt:              time.Now().UTC(),
+		providerStatusChangedV1: payload,
+	})
+}

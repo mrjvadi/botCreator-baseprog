@@ -1,0 +1,27 @@
+# نمونه‌ی کارکردیِ config/services/*.yaml — سرویس currency، چون از قبل
+# غنی‌ترین پیکربندی رو داره. مقادیر پایین دقیقاً همون پیش‌فرض‌هایی‌ان که
+# قبل از این فایل هم فعال بودن (از internal/platform/config/defaults.go)
+# — این فایل صرفاً یک نمونه‌ی واقعی و قابل‌ویرایشه، نه یک override واقعی.
+# بقیه‌ی ۹ سرویس هنوز فایل مشابه ندارن — نبودِ فایل یعنی همون پیش‌فرض‌ها،
+# نیازی به ساختنش نیست تا واقعاً بخوای چیزی رو عوض کنی.
+enabled: true
+timeout: 30s
+
+default_currency: IRT
+fetch_interval: 1m
+ws_reconnect_delay: 5s
+
+symbols_config_path: config/currency-symbols.yaml
+providers_config_path: config/currency-providers.yaml
+
+tgju_url: https://call1.tgju.org/ajax.json
+wallex_ws_url: "wss://api.wallex.ir/socket.io/?EIO=4&transport=websocket"
+tabdeal_ws_url: "wss://api1.tabdeal.org/stream/"
+tabdeal_symbols: [BTCIRT, ETHIRT, USDTIRT, TRXIRT, PAXGIRT, BTCUSDT, ETHUSDT]
+
+health_stale_multiplier: 3
+health_offline_multiplier: 10
+health_default_interval: 1m
+
+quality_jump_pct: 20
+quality_future_skew: 5m

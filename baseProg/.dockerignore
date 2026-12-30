@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+*.session
+bin
+*.test
+.claude

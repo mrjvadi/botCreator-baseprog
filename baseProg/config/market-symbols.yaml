@@ -1,0 +1,161 @@
+# نمادهای کالا و شاخص — نفت، انرژی، فلزات، شاخص بورس.
+#
+# این‌ها از قبل در داده‌ی خام tgju بودن ولی هیچ‌وقت وارد کاتالوگ نشدن، پس
+# قابل استعلام نبودن. برخلاف کریپتو که اسلاگش خودش یک نام قابل‌استفاده بود
+# (solana → «Solana»)، این‌جا کلیدهای خام نامی نیستن که به کاربر نشون بدی
+# (`base_global_copper`, `gc64`)، پس هر کدوم باید دستی نام‌گذاری بشن — و
+# همین فایل جاییه که این کار انجام می‌شه.
+#
+# `quote_in` یعنی این نماد برای همه، به همون واحد گزارش بشه. نفت در هر
+# زبانی دلار بر بشکه‌ست؛ تبدیلش به تومانِ خواننده از نظر ریاضی درسته و از
+# نظر معنا بی‌فایده — «یک بشکه، بیست‌وسه میلیون تومان» عددی نیست که کسی
+# باهاش کار کنه. نمادهای ایرانی (نقره، شاخص بورس) این رو ندارن، چون
+# اون‌ها واقعاً به تومان معامله می‌شن.
+#
+# واحد پول عمدیه و حدسی نیست: داده‌ی خام هیچ فیلد currency نداره، پس این
+# مقدار تنها چیزیه که مبنای تبدیل قرار می‌گیره. هر چیزی که واحدش قطعی
+# نبود اینجا نیومده — مثلاً غلات tgju به **سنت** بر بوشل هستن نه دلار، و
+# برچسب زدنشون به دلار صد برابر غلط می‌شد. بهتره نباشن تا اینکه غلط باشن.
+#
+# `sources` (به‌جای source/key تکی) یعنی فهرست اولویت‌دار: اولین منبعِ سالم
+# برنده‌ست و بقیه پشتیبانن. نفت و فلزات از biquote میان که دلاری و از فید
+# MT5 هستن؛ tgju پشتیبان می‌مونه. واحدها قبل از این ترتیب با هم مقایسه
+# شدن و یکی بودن (مس: tgju ۱۴٬۵۴۸ در برابر biquote ۱۴٬۵۸۹ — هر دو بر تن)،
+# چون منبعی که واحدش فرق کنه در این حالت بی‌سروصدا عدد را عوض می‌کنه.
+symbols:
+  # UKOIL خودِ نفت برنت است. روی همین سرویس نمادی به اسم BRENT هم هست که
+  # سهام NYSE است نه نفت — همین تله عیناً در Twelve Data هم وجود داره.
+  # tgju was a second source here and was removed. Measured live against
+  # the real Brent future on a day it moved −3.2%: biquote was 0.75% off,
+  # tgju was 3.4% off — tgju's own upstream oil figure had not moved in
+  # 50 minutes while its poller was perfectly healthy, so it had simply
+  # not seen the drop. A backup that is only wrong on the days the market
+  # actually moves is worse than no backup: it costs nothing on a quiet
+  # day and puts a 3% jump in front of the reader on the day that matters.
+  - symbol: brent
+    quote_in: USD
+    sources:
+      - {source: biquote, key: biquote_ukoil, currency: USD}
+    en: Brent Crude Oil (barrel)
+    fa: نفت برنت (بشکه)
+
+  # USOIL = وست تگزاس اینترمدیت. tgju نداشتش، پس تک‌منبعه.
+  - symbol: wti
+    key: biquote_usoil
+    source: biquote
+    currency: USD
+    quote_in: USD
+    en: WTI Crude Oil (barrel)
+    fa: نفت وست تگزاس (بشکه)
+
+  # tgju leads here and biquote does not, which is the opposite of oil
+  # above — measured live against the front-month Henry Hub future:
+  # tgju 2.829 vs a real 2.846 (0.6% off), biquote 3.010 (5.8% high).
+  # Not a fault in either feed: natural gas carries a large spread
+  # between contract months, so biquote's CFD is tracking a different
+  # month honestly. It is simply not the month a reader asking "natural
+  # gas price" means. Oil's month spread is small, which is why biquote
+  # leads there and trails here. Priority is per instrument, never a
+  # blanket "this provider is better".
+  - symbol: natural_gas
+    quote_in: USD
+    sources:
+      - {source: tgju, key: energy_natural_gas, currency: USD}
+    en: Natural Gas
+    fa: گاز طبیعی
+
+  - symbol: gasoline
+    key: energy_gasoline_rbob
+    source: tgju
+    currency: USD
+    quote_in: USD
+    en: Gasoline RBOB (gallon)
+    fa: بنزین (گالن)
+
+  # شاخص کل بورس تهران. واحدش «واحد» است نه پول — IRT اینجا فقط به این
+  # معناست که عدد بدون تبدیل به مخاطب فارسی‌زبان نشون داده بشه. درخواستش
+  # با واحد دیگه معنای درستی نداره.
+  - symbol: bourse
+    key: bourse
+    source: tgju
+    currency: IRT
+    en: Tehran Stock Exchange Index
+    fa: شاخص کل بورس
+
+  - symbol: silver999
+    key: silver_999
+    source: tgju
+    currency: IRT
+    en: Silver 999
+    fa: نقره ۹۹۹
+
+  - symbol: silver925
+    key: silver_925
+    source: tgju
+    currency: IRT
+    en: Silver 925
+    fa: نقره ۹۲۵
+
+  - symbol: copper
+    quote_in: USD
+    sources:
+      - {source: biquote, key: biquote_xcuusd, currency: USD}
+      - {source: tgju, key: base_global_copper, currency: USD}
+    en: Copper (tonne)
+    fa: مس (تن)
+
+  - symbol: nickel
+    quote_in: USD
+    sources:
+      - {source: biquote, key: biquote_xniusd, currency: USD}
+      - {source: tgju, key: base_global_nickel, currency: USD}
+    en: Nickel (tonne)
+    fa: نیکل (تن)
+
+  - symbol: zinc
+    quote_in: USD
+    sources:
+      - {source: biquote, key: biquote_xznusd, currency: USD}
+      - {source: tgju, key: base_global_zinc, currency: USD}
+    en: Zinc (tonne)
+    fa: روی (تن)
+
+  - symbol: lead
+    quote_in: USD
+    sources:
+      - {source: biquote, key: biquote_xpbusd, currency: USD}
+      - {source: tgju, key: base_global_lead, currency: USD}
+    en: Lead (tonne)
+    fa: سرب (تن)
+
+  - symbol: steel
+    key: base_global_steel
+    source: tgju
+    currency: USD
+    quote_in: USD
+    en: Steel (tonne)
+    fa: فولاد (تن)
+
+  # سرویس‌های خودمون. کلید خامشون رو productPriceAgent می‌نویسه (نه یک
+  # منبع بیرونی) — ولی از این‌جا به بعد مثل هر نماد دیگه‌ای رفتار می‌کنن:
+  # سرچ، تبدیل واحد، تاریخچه و نمودار.
+  - symbol: vpn_direct
+    key: internal_vpn_direct
+    source: internal
+    currency: IRT
+    en: Direct VPN
+    fa: فیلترشکن مستقیم
+
+  - symbol: vpn_tunnel
+    key: internal_vpn_tunnel
+    source: internal
+    currency: IRT
+    en: Tunnel VPN
+    fa: فیلترشکن تانل
+
+  - symbol: vpn_gaming
+    key: internal_vpn_gaming
+    source: internal
+    currency: IRT
+    en: Gaming VPN
+    fa: فیلترشکن گیمینگ

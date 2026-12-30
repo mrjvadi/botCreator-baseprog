@@ -1,0 +1,12 @@
+.env
+.env.*
+/bin/
+*.exe
+*.test
+*.out
+*.log
+.DS_Store
+/data/
+/.claude/
+/.agents/
+*.md

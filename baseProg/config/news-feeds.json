@@ -1,0 +1,101 @@
+[
+  {
+    "id": "google-us-en",
+    "provider": "google",
+    "url": "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en",
+    "country": "US",
+    "language": "en",
+    "license_mode": "discovery",
+    "enabled": true
+  },
+  {
+    "id": "google-gb-en",
+    "provider": "google",
+    "url": "https://news.google.com/rss?hl=en-GB&gl=GB&ceid=GB:en",
+    "country": "GB",
+    "language": "en",
+    "license_mode": "discovery",
+    "enabled": true
+  },
+  {
+    "id": "google-ir-fa",
+    "provider": "google",
+    "url": "https://news.google.com/rss?hl=fa&gl=IR&ceid=IR:fa",
+    "country": "IR",
+    "language": "fa",
+    "license_mode": "discovery",
+    "enabled": true
+  },
+  {
+    "id": "gdelt-world",
+    "provider": "gdelt",
+    "url": "https://api.gdeltproject.org/api/v2/doc/doc?query=world&mode=artlist&format=json&maxrecords=250&sort=datedesc",
+    "country": "",
+    "language": "",
+    "license_mode": "metadata",
+    "enabled": true
+  },
+  {
+    "id": "bbc-world",
+    "provider": "rss",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "country": "GB",
+    "language": "en",
+    "license_mode": "publisher_policy",
+    "enabled": true
+  },
+  {
+    "id": "aljazeera-all",
+    "provider": "rss",
+    "url": "https://www.aljazeera.com/xml/rss/all.xml",
+    "country": "QA",
+    "language": "en",
+    "license_mode": "publisher_policy",
+    "enabled": true
+  },
+  {
+    "id": "dw-world-en",
+    "provider": "rss",
+    "url": "https://rss.dw.com/rdf/rss-en-all",
+    "country": "DE",
+    "language": "en",
+    "license_mode": "publisher_policy",
+    "enabled": true
+  },
+  {
+    "id": "france24-en",
+    "provider": "rss",
+    "url": "https://www.france24.com/en/rss",
+    "country": "FR",
+    "language": "en",
+    "license_mode": "publisher_policy",
+    "enabled": true
+  },
+  {
+    "id": "guardian-licensed",
+    "provider": "guardian",
+    "url": "https://content.guardianapis.com/search",
+    "country": "GB",
+    "language": "en",
+    "license_mode": "licensed_account_terms",
+    "enabled": false
+  },
+  {
+    "id": "newsapi-licensed",
+    "provider": "newsapi",
+    "url": "https://newsapi.org/v2/top-headlines",
+    "country": "",
+    "language": "",
+    "license_mode": "licensed_account_terms",
+    "enabled": false
+  },
+  {
+    "id": "eventregistry-licensed",
+    "provider": "eventregistry",
+    "url": "",
+    "country": "",
+    "language": "",
+    "license_mode": "licensed_account_terms",
+    "enabled": false
+  }
+]

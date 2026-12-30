@@ -1,0 +1,82 @@
+{
+  "language": "fa",
+  "license": "CC0-1.0",
+  "attribution": "Original jokes written for the baseProg project (added 2026-08-25). Not translated or adapted from any external source, book, website, or social network — provenance is this repository's own commit history. Dedicated to the public domain (CC0-1.0) by the project so operators can use, modify, and redistribute this corpus freely. If you add more entries, keep the same standard: original composition or a source you can name here with its own license.",
+  "jokes": [
+    {
+      "setup": "چرا کامپیوتر سردش شد؟",
+      "delivery": "چون یادش رفته بود پنجره‌هاش رو ببنده.",
+      "category": "tech"
+    },
+    {
+      "setup": "چرا موس کامپیوتر از کارش استعفا داد؟",
+      "delivery": "چون هی کلیکش می‌کردن ولی حقوقش رو نمی‌دادن.",
+      "category": "tech"
+    },
+    {
+      "text": "برنامه‌نویس‌ها هیچ‌وقت دیر نمی‌کنن؛ فقط deadline رو به یه commit بعدی throw می‌کنن.",
+      "category": "tech"
+    },
+    {
+      "setup": "یه پرانتز باز به پرانتز بسته چی گفت؟",
+      "delivery": "تا وقتی نیای نمی‌تونم جمله‌م رو تموم کنم.",
+      "category": "wordplay"
+    },
+    {
+      "setup": "چرا شتر هیچ‌وقت وام نمی‌گیره؟",
+      "delivery": "چون حاضر نیست کوهانش رو گرو بذاره.",
+      "category": "animals"
+    },
+    {
+      "setup": "چرا کبوتر نامه‌رسون بازنشسته شد؟",
+      "delivery": "چون یه اپلیکیشن پیام‌رسون اومد و کارش رو گرفت.",
+      "category": "animals"
+    },
+    {
+      "setup": "معلم از دانش‌آموز پرسید فرق کاهو و کلم چیه؟",
+      "delivery": "دانش‌آموز گفت: کاهو برگ‌برگه، کلم دل‌توی‌دله.",
+      "category": "school"
+    },
+    {
+      "text": "معلم گفت با کلمه‌ی «گاهی» جمله بساز. دانش‌آموز نوشت: گاهی جمله می‌سازم، گاهی هم نمی‌سازم.",
+      "category": "school"
+    },
+    {
+      "setup": "چرا ساعت همیشه گشنه‌شه؟",
+      "delivery": "چون کارش همینه که هی تیک‌تاک بخوره.",
+      "category": "wordplay"
+    },
+    {
+      "text": "دو تا عدد با هم دوست شدن؛ یکیشون گفت بیا یه روزی جمع بشیم.",
+      "category": "wordplay"
+    },
+    {
+      "setup": "چرا درخت رفت دکتر؟",
+      "delivery": "چون برگ‌هاش می‌ریخت و حالش شاخه‌به‌شاخه بود.",
+      "category": "general"
+    },
+    {
+      "setup": "چرا ابر بارون گریه کرد؟",
+      "delivery": "چون بادش به یه کوه بلند خورده بود.",
+      "category": "general"
+    },
+    {
+      "text": "دو تا دیوار کنار هم ایستادن و آخرش با هم یه گوشه شدن.",
+      "category": "wordplay"
+    },
+    {
+      "setup": "چرا ماهی کلاس جغرافی رو دوست نداشت؟",
+      "delivery": "چون همیشه توی درس رودخانه‌شناسی می‌موند.",
+      "category": "animals"
+    },
+    {
+      "setup": "پسر از باباش پرسید چرا ماه گاهی توی آسمون پیدا نیست؟",
+      "delivery": "باباش گفت چون داره با خورشید قایم‌باشک بازی می‌کنه.",
+      "category": "general"
+    },
+    {
+      "text": "یخچال به فریزر گفت: تو همیشه سردی، من فقط گاهی سرد میشم؛ فریزر گفت: تو هم اگه درت رو باز بذاری منم می‌شم.",
+      "category": "general"
+    }
+  ]
+}

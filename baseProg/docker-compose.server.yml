@@ -1,0 +1,48 @@
+# Override applied only on the shared production server (via
+# `docker compose -f docker-compose.yml -f docker-compose.server.yml ...`)
+# — never on a plain dev machine, since it references a network
+# (antispam_default) that only exists there.
+#
+# That server already runs a NATS instance for the antispam project, and
+# another project on the same host also wants to reach this project's
+# services over NATS — so instead of every project running its own
+# isolated NATS (which would make cross-project request-reply impossible),
+# this project's app container joins antispam's NATS container directly
+# by its docker network alias. baseProg's own `nats` service in
+# docker-compose.yml is simply never started here (see scripts/deploy.sh —
+# it starts an explicit service list that omits it).
+#
+# Once app joins antispam_default too, its embedded DNS resolver sees the
+# SAME short alias (e.g. "mongo") defined on both networks — ours (this
+# project's own baseprog-mongo-1) and antispam's own authenticated mongo —
+# and which one wins isn't something to depend on (bit us for real: it
+# resolved to antispam's mongo, which requires auth we don't have, and
+# news.New() treats that as fatal). So every one of THIS project's own
+# services is addressed by its full, collision-proof container name here,
+# not the short compose alias — only the antispam NATS reference is
+# supposed to cross projects.
+# Elasticsearch is deliberately never started on this server: it was the
+# single largest RAM consumer on the whole box (~450MB, JVM heap) on a
+# host already tight on memory (3.7GB total, shared with another
+# project's ~24 containers) and no baseProg service depends on it yet —
+# jokes' search degrades gracefully without it (logs a warning, search
+# endpoint errors, nothing else breaks). ELASTICSEARCH_URL is left
+# pointing at a container that doesn't run here on purpose, not by
+# omission.
+services:
+  app:
+    networks:
+      - default
+      - antispam_shared
+    environment:
+      NATS_URL: "nats://antispam-nats-1:4222"
+      REDIS_URL: "redis://baseprog-dragonfly-1:6379/0"
+      MONGO_URL: "mongodb://baseprog-mongo-1:27017/baseprog"
+    depends_on:
+      - dragonfly
+      - mongo
+
+networks:
+  antispam_shared:
+    external: true
+    name: antispam_default

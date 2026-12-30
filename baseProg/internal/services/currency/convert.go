@@ -1,0 +1,393 @@
+package currency
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"baseprog/internal/core"
+)
+
+// converter turns a price in one currency into another using this
+// platform's own live data as the exchange-rate source — no separate FX
+// provider needed. Every world currency this service tracks (USD, CNY,
+// EUR, ...) is itself just a catalogued Symbol whose tgju source already
+// IS "how many Toman is 1 unit of that currency" (tgju's own price_X
+// convention, e.g. price_dollar_rl, price_cny, normalized Rial→Toman at
+// ingestion — see tgju.go's normalizeRialToToman). IRT and IRR are
+// fixed-ratio special cases (Toman = Rial ÷ 10); every other pair
+// converts through IRT as a hub: amount_in_to = amount_in_from *
+// rate(from→IRT) / rate(to→IRT).
+//
+// IRT, not IRR, is the hub deliberately: every Iranian-market price this
+// service stores — tgju's gold/coins/FX-rates, Wallex/Tabdeal/Nobitex/
+// Bitpin's crypto pairs — is meant to read as Toman, matching how
+// Iranians actually quote prices day to day; IRR only shows up as a
+// fixed-ratio target/source a caller can still explicitly ask for (e.g.
+// {"currency":"IRR"}, or a country code whose ISO-4217 code is IRR).
+//
+// This is what makes a symbol's output currency a per-request choice
+// instead of a fixed config value: "give me BTC in USD" and "give me BTC
+// in CNY" both just pick a different target for the same conversion,
+// live, using whatever this service's own sources currently say the
+// exchange rate is — not a static multiplier someone has to keep
+// updated by hand.
+type converter struct {
+	store     *Store
+	symbols   symbolIndex
+	providers providerIndex  // nil-safe: an empty/nil registry just means "priority" mode can't rank by enabled/health, only pick the first available value
+	health    *healthTracker // nil-safe: see healthTracker.Snapshot/record's own nil-receiver guards
+}
+
+// rateToIRT returns how many Toman equal 1 unit of code. Deliberately
+// does not recurse into convert/aggregate: every currency-rate symbol in
+// the catalog has exactly one already-Toman-denominated tgju source
+// (tgju's raw Rial value, normalized at ingestion — see tgju.go's
+// normalizeRialToToman), so a direct average over just the Toman-native
+// sources is both correct and guarantees this can never cycle back
+// through convert().
+func (c *converter) rateToIRT(ctx context.Context, code string) (float64, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	switch code {
+	case "", "IRT":
+		return 1, nil
+	case "IRR":
+		return 0.1, nil // Rial = Toman ÷ 10, always — see this session's IRR/IRT correction
+	}
+	sym, ok := c.symbols.find(code)
+	if !ok {
+		return 0, fmt.Errorf("%w: unknown currency %q (no matching symbol to derive an exchange rate from)", core.ErrBadRequest, code)
+	}
+	var sum float64
+	var n int
+	for _, src := range sym.Sources {
+		q, ok, err := c.store.Get(ctx, src.Key)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			continue
+		}
+		currency := src.Currency
+		if q.Currency != "" {
+			currency = q.Currency // prefer the live-observed currency over the config's declared one
+		}
+		if currency != "IRT" {
+			continue // only a genuinely Toman-denominated source can serve as a base exchange rate
+		}
+		sum += q.Price
+		n++
+	}
+	if n == 0 {
+		return 0, fmt.Errorf("%w: no Toman-denominated rate data available yet for %q", core.ErrNotFound, code)
+	}
+	return sum / float64(n), nil
+}
+
+// convert converts amount from currency "from" into "to" via the IRT
+// hub. from=="" is treated as "already in to" — a no-op — since some
+// tgju keys genuinely have no confidently-known unit (see
+// currencyForKey's doc comment) and refusing to convert an unknown unit
+// is safer than guessing one.
+func (c *converter) convert(ctx context.Context, amount float64, from, to string) (float64, error) {
+	from = strings.ToUpper(strings.TrimSpace(from))
+	to = strings.ToUpper(strings.TrimSpace(to))
+	if from == "" || from == to {
+		return amount, nil
+	}
+	fromRate, err := c.rateToIRT(ctx, from)
+	if err != nil {
+		return 0, err
+	}
+	toRate, err := c.rateToIRT(ctx, to)
+	if err != nil {
+		return 0, err
+	}
+	return amount * fromRate / toRate, nil
+}
+
+// aggregateResult is one symbol's combined price in a chosen currency.
+// Min/Max/Median/StdDev describe the spread across contributing sources
+// (all already converted into Currency, so they're directly comparable)
+// — additive multi-provider-divergence signals a caller can use without
+// this service having to pick an outlier-rejection policy on their
+// behalf.
+type aggregateResult struct {
+	Price      float64
+	Currency   string
+	SampleSize int
+	UpdatedAt  string
+	Min        float64
+	Max        float64
+	Median     float64
+	StdDev     float64
+}
+
+// sourceValue is one source's already-converted contribution to an
+// aggregate — kept alongside the source name (not just a bare float) so
+// "priority" mode can map a value back to which provider it came from.
+type sourceValue struct {
+	source    string
+	value     float64
+	updatedAt string // the quote's own timestamp, as the source reported it — see quoteAge for why it can't just be parsed as UTC
+}
+
+// prioritySourceMaxAge is how long a source may go without delivering
+// data before "priority" skips past it to the next one. tgju polls every
+// 60s, so this allows five missed cycles before failing over.
+const prioritySourceMaxAge = 5 * time.Minute
+
+// aggregate computes one symbol's combined price: every source's live
+// quote is converted into targetCurrency first (see convert), so sources
+// quoted in different native units never get silently averaged together
+// — a source whose currency can't be converted (e.g. an unrelated
+// currency code) is skipped rather than failing the whole request.
+// Combines the converted values via the symbol's configured Aggregate
+// (average/max/min/priority).
+func (c *converter) aggregate(ctx context.Context, sym SymbolRecord, targetCurrency string) (aggregateResult, error) {
+	// Resolve the target's rate once, up front: an unknown/unresolvable
+	// target currency is a request error (core.ErrBadRequest, via
+	// rateToIRT) and must surface as one — it must never be swallowed
+	// into a per-source skip and misreported as "no data yet" once every
+	// source's conversion happens to fail for the same underlying reason.
+	targetRate, err := c.rateToIRT(ctx, targetCurrency)
+	if err != nil {
+		return aggregateResult{}, err
+	}
+
+	var sourceValues []sourceValue
+	oldest := ""
+	for _, src := range sym.Sources {
+		q, ok, err := c.store.Get(ctx, src.Key)
+		if err != nil {
+			return aggregateResult{}, err
+		}
+		if !ok {
+			continue
+		}
+		srcCurrency := src.Currency
+		if q.Currency != "" {
+			srcCurrency = q.Currency
+		}
+		fromRate, err := c.rateToIRT(ctx, srcCurrency)
+		if err != nil {
+			continue // this one source's own native currency isn't resolvable right now; the rest still count
+		}
+		sourceValues = append(sourceValues, sourceValue{source: src.Source, value: q.Price * fromRate / targetRate, updatedAt: q.UpdatedAt})
+		// A source with no timestamp at all (e.g. a malformed upstream
+		// reading) must never win here — "" sorts before every real
+		// timestamp string, so without this guard one such source would
+		// silently blank out every other source's real UpdatedAt.
+		if q.UpdatedAt != "" && (oldest == "" || q.UpdatedAt < oldest) {
+			oldest = q.UpdatedAt
+		}
+	}
+	if len(sourceValues) == 0 {
+		return aggregateResult{}, fmt.Errorf("%w: no data yet for symbol %q in %q", core.ErrNotFound, sym.Symbol, targetCurrency)
+	}
+
+	values := make([]float64, len(sourceValues))
+	for i, sv := range sourceValues {
+		values[i] = sv.value
+	}
+
+	var price float64
+	switch sym.EffectiveAggregate() {
+	case "max":
+		price = maxOf(values)
+	case "min":
+		price = minOf(values)
+	case "priority":
+		price = c.pickPriority(ctx, sym, sourceValues)
+	default: // "average"
+		price = average(values)
+	}
+
+	min, max, med, dev := minOf(values), maxOf(values), median(values), stdDev(values)
+	if isWholeNumberCurrency(targetCurrency) {
+		price, min, max, med, dev = math.Round(price), math.Round(min), math.Round(max), math.Round(med), math.Round(dev)
+	}
+	return aggregateResult{
+		Price: price, Currency: targetCurrency, SampleSize: len(values), UpdatedAt: oldest,
+		Min: min, Max: max, Median: med, StdDev: dev,
+	}, nil
+}
+
+// isWholeNumberCurrency reports whether code is conventionally always
+// quoted as a whole number — Toman and Rial prices are never fractional
+// in everyday Iranian market use, unlike a USD-denominated crypto price
+// (e.g. "67543.21"), which genuinely needs decimals. Averaging several
+// whole-number sources together (or dividing by a peg rate like 0.9997
+// — see usdt_peg_agent.go) can still produce a long fractional result
+// even when every input was a clean integer; this rounds that back to
+// the convention the target currency actually uses, rather than
+// surfacing a technically-precise but never-otherwise-seen decimal.
+func isWholeNumberCurrency(code string) bool {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "IRT", "IRR":
+		return true
+	default:
+		return false
+	}
+}
+
+// pickPriority walks sym.Sources in their existing YAML order — that
+// list order IS the priority order, deliberately not a second explicit
+// priority field that could drift out of sync with it — and returns the
+// first available value whose provider is both enabled and currently
+// healthy or degraded. If none qualify (registry/health data hasn't
+// loaded, or every provider is stale/offline right now), falls back to
+// the first available value at all, matching every other aggregate
+// mode's existing behavior — a full health outage degrades to "still
+// answer with what we have" rather than turning a working lookup into a
+// 404 the other three modes wouldn't have produced either.
+func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceValues []sourceValue) float64 {
+	byName := make(map[string]sourceValue, len(sourceValues))
+	for _, sv := range sourceValues {
+		byName[sv.source] = sv
+	}
+	now := time.Now()
+	for _, src := range sym.Sources {
+		sv, ok := byName[src.Source]
+		if !ok {
+			continue
+		}
+		v := sv.value
+		// Normalized the same way providerIndex.find/isEnabled already
+		// do internally — health.Snapshot builds its Redis key directly
+		// from this string with no normalization of its own, so a
+		// differently-cased SourceRef.Source (isEnabled would still
+		// match, since it normalizes) must not silently miss the health
+		// hash the agent actually wrote under a lowercase id.
+		providerID := strings.ToLower(strings.TrimSpace(src.Source))
+		if c.providers != nil && !c.providers.isEnabled(providerID) {
+			continue
+		}
+		// Two kinds of source, two different staleness signals.
+		//
+		// A registry-tracked provider is judged by provider health, which
+		// already means "is it still delivering" and already fails a
+		// source over after its own interval × CURRENCY_HEALTH_STALE_
+		// MULTIPLIER (three missed 60s polls, for tgju). Its quote
+		// timestamp must NOT be used here: tgju's timestamp is when the
+		// price last *changed*, so a dollar sitting still in a quiet
+		// market — verified live, "fetched 963 quotes (0 changed)" every
+		// 60s while that timestamp stayed put — would look exactly like a
+		// dead feed and hand the answer to the fallbacks.
+		//
+		// A derived source (usdt_peg_agent's *-usdt-adjust keys) has no
+		// registry entry and records no health at all, so deriveStatus
+		// would call it "offline" forever while it publishes perfectly
+		// good prices — discarding every fallback and leaving only the
+		// failed first source. For those the quote's own timestamp IS the
+		// right signal: it genuinely means "when we computed this", and is
+		// restamped on every underlying tick.
+		_, tracked := c.providers.find(providerID)
+		if !tracked {
+			if age, known := quoteAge(src.Source, sv.updatedAt, now); known && age > prioritySourceMaxAge {
+				continue
+			}
+			return v
+		}
+		if c.health != nil {
+			if snap, err := c.health.Snapshot(ctx, providerID); err == nil {
+				switch c.health.Status(providerID, snap) {
+				case "healthy", "degraded":
+					return v
+				default:
+					continue
+				}
+			}
+		}
+		return v
+	}
+	return sourceValues[0].value
+}
+
+// quoteAge returns how old a quote's own timestamp is, and whether it
+// could be determined at all. known=false (never a zero age) means the
+// timestamp was missing or unparseable — the caller must then not treat
+// the source as stale, since "we can't tell" is not "it's old".
+//
+// The zone comes from the same rule quality.go's assessTimestamp already
+// relies on, and it is not optional: UpdatedAt is a bare wall-clock
+// string with no offset, and sources disagree about which wall clock it
+// is. tgju reports Tehran time, everything else stamps time.Now() in the
+// process's own zone. Parsing tgju's string as UTC would make a fresh
+// quote look 3.5 hours in the future — which, for a staleness check,
+// silently reads as "perfectly fresh" and defeats the whole point.
+func quoteAge(source, updatedAt string, now time.Time) (time.Duration, bool) {
+	if updatedAt == "" {
+		return 0, false
+	}
+	loc := now.Location()
+	if strings.ToLower(strings.TrimSpace(source)) == "tgju" {
+		loc = tehranLocation
+	}
+	ts, err := time.ParseInLocation("2006-01-02 15:04:05", updatedAt, loc)
+	if err != nil {
+		return 0, false
+	}
+	return now.Sub(ts), true
+}
+
+func maxOf(values []float64) float64 {
+	m := values[0]
+	for _, v := range values[1:] {
+		if v > m {
+			m = v
+		}
+	}
+	return m
+}
+
+func minOf(values []float64) float64 {
+	m := values[0]
+	for _, v := range values[1:] {
+		if v < m {
+			m = v
+		}
+	}
+	return m
+}
+
+func average(values []float64) float64 {
+	var sum float64
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values))
+}
+
+// median returns the middle value (or the average of the two middle
+// values for an even count) of a copy of values, sorted ascending.
+func median(values []float64) float64 {
+	sorted := append([]float64(nil), values...)
+	sort.Float64s(sorted)
+	n := len(sorted)
+	if n%2 == 1 {
+		return sorted[n/2]
+	}
+	return (sorted[n/2-1] + sorted[n/2]) / 2
+}
+
+// stdDev returns the population standard deviation (divide by N, not
+// N-1) of values — this describes the spread across whatever sources
+// this symbol actually has right now (a full population, not a sample
+// drawn from a larger one), and 0 for fewer than 2 values rather than
+// an undefined/NaN result.
+func stdDev(values []float64) float64 {
+	if len(values) < 2 {
+		return 0
+	}
+	mean := average(values)
+	var sumSq float64
+	for _, v := range values {
+		d := v - mean
+		sumSq += d * d
+	}
+	return math.Sqrt(sumSq / float64(len(values)))
+}

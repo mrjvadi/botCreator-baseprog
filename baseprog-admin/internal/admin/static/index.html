@@ -1,0 +1,1122 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>پنل عملیات baseProg</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #090c10;
+    --surface: #0f141c;
+    --surface-2: #161c26;
+    --surface-3: #1e2634;
+    --border: #242d3d;
+    --border-light: rgba(255, 255, 255, 0.08);
+    --ink: #f0f3f8;
+    --ink-soft: #9ba6b8;
+    --ink-faint: #596579;
+    --accent: #2dd4bf;
+    --accent-glow: rgba(45, 212, 191, 0.2);
+    --accent-ink: #042521;
+    --accent-soft: rgba(45, 212, 191, 0.12);
+    --good: #34d399;   --good-soft: rgba(52, 211, 153, 0.12);
+    --warn: #fbbf24;   --warn-soft: rgba(251, 191, 36, 0.12);
+    --stale: #a78bfa;  --stale-soft: rgba(167, 139, 250, 0.12);
+    --bad: #f87171;    --bad-soft: rgba(248, 113, 113, 0.12);
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Vazirmatn', -apple-system, system-ui, sans-serif;
+    --shadow: 0 16px 36px -12px rgba(0,0,0,.6);
+    --shadow-sm: 0 4px 20px -4px rgba(0,0,0,.4);
+    --r-panel: 16px;
+    --r-control: 10px;
+    --r-pill: 999px;
+    --sidebar-w: 260px;
+    --header-h: 68px;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --surface-2: #edf0f5;
+      --surface-3: #e2e6ef;
+      --border: #dbe0eb;
+      --border-light: rgba(0, 0, 0, 0.04);
+      --ink: #111827;
+      --ink-soft: #4b5563;
+      --ink-faint: #9ca3af;
+      --accent: #0d9488;
+      --accent-glow: rgba(13, 148, 136, 0.2);
+      --accent-ink: #ffffff;
+      --accent-soft: rgba(13, 148, 136, 0.12);
+      --shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.08);
+      --shadow-sm: 0 4px 12px -2px rgba(15, 23, 42, 0.04);
+    }
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 14.5px; line-height: 1.6;
+    overflow-x: hidden; -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3 { font-family: var(--sans); letter-spacing: -0.01em; }
+  ::selection { background: var(--accent-soft); color: var(--accent); }
+  [hidden] { display: none !important; }
+
+  button, input, select { font-family: inherit; outline: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  /* ---- Custom Scrollbars ---- */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); }
+
+  /* ---- Login ---- */
+  .login-screen {
+    min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+    padding: 20px; background: radial-gradient(circle at top center, var(--surface-2) 0%, var(--bg) 70%);
+  }
+  .login-card {
+    width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 36px 28px; display: flex; flex-direction: column; box-shadow: var(--shadow);
+    backdrop-filter: blur(12px); animation: rise .35s cubic-bezier(.16, 1, .3, 1);
+  }
+  .login-mark {
+    width: 46px; height: 46px; border-radius: 12px; background: var(--accent); color: var(--accent-ink);
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 19px;
+    margin-bottom: 20px; box-shadow: 0 8px 20px var(--accent-glow);
+  }
+  .login-card h1 { font-size: 20px; font-weight: 800; margin: 0 0 6px; }
+  .login-card p { font-size: 13px; color: var(--ink-soft); margin: 0 0 24px; line-height: 1.5; }
+  .login-card label { font-size: 11px; font-weight: 700; color: var(--ink-soft); margin-bottom: 8px; text-transform: uppercase; }
+  .login-card input {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
+    font-family: var(--mono); font-size: 14px; padding: 13px 15px; border-radius: var(--r-control); width: 100%;
+    margin-bottom: 18px; direction: ltr; text-align: left; transition: all .15s ease;
+  }
+  .login-card input:focus { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .login-card button {
+    background: var(--accent); border: none; color: var(--accent-ink); font-size: 14.5px;
+    font-weight: 700; padding: 13px; border-radius: var(--r-control); cursor: pointer;
+    transition: all .2s; box-shadow: 0 4px 14px var(--accent-glow);
+  }
+  .login-card button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .login-card button:active { transform: translateY(1px); }
+  .login-card button:disabled { opacity: .55; cursor: default; transform: none; box-shadow: none; }
+  .login-error { font-family: var(--sans); font-size: 12px; color: var(--bad); min-height: 16px; margin-top: 14px; font-weight: 500; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+  /* ---- Shell Layout ---- */
+  .shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; min-height: 100dvh; }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--surface); border-inline-start: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 20px 16px; z-index: 40;
+    transition: transform .3s cubic-bezier(.16, 1, .3, 1);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; padding: 8px 8px 24px; border-bottom: 1px solid var(--border-light); margin-bottom: 18px; }
+  .brand .mark {
+    width: 36px; height: 36px; border-radius: var(--r-control); background: var(--accent); color: var(--accent-ink);
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; flex: none;
+    box-shadow: 0 4px 12px var(--accent-glow);
+  }
+  .brand .name { font-weight: 800; font-size: 16px; letter-spacing: -0.02em; }
+  .brand .tag { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); margin-top: 1px; }
+
+  nav { display: flex; flex-direction: column; gap: 6px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: var(--r-control);
+    background: none; border: none; color: var(--ink-soft); font-size: 13.5px; font-weight: 600;
+    cursor: pointer; text-align: right; width: 100%; transition: all .15s ease;
+  }
+  .nav-item svg { width: 19px; height: 19px; flex: none; opacity: .7; transition: opacity .15s ease; }
+  .nav-item:hover { background: var(--surface-2); color: var(--ink); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .nav-item.active svg { opacity: 1; stroke: var(--accent); }
+
+  .sidebar-foot { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--border-light); display: flex; flex-direction: column; gap: 12px; }
+  .conn { display: flex; align-items: center; gap: 9px; font-family: var(--mono); font-size: 12px; color: var(--ink-soft); padding: 4px 8px; }
+  .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); transition: all .3s; flex: none; }
+  .conn.live .dot { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
+  .conn.down .dot { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+  .logout-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--ink-soft); font-size: 13px; font-weight: 600; padding: 10px 14px; border-radius: var(--r-control);
+    cursor: pointer; transition: all .15s; width: 100%;
+  }
+  .logout-btn:hover { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+  .logout-btn svg { width: 16px; height: 16px; }
+
+  /* Main & Topbar */
+  .main { min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; padding: 16px 36px;
+    background: rgba(15, 20, 28, 0.7); backdrop-filter: blur(16px);
+    position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--border);
+  }
+  .topbar h1 { font-size: 18px; font-weight: 800; margin: 0; }
+  .topbar .sub { font-size: 12px; color: var(--ink-faint); margin-top: 2px; }
+  .content { padding: 32px 36px 80px; max-width: 1240px; width: 100%; margin: 0 auto; }
+
+  /* Mobile menu elements */
+  .mobile-menu-btn {
+    display: none; background: var(--surface-2); border: 1px solid var(--border); color: var(--ink);
+    padding: 8px; border-radius: var(--r-control); cursor: pointer;
+  }
+  .mobile-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(4px);
+    z-index: 35; opacity: 0; transition: opacity .25s ease;
+  }
+  .mobile-overlay.active { display: block; opacity: 1; }
+
+  /* Buttons */
+  .btn {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); font-size: 13px; font-weight: 600;
+    padding: 9px 16px; border-radius: var(--r-control); cursor: pointer; transition: all .15s cubic-bezier(.16, 1, .3, 1);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 4px 14px var(--accent-glow); }
+  .btn.primary:hover { filter: brightness(1.08); color: var(--accent-ink); transform: translateY(-1px); }
+  .btn.danger:hover { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+  .btn.small { padding: 6px 12px; font-size: 11.5px; border-radius: 7px; }
+  .btn:disabled { opacity: .5; cursor: default; transform: none; box-shadow: none; }
+
+  h2.section-title { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); margin: 0 0 14px; }
+  .sec-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
+  section.block { margin-bottom: 36px; }
+
+  .page { animation: fade-up .25s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  td.mono, .svc-meta, .cfg-val, .feed-time, .svc-name { font-variant-numeric: tabular-nums; }
+
+  /* ---- Overview Cards ---- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .svc-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel);
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; cursor: pointer;
+    transition: all .2s cubic-bezier(.16, 1, .3, 1); position: relative; overflow: hidden;
+  }
+  .svc-card::after {
+    content: ''; position: absolute; inset: 0; border-radius: var(--r-panel);
+    border: 1px solid transparent; transition: border-color .2s; pointer-events: none;
+  }
+  .svc-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+  .svc-card:active { transform: translateY(0); }
+  .svc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .svc-name { font-family: var(--mono); font-weight: 700; font-size: 14px; }
+  .pill { font-family: var(--mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 9px; border-radius: var(--r-pill); direction: ltr; display: inline-block; }
+  .pill.up, .pill.on { background: var(--good-soft); color: var(--good); }
+  .pill.down, .pill.off { background: var(--bad-soft); color: var(--bad); }
+  .svc-meta { font-family: var(--mono); font-size: 11.5px; color: var(--ink-soft); direction: ltr; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .spark path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Skeletons */
+  .skel {
+    border-radius: var(--r-panel); background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%);
+    background-size: 200% 100%; animation: shimmer 1.5s infinite; border: 1px solid var(--border);
+  }
+  .skel-card { height: 102px; }
+  .skel-row { height: 38px; border-radius: var(--r-control); margin: 8px 4px; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  /* ---- Services Page ---- */
+  .svc-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  .svc-tab {
+    background: var(--surface); border: 1px solid var(--border); color: var(--ink-soft); font-family: var(--mono);
+    font-size: 12.5px; font-weight: 600; padding: 8px 16px; border-radius: var(--r-pill); cursor: pointer; transition: all .15s ease;
+  }
+  .svc-tab:hover { color: var(--ink); border-color: var(--ink-soft); }
+  .svc-tab.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+  .detail-head {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px;
+    background: var(--surface); border: 1px solid var(--border); padding: 18px 22px; border-radius: var(--r-panel);
+  }
+  .detail-head .name { font-family: var(--mono); font-size: 22px; font-weight: 800; }
+  .detail-head .meta { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); margin-top: 4px; }
+
+  .prov-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .prov-chip {
+    font-family: var(--mono); font-size: 12px; padding: 7px 12px; border-radius: var(--r-control);
+    border: 1px solid var(--border); background: var(--surface); display: inline-flex; align-items: center; gap: 10px;
+  }
+  .prov-chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .prov-chip.healthy .dot { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); } .prov-chip.healthy { color: var(--good); }
+  .prov-chip.degraded .dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); } .prov-chip.degraded { color: var(--warn); }
+  .prov-chip.stale .dot { background: var(--stale); box-shadow: 0 0 0 3px var(--stale-soft); } .prov-chip.stale { color: var(--stale); }
+  .prov-chip.offline .dot { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); } .prov-chip.offline { color: var(--bad); }
+  .prov-chip button {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-soft); cursor: pointer;
+    font-size: 11px; padding: 3px 8px; border-radius: 6px; transition: all .15s;
+  }
+  .prov-chip button:hover { border-color: var(--accent); color: var(--accent); }
+
+  .agent-row {
+    display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-control); padding: 10px 14px; transition: border-color .15s;
+  }
+  .agent-row:hover { border-color: var(--border-light); }
+  .agent-row + .agent-row { margin-top: 8px; }
+  .agent-name { font-family: var(--mono); font-size: 13px; font-weight: 600; flex: 1; word-break: break-all; }
+  .agent-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .custom-control {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--r-panel); padding: 10px; margin-top: 12px;
+  }
+  .custom-control input {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); font-family: var(--mono);
+    font-size: 12.5px; padding: 8px 12px; border-radius: var(--r-control); flex: 1 1 130px; transition: border-color .15s;
+  }
+  .custom-control input.w-sm { flex: 1 1 80px; }
+  .custom-control input.w-md { flex: 1 1 120px; }
+  .custom-control input:focus { border-color: var(--accent); }
+  .empty-note {
+    font-size: 13px; color: var(--ink-soft); background: var(--surface); border: 1px dashed var(--border);
+    border-radius: var(--r-panel); padding: 20px; text-align: center;
+  }
+
+  /* ---- Config Tree ---- */
+  .cfg-note {
+    font-size: 12px; color: var(--ink-soft); margin-bottom: 14px; display: flex; align-items: flex-start;
+    gap: 8px; background: var(--surface-2); padding: 10px 14px; border-radius: var(--r-control); border-inline-start: 3px solid var(--accent);
+  }
+  .cfg-note svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+  .cfg-tree { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 8px; overflow-x: auto; }
+  .cfg-row { display: flex; align-items: flex-start; gap: 16px; padding: 10px 14px; border-bottom: 1px solid var(--border-light); }
+  .cfg-row:last-child { border-bottom: none; }
+  .cfg-key { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); flex: 0 0 200px; word-break: break-all; direction: ltr; text-align: right; }
+  .cfg-val { flex: 1; font-family: var(--mono); font-size: 12.5px; direction: ltr; text-align: left; min-width: 0; word-break: break-word; }
+  .cfg-row-group { padding-bottom: 0; }
+  .cfg-row-group .cfg-key { font-weight: 700; color: var(--ink); flex: none; }
+  .cfg-group { border-inline-start: 2px solid var(--border); margin-inline: 20px 10px; margin-bottom: 6px; padding-inline-start: 14px; }
+  .cfg-null { color: var(--ink-faint); font-style: italic; }
+  .cfg-array { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cfg-chip { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 11.5px; }
+
+  /* ---- Keys & Tables ---- */
+  .keys-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; min-width: 500px; }
+  th, td { padding: 12px 16px; text-align: right; border-bottom: 1px solid var(--border-light); font-size: 13px; }
+  th { font-weight: 700; color: var(--ink-soft); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; background: var(--surface-2); }
+  td.mono { font-family: var(--mono); direction: ltr; text-align: right; }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover { background: var(--surface-2); }
+  tr:last-child td { border-bottom: none; }
+  .create-key { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+  .create-key input, .create-key select {
+    background: var(--surface); border: 1px solid var(--border); color: var(--ink);
+    font-family: var(--mono); font-size: 13px; padding: 10px 14px; border-radius: var(--r-control); height: 42px;
+  }
+  .create-key input { flex: 1 1 200px; direction: ltr; }
+
+  /* ---- Currency symbol catalog (CRUD) ---- */
+  .sym-filter {
+    background: var(--surface); border: 1px solid var(--border); color: var(--ink); font-family: var(--mono);
+    font-size: 12.5px; padding: 8px 12px; border-radius: var(--r-control); direction: ltr; width: 220px;
+  }
+  .sym-filter:focus { border-color: var(--accent); }
+  #symTable td.mono { direction: ltr; text-align: right; }
+  .sym-editor {
+    margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel);
+    padding: 16px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .sym-sub-title { margin-top: 14px; }
+  .sym-row {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: var(--r-control); padding: 8px; margin-bottom: 6px;
+  }
+  .sym-row input {
+    background: var(--surface); border: 1px solid var(--border); color: var(--ink); font-family: var(--mono);
+    font-size: 12.5px; padding: 7px 10px; border-radius: 6px; flex: 1 1 110px; direction: ltr;
+  }
+  .sym-row input:focus { border-color: var(--accent); }
+  .sym-row .sym-row-remove {
+    background: none; border: none; color: var(--ink-faint); cursor: pointer; font-size: 15px; flex: none; padding: 0 4px;
+  }
+  .sym-row .sym-row-remove:hover { color: var(--bad); }
+  .sym-editor-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+
+  /* ---- Events Page ---- */
+  .feed { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); max-height: 65vh; overflow-y: auto; }
+  .feed-row {
+    display: flex; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--border-light);
+    font-family: var(--mono); font-size: 12px; align-items: baseline; animation: fade-up .2s ease-out;
+  }
+  .feed-row:last-child { border-bottom: none; }
+  .feed-time { color: var(--ink-faint); flex: none; direction: ltr; font-size: 11.5px; }
+  .feed-subject { color: var(--accent); flex: none; direction: ltr; font-weight: 600; }
+  .feed-preview { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; flex: 1; }
+  .feed-empty, .keys-empty { padding: 36px; text-align: center; color: var(--ink-faint); font-size: 13.5px; background: var(--surface); border-radius: var(--r-panel); }
+
+  footer.foot { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border-light); font-size: 12px; color: var(--ink-faint); line-height: 1.6; }
+
+  /* ---- Toasts ---- */
+  .toast-stack { position: fixed; left: 24px; bottom: 24px; z-index: 100; display: flex; flex-direction: column-reverse; gap: 10px; max-width: 360px; width: calc(100% - 48px); }
+  .toast-item {
+    background: var(--surface); border: 1px solid var(--border); border-inline-start: 4px solid var(--ink-faint);
+    border-radius: var(--r-control); padding: 12px 14px; font-size: 13px; box-shadow: var(--shadow);
+    display: flex; align-items: flex-start; gap: 10px; backdrop-filter: blur(12px);
+    animation: toast-in .25s cubic-bezier(.16, 1, .3, 1);
+  }
+  .toast-item.leaving { animation: toast-out .2s ease-in forwards; }
+  .toast-item.success { border-inline-start-color: var(--good); }
+  .toast-item.error { border-inline-start-color: var(--bad); }
+  .toast-item .msg { flex: 1; word-break: break-word; line-height: 1.4; }
+  .toast-item button { background: none; border: none; color: var(--ink-faint); cursor: pointer; font-size: 16px; line-height: 1; padding: 0; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.95); } }
+
+  /* ---- Responsive: Mobile & Tablet Adaptations ---- */
+  @media (max-width: 860px) {
+    :root { --header-h: 60px; }
+    .shell { grid-template-columns: 1fr; }
+
+    /* Off-canvas sidebar */
+    .sidebar {
+      position: fixed; top: 0; bottom: 0; right: 0; width: 280px; max-width: 80vw;
+      box-shadow: -10px 0 30px rgba(0,0,0,0.5); transform: translateX(100%);
+    }
+    .sidebar.open { transform: translateX(0); }
+
+    .topbar { padding: 12px 18px; }
+    .mobile-menu-btn { display: flex; align-items: center; justify-content: center; }
+    .content { padding: 20px 14px 70px; }
+
+    .cfg-row { flex-direction: column; gap: 6px; }
+    .cfg-key { text-align: right; width: 100%; font-weight: 700; color: var(--ink); }
+    .cfg-val { width: 100%; }
+
+    .agent-row { flex-wrap: wrap; }
+    .agent-actions { width: 100%; justify-content: flex-end; margin-top: 4px; }
+    .agent-actions .btn { flex: 1; }
+
+    .custom-control { flex-direction: column; align-items: stretch; }
+    .custom-control input, .custom-control button { width: 100% !important; }
+
+    .create-key { flex-direction: column; align-items: stretch; }
+    .create-key input, .create-key select, .create-key button { width: 100%; }
+
+    .feed-row { flex-direction: column; gap: 4px; }
+    .toast-stack { left: 14px; bottom: 14px; width: calc(100% - 28px); }
+  }
+</style>
+</head>
+<body>
+
+<div class="login-screen" id="loginScreen">
+  <form class="login-card" id="loginForm">
+    <div class="login-mark">bP</div>
+    <h1>پنل عملیات baseProg</h1>
+    <p>برای دسترسی، کلید عملیاتی ادمین (ADMIN_API_KEYS) را وارد کنید.</p>
+    <label for="apiKey">X-API-Key</label>
+    <input id="apiKey" type="password" placeholder="کلید امنیتی خود را بنویسید" autocomplete="off" autofocus>
+    <button type="submit" id="loginSubmit">ورود به پنل</button>
+    <div class="login-error" id="loginError"></div>
+  </form>
+</div>
+
+<div class="mobile-overlay" id="mobileOverlay"></div>
+
+<div class="shell" id="app" hidden>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="mark">bP</div>
+      <div>
+        <div class="name">baseProg</div>
+        <div class="tag">standalone · NATS-only</div>
+      </div>
+    </div>
+    <nav id="nav">
+      <button class="nav-item active" data-page="dashboard">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>
+        نمای‌کلی
+      </button>
+      <button class="nav-item" data-page="services">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2 2 6l8 4 8-4-8-4Z"/><path d="M2 10l8 4 8-4"/><path d="M2 14l8 4 8-4"/></svg>
+        سرویس‌ها
+      </button>
+      <button class="nav-item" data-page="keys">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.5" cy="10" r="3.5"/><path d="M9.8 10h8.2M14.5 10v3M17 10v2.5"/></svg>
+        کلیدهای API
+      </button>
+      <button class="nav-item" data-page="events">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 10h3.5l2-6 5 12 2-6H18"/></svg>
+        رویدادها
+      </button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="conn" id="conn"><span class="dot"></span><span id="connLabel">در حال اتصال…</span></div>
+      <button class="logout-btn" id="logout">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H4.5a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 4.5 17H8M13 14l4-4-4-4M17 10H7"/></svg>
+        خروج
+      </button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="منو">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+        </button>
+        <div>
+          <h1 id="pageTitle">نمای‌کلیِ سرویس‌ها</h1>
+          <div class="sub" id="pageSub">وضعیتِ لحظه‌ایِ همه‌ی سرویس‌ها</div>
+        </div>
+      </div>
+      <button class="btn" id="topRefresh">
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6M19 16v-6h-6"/><path d="M16.5 7A7 7 0 0 0 4.3 4.3L1 10m18 0l-3.3 5.7A7 7 0 0 1 3.5 13"/></svg>
+        تازه‌سازی
+      </button>
+    </div>
+
+    <div class="content">
+
+      <!-- ---- Dashboard page ---- -->
+      <section class="page" id="page-dashboard">
+        <div class="grid" id="services">
+          <div class="skel skel-card"></div><div class="skel skel-card"></div>
+          <div class="skel skel-card"></div><div class="skel skel-card"></div>
+        </div>
+      </section>
+
+      <!-- ---- Services page ---- -->
+      <section class="page" id="page-services" hidden>
+        <div class="svc-tabs" id="svcTabs"></div>
+        <div class="detail-head">
+          <div>
+            <div class="name" id="detailName">—</div>
+            <div class="meta" id="detailMeta">—</div>
+          </div>
+          <span class="pill" id="detailPill"></span>
+        </div>
+
+        <section class="block" id="detailProvidersBlock" hidden>
+          <h2 class="section-title">سلامتِ Providerها</h2>
+          <div class="prov-row" id="detailProviders"></div>
+        </section>
+
+        <section class="block" id="detailSymbolsBlock" hidden>
+          <div class="sec-top">
+            <h2 class="section-title">کاتالوگِ نمادها</h2>
+            <div style="display:flex; gap:8px;">
+              <input id="symFilter" class="sym-filter" placeholder="جستجو (id، یا برچسب به هر زبانی)…">
+              <button class="btn primary small" id="symNewBtn">+ نمادِ جدید</button>
+            </div>
+          </div>
+          <div class="cfg-note">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5M10 6.5v.01"/></svg>
+            هر تغییری این‌جا بلافاصله فعال می‌شه (بدونِ ری‌استارت) و در Redis ذخیره می‌شه — این کاتالوگ دیگه از فایل YAML خونده نمی‌شه.
+          </div>
+          <div class="keys-wrap"><table id="symTable"><thead><tr>
+            <th>symbol</th><th>برچسبِ فارسی</th><th>sourceها</th><th></th>
+          </tr></thead><tbody id="symTableBody"></tbody></table></div>
+
+          <div class="sym-editor" id="symEditor" hidden>
+            <div class="sec-top">
+              <h2 class="section-title" id="symEditorTitle">نمادِ جدید</h2>
+              <button class="btn small" id="symEditorClose">بستن</button>
+            </div>
+            <div class="custom-control">
+              <input id="symEditId" class="w-md" placeholder="symbol id (مثلاً bitcoin)">
+              <select id="symEditAggregate">
+                <option value="">aggregate: average (پیش‌فرض)</option>
+                <option value="max">max</option>
+                <option value="min">min</option>
+                <option value="priority">priority</option>
+              </select>
+              <input id="symEditDefaultCurrency" class="w-sm" placeholder="default currency (مثلاً USD)">
+            </div>
+
+            <h2 class="section-title sym-sub-title">Sourceها</h2>
+            <div id="symEditSources"></div>
+            <button class="btn small" id="symAddSource">+ source</button>
+
+            <h2 class="section-title sym-sub-title">برچسب‌ها (بر اساسِ زبان)</h2>
+            <div id="symEditAliases"></div>
+            <button class="btn small" id="symAddAlias">+ زبان</button>
+
+            <div class="sym-editor-actions">
+              <button class="btn primary" id="symSave">ذخیره</button>
+              <button class="btn small danger" id="symDeleteBtn" hidden>حذفِ این نماد</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2 class="section-title">کنترلِ Agentها</h2>
+          <div id="detailAgents"></div>
+          <div class="custom-control">
+            <input id="customAgentName" placeholder="نامِ agent">
+            <button class="btn small" id="customTrigger">اجرا</button>
+            <button class="btn small" id="customPause">توقف</button>
+            <button class="btn small" id="customResume">ازسرگیری</button>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2 class="section-title">تنظیمات</h2>
+          <div class="cfg-note">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5M10 6.5v.01"/></svg>
+            فقط‌خواندنی — همون مقداریه که سرویس موقعِ استارت بارگذاری کرده؛ تغییرش نیاز به ادیتِ env/YAML و ری‌استارتِ سرویس داره.
+          </div>
+          <div class="cfg-tree" id="detailConfig"></div>
+        </section>
+      </section>
+
+      <!-- ---- Keys page ---- -->
+      <section class="page" id="page-keys" hidden>
+        <div class="keys-wrap" id="keysTableWrap"></div>
+        <div class="create-key">
+          <input id="newKeyValue" placeholder="مقدارِ کلید (مثلاً یک UUID)">
+          <select id="newKeyPlan">
+            <option value="free">free</option>
+            <option value="pro">pro</option>
+          </select>
+          <button class="btn primary" id="createKey">ساختِ کلید</button>
+        </div>
+      </section>
+
+      <!-- ---- Events page ---- -->
+      <section class="page" id="page-events" hidden>
+        <div class="feed" id="feed"><div class="feed-empty">منتظرِ رویدادها…</div></div>
+      </section>
+
+      <footer class="foot">هر درخواست از طریقِ NATS request-reply/pub-sub انجام می‌شه، نه اتصالِ مستقیم به هیچ سرویسی — این پنل ماژولِ Go و ریپویِ کاملاً جدایی از baseProg خودشه.</footer>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const svcEl = $('services'), connEl = $('conn'), connLabel = $('connLabel'),
+        keysWrap = $('keysTableWrap'), feedEl = $('feed'), toastStack = $('toastStack');
+  const loginScreen = $('loginScreen'), loginForm = $('loginForm'), loginKeyInput = $('apiKey'),
+        loginSubmit = $('loginSubmit'), loginError = $('loginError'), appEl = $('app');
+
+  // Mobile Drawer Toggle handlers
+  const sidebar = $('sidebar'), mobileOverlay = $('mobileOverlay'), mobileBtn = $('mobileMenuBtn');
+  function toggleSidebar(open) {
+    if (open) {
+      sidebar.classList.add('open');
+      mobileOverlay.classList.add('active');
+    } else {
+      sidebar.classList.remove('open');
+      mobileOverlay.classList.remove('active');
+    }
+  }
+  if (mobileBtn) mobileBtn.onclick = () => toggleSidebar(true);
+  if (mobileOverlay) mobileOverlay.onclick = () => toggleSidebar(false);
+
+  let currentKey = '';
+  function apiKey() { return currentKey; }
+
+  function showToast(message, type, duration) {
+    const el = document.createElement('div');
+    el.className = 'toast-item' + (type ? ' ' + type : '');
+    const msg = document.createElement('span');
+    msg.className = 'msg';
+    msg.textContent = message;
+    const close = document.createElement('button');
+    close.setAttribute('aria-label', 'بستن');
+    close.textContent = '×';
+    const remove = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); };
+    close.onclick = remove;
+    el.append(msg, close);
+    toastStack.appendChild(el);
+    setTimeout(remove, duration || 4500);
+    return el;
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      ...opts,
+      headers: { ...(opts.headers || {}), 'X-API-Key': apiKey(), 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({error: res.statusText}))).error || res.statusText);
+    return res.json();
+  }
+  function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  // ================= login gate =================
+  function showApp() {
+    loginScreen.hidden = true;
+    appEl.hidden = false;
+    connectEvents();
+    refreshCurrentPage();
+    startPolling();
+  }
+  function showLogin(message) {
+    stopPolling();
+    if (es) { es.close(); es = null; }
+    appEl.hidden = true;
+    loginScreen.hidden = false;
+    loginError.textContent = message || '';
+    loginKeyInput.value = '';
+    loginKeyInput.focus();
+  }
+  async function tryLogin(key) {
+    loginSubmit.disabled = true;
+    loginError.textContent = '';
+    try {
+      const res = await fetch('/api/status', { headers: { 'X-API-Key': key } });
+      if (res.status === 401) throw new Error('کلید نامعتبره');
+      if (!res.ok) throw new Error('خطای سرور: ' + res.status);
+      currentKey = key;
+      localStorage.setItem('admin_api_key', key);
+      showApp();
+    } catch (e) {
+      loginError.textContent = e.message || 'اتصال برقرار نشد';
+    } finally {
+      loginSubmit.disabled = false;
+    }
+  }
+  loginForm.onsubmit = (e) => { e.preventDefault(); const key = loginKeyInput.value.trim(); if (key) tryLogin(key); };
+  $('logout').onclick = () => { currentKey = ''; localStorage.removeItem('admin_api_key'); showLogin(); };
+  const savedKey = localStorage.getItem('admin_api_key') || '';
+  if (savedKey) tryLogin(savedKey);
+
+  // ================= nav / pages =================
+  const pageMeta = {
+    dashboard: ['نمای‌کلیِ سرویس‌ها', 'وضعیتِ لحظه‌ایِ همه‌ی سرویس‌ها'],
+    services:  ['سرویس‌ها', 'وضعیت، providerها، کنترلِ agent و تنظیماتِ هر سرویس'],
+    keys:      ['کلیدهای API', 'مدیریتِ کلیدهای گیت‌ویِ مشتری'],
+    events:    ['جریانِ رویدادها', 'رویدادهای زنده روی NATS'],
+  };
+  let currentPage = 'dashboard';
+  function goToPage(page) {
+    currentPage = page;
+    toggleSidebar(false);
+    document.querySelectorAll('.page').forEach(el => el.hidden = el.id !== 'page-' + page);
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+    $('pageTitle').textContent = pageMeta[page][0];
+    $('pageSub').textContent = pageMeta[page][1];
+    refreshCurrentPage();
+  }
+  document.querySelectorAll('.nav-item').forEach(btn => btn.onclick = () => goToPage(btn.dataset.page));
+  $('topRefresh').onclick = () => refreshCurrentPage(true);
+
+  function refreshCurrentPage(force) {
+    if (!apiKey()) return;
+    if (currentPage === 'dashboard') loadDashboard();
+    else if (currentPage === 'services') loadServiceDetail(force);
+    else if (currentPage === 'keys') loadKeys();
+  }
+
+  let pollTimer = null;
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(() => refreshCurrentPage(), 15000);
+  }
+  function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+  // ================= shared status/history fetch =================
+  let lastStatus = null, historyByService = {};
+  async function loadStatusAndHistory() {
+    const [status, hist] = await Promise.all([
+      api('/api/status'),
+      api('/api/status/history').catch(() => ({ history: {} })),
+    ]);
+    lastStatus = status;
+    historyByService = hist.history || {};
+    return status;
+  }
+
+  // ================= dashboard page =================
+  function pill(up) { return `<span class="pill ${up ? 'up' : 'down'}">${up ? 'up' : 'down'}</span>`; }
+
+  function sparkline(samples) {
+    if (!samples || samples.length < 2) return '';
+    const w = 84, h = 24, pad = 2;
+    const vals = samples.map(s => s.up ? s.latency_ms : 0);
+    const min = Math.min(...vals), max = Math.max(...vals, 1);
+    const span = Math.max(max - min, 1);
+    const step = (w - pad * 2) / (vals.length - 1);
+    const points = vals.map((v, i) => {
+      const x = pad + i * step;
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="M${points.join(' L')}"/></svg>`;
+  }
+
+  async function loadDashboard() {
+    try {
+      const data = await loadStatusAndHistory();
+      const probed = new Set(data.services.map(s => s.service));
+      svcEl.innerHTML = data.services.map(s => `
+        <div class="svc-card" data-jump="${s.service}">
+          <div class="svc-top"><span class="svc-name">${s.service}</span>${pill(s.up)}</div>
+          <div class="svc-meta"><span>${s.up ? s.latency_ms + ' ms' : (s.error || 'unreachable')}</span>${sparkline(historyByService[s.service])}</div>
+        </div>`).join('') + (data.all_services || []).filter(s => !probed.has(s)).map(s => `
+        <div class="svc-card" data-jump="${s}">
+          <div class="svc-top"><span class="svc-name">${s}</span></div>
+          <div class="svc-meta"><span>بدونِ probe — تنظیمات در دسترسه</span></div>
+        </div>`).join('');
+      svcEl.querySelectorAll('.svc-card').forEach(card => {
+        card.onclick = () => { selectedService = card.dataset.jump; goToPage('services'); };
+      });
+    } catch (e) {
+      svcEl.innerHTML = `<div class="empty-note">خطا: ${e.message}</div>`;
+    }
+  }
+
+  // ================= services page =================
+  let selectedService = 'currency';
+  const knownAgentsByService = {
+    currency: ['tgju-fetcher', 'wallex-ws', 'tabdeal-ws'],
+    news: ['global-news-fetcher'], movies: ['tmdb-movies-fetcher'], music: ['musicbrainz-music-fetcher'],
+    jokes: ['jokes-fetcher'], fortune: ['ganjoor-hafez-sync'], dictionary: ['dictionary-sync'],
+  };
+
+  function renderTabs(allServices) {
+    $('svcTabs').innerHTML = allServices.map(s =>
+      `<button class="svc-tab ${s === selectedService ? 'active' : ''}" data-svc="${s}">${s}</button>`).join('');
+    $('svcTabs').querySelectorAll('.svc-tab').forEach(btn => {
+      btn.onclick = () => { selectedService = btn.dataset.svc; loadServiceDetail(true); };
+    });
+  }
+
+  const actionVerbs = { trigger: 'اجرا', pause: 'توقف', resume: 'ازسرگیری' };
+  async function control(action, service, agent) {
+    try {
+      await api('/api/' + action, { method: 'POST', body: JSON.stringify({ service, agent }) });
+      showToast(`${actionVerbs[action]} منتشر شد → ${service}/${agent}`, 'success');
+    } catch (e) {
+      showToast(`خطا: ${e.message}`, 'error');
+    }
+  }
+  window.__adminControl = control;
+
+  $('customTrigger').onclick = () => customControl('trigger');
+  $('customPause').onclick = () => customControl('pause');
+  $('customResume').onclick = () => customControl('resume');
+  function customControl(action) {
+    const a = $('customAgentName').value.trim();
+    if (a) control(action, selectedService, a);
+  }
+
+  // ================= currency symbol catalog (full CRUD) =================
+  let symbolsCache = [];   // last /api/currency/symbols summary list
+  let editingSymbol = null; // null while creating a new symbol, else the id being edited
+
+  async function loadSymbolsTable() {
+    try {
+      const data = await api('/api/currency/symbols');
+      symbolsCache = data.symbols || [];
+      renderSymbolsTable();
+    } catch (e) {
+      $('symTableBody').innerHTML = `<tr><td colspan="4">خطا: ${escapeHtml(e.message)}</td></tr>`;
+    }
+  }
+
+  function renderSymbolsTable() {
+    const filter = $('symFilter').value.trim().toLowerCase();
+    // Matches on the symbol id, its primary label, AND every other
+    // language's alias (labels[]) — a symbol whose displayed label is
+    // Persian is still found by searching its English name or a short
+    // alias/ticker, since the backend now sends every label, not just
+    // the one shown in the table.
+    const rows = symbolsCache.filter(s => {
+      if (!filter) return true;
+      if (s.symbol.toLowerCase().includes(filter)) return true;
+      if ((s.label || '').toLowerCase().includes(filter)) return true;
+      return (s.labels || []).some(l => l.toLowerCase().includes(filter));
+    });
+    if (rows.length === 0) {
+      $('symTableBody').innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--ink-faint);">چیزی پیدا نشد</td></tr>`;
+      return;
+    }
+    $('symTableBody').innerHTML = rows.map(s => `
+      <tr>
+        <td class="mono">${escapeHtml(s.symbol)}</td>
+        <td>${escapeHtml(s.label)}</td>
+        <td class="mono">${s.source_count}</td>
+        <td><button class="btn small" onclick="window.__editSymbol('${s.symbol}')">ویرایش</button></td>
+      </tr>`).join('');
+  }
+  $('symFilter').oninput = renderSymbolsTable;
+
+  // ---- dynamic source / alias row editors ----
+  function sourceRowHTML(src) {
+    src = src || {};
+    return `<div class="sym-row">
+      <input class="sym-source-source" placeholder="source (tgju)" value="${escapeHtml(src.source || '')}">
+      <input class="sym-source-key" placeholder="key (مثلاً crypto-bitcoin)" value="${escapeHtml(src.key || '')}">
+      <input class="sym-source-currency w-sm" placeholder="currency" value="${escapeHtml(src.currency || '')}">
+      <input class="sym-source-changeto w-sm" placeholder="change_to (اختیاری)" value="${escapeHtml(src.change_to || '')}">
+      <button type="button" class="sym-row-remove" onclick="this.closest('.sym-row').remove()">×</button>
+    </div>`;
+  }
+  function aliasRowHTML(alias) {
+    alias = alias || {};
+    return `<div class="sym-row">
+      <input class="sym-alias-lang w-sm" placeholder="زبان (fa)" value="${escapeHtml(alias.language || '')}">
+      <input class="sym-alias-labels" placeholder="برچسب‌ها، با کاما جدا کنید" value="${escapeHtml((alias.labels || []).join(', '))}">
+      <button type="button" class="sym-row-remove" onclick="this.closest('.sym-row').remove()">×</button>
+    </div>`;
+  }
+  $('symAddSource').onclick = () => { $('symEditSources').insertAdjacentHTML('beforeend', sourceRowHTML()); };
+  $('symAddAlias').onclick = () => { $('symEditAliases').insertAdjacentHTML('beforeend', aliasRowHTML()); };
+
+  function readEditorRecord() {
+    const sources = [...$('symEditSources').querySelectorAll('.sym-row')].map(row => ({
+      source: row.querySelector('.sym-source-source').value.trim(),
+      key: row.querySelector('.sym-source-key').value.trim(),
+      currency: row.querySelector('.sym-source-currency').value.trim(),
+      change_to: row.querySelector('.sym-source-changeto').value.trim(),
+    })).filter(s => s.source || s.key);
+    const aliases = [...$('symEditAliases').querySelectorAll('.sym-row')].map(row => ({
+      language: row.querySelector('.sym-alias-lang').value.trim(),
+      labels: row.querySelector('.sym-alias-labels').value.split(',').map(s => s.trim()).filter(Boolean),
+    })).filter(a => a.language || a.labels.length);
+    return {
+      symbol: $('symEditId').value.trim(),
+      aggregate: $('symEditAggregate').value,
+      default_currency: $('symEditDefaultCurrency').value.trim(),
+      sources, aliases,
+    };
+  }
+
+  function openSymbolEditor(rec) {
+    editingSymbol = rec ? rec.symbol : null;
+    $('symEditorTitle').textContent = rec ? `ویرایشِ ${rec.symbol}` : 'نمادِ جدید';
+    $('symEditId').value = rec ? rec.symbol : '';
+    $('symEditId').disabled = !!rec; // id is the Redis key — not editable after creation
+    $('symEditAggregate').value = (rec && rec.aggregate) || '';
+    $('symEditDefaultCurrency').value = (rec && rec.default_currency) || '';
+    $('symEditSources').innerHTML = ((rec && rec.sources) || [{}]).map(sourceRowHTML).join('');
+    $('symEditAliases').innerHTML = ((rec && rec.aliases) || [{ language: 'fa', labels: [] }]).map(aliasRowHTML).join('');
+    $('symDeleteBtn').hidden = !rec;
+    $('symEditor').hidden = false;
+    $('symEditor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  $('symNewBtn').onclick = () => openSymbolEditor(null);
+  $('symEditorClose').onclick = () => { $('symEditor').hidden = true; };
+
+  window.__editSymbol = async (symbol) => {
+    try {
+      const rec = await api('/api/currency/symbol?symbol=' + encodeURIComponent(symbol));
+      openSymbolEditor(rec);
+    } catch (e) {
+      showToast(`خطا: ${e.message}`, 'error');
+    }
+  };
+
+  $('symSave').onclick = async () => {
+    const rec = readEditorRecord();
+    if (!rec.symbol) { showToast('symbol id را وارد کنید', 'error'); return; }
+    if (rec.sources.length === 0) { showToast('حداقل یک source لازمه', 'error'); return; }
+    if (rec.aliases.length === 0) { showToast('حداقل یک زبان/برچسب لازمه', 'error'); return; }
+    try {
+      if (editingSymbol) {
+        await api('/api/currency/symbol', { method: 'PUT', body: JSON.stringify(rec) });
+        showToast(`${rec.symbol} به‌روزرسانی شد — همین الان فعاله`, 'success');
+      } else {
+        await api('/api/currency/symbols', { method: 'POST', body: JSON.stringify(rec) });
+        showToast(`${rec.symbol} ساخته شد — همین الان فعاله`, 'success');
+      }
+      $('symEditor').hidden = true;
+      loadSymbolsTable();
+    } catch (e) {
+      showToast(`خطا: ${e.message}`, 'error');
+    }
+  };
+
+  $('symDeleteBtn').onclick = async () => {
+    if (!editingSymbol) return;
+    if (!confirm(`نمادِ «${editingSymbol}» برای همیشه حذف بشه؟`)) return;
+    try {
+      await api('/api/currency/symbol?symbol=' + encodeURIComponent(editingSymbol), { method: 'DELETE' });
+      showToast(`${editingSymbol} حذف شد`, 'success');
+      $('symEditor').hidden = true;
+      loadSymbolsTable();
+    } catch (e) {
+      showToast(`خطا: ${e.message}`, 'error');
+    }
+  };
+
+  function isNestedValue(v) {
+    if (v === null || typeof v !== 'object') return false;
+    if (Array.isArray(v)) return v.some(x => x !== null && typeof x === 'object');
+    return Object.keys(v).length > 0;
+  }
+
+  function renderConfigTree(obj) {
+    if (obj === null || obj === undefined) return '<span class="cfg-null">—</span>';
+    if (Array.isArray(obj)) {
+      if (obj.length === 0) return '<span class="cfg-null">[]</span>';
+      if (obj.some(v => v !== null && typeof v === 'object')) {
+        return obj.map(v => `<div class="cfg-group">${renderConfigTree(v)}</div>`).join('');
+      }
+      return `<div class="cfg-array">${obj.map(v => `<span class="cfg-chip">${escapeHtml(String(v))}</span>`).join('')}</div>`;
+    }
+    if (typeof obj === 'object') {
+      const keys = Object.keys(obj).sort();
+      return keys.map(k => {
+        const v = obj[k];
+        if (isNestedValue(v)) {
+          return `<div class="cfg-row cfg-row-group"><div class="cfg-key">${escapeHtml(k)}</div></div>
+            <div class="cfg-group">${renderConfigTree(v)}</div>`;
+        }
+        return `<div class="cfg-row">
+          <div class="cfg-key">${escapeHtml(k)}</div>
+          <div class="cfg-val">${renderConfigTree(v)}</div>
+        </div>`;
+      }).join('');
+    }
+    if (typeof obj === 'boolean') return `<span class="pill ${obj ? 'on' : 'off'}">${obj}</span>`;
+    if (obj === '') return '<span class="cfg-null">(خالی)</span>';
+    return `<span>${escapeHtml(String(obj))}</span>`;
+  }
+
+  async function loadServiceDetail(force) {
+    try {
+      if (force || !lastStatus) await loadStatusAndHistory();
+      const all = lastStatus.all_services || [];
+      renderTabs(all);
+
+      const svc = lastStatus.services.find(s => s.service === selectedService);
+      $('detailName').textContent = selectedService;
+      if (svc) {
+        $('detailPill').outerHTML = `<span class="pill ${svc.up ? 'up' : 'down'}" id="detailPill">${svc.up ? 'up' : 'down'}</span>`;
+        $('detailMeta').textContent = svc.up ? `latency ${svc.latency_ms}ms` : (svc.error || 'unreachable');
+      } else {
+        $('detailPill').outerHTML = `<span class="pill" id="detailPill"></span>`;
+        $('detailMeta').textContent = 'بدونِ NATS endpoint برای probe (فقط subscriber یا بدونِ endpoint سبک)';
+      }
+
+      const provBlock = $('detailProvidersBlock');
+      if (svc && svc.detail && svc.detail.providers) {
+        provBlock.hidden = false;
+        const providerAgents = lastStatus.provider_agents || {};
+        $('detailProviders').innerHTML = svc.detail.providers.map(p => {
+          const agent = providerAgents[p.id];
+          const toggle = agent
+            ? `<button onclick="window.__adminControl('pause','currency','${agent}')">توقف</button><button onclick="window.__adminControl('resume','currency','${agent}')">ازسرگیری</button>`
+            : '';
+          return `<span class="prov-chip ${p.status}"><span class="dot"></span>${p.id} · ${p.status}${toggle}</span>`;
+        }).join('');
+      } else {
+        provBlock.hidden = true;
+      }
+
+      const symBlock = $('detailSymbolsBlock');
+      const isCurrency = selectedService === 'currency';
+      symBlock.hidden = !isCurrency;
+      if (isCurrency) {
+        $('symEditor').hidden = true;
+        loadSymbolsTable();
+      }
+
+      const agents = knownAgentsByService[selectedService] || [];
+      $('detailAgents').innerHTML = agents.length ? agents.map(a => `
+        <div class="agent-row">
+          <span class="agent-name">${a}</span>
+          <div class="agent-actions">
+            <button class="btn small" onclick="window.__adminControl('trigger','${selectedService}','${a}')">اجرا</button>
+            <button class="btn small" onclick="window.__adminControl('pause','${selectedService}','${a}')">توقف</button>
+            <button class="btn small" onclick="window.__adminControl('resume','${selectedService}','${a}')">ازسرگیری</button>
+          </div>
+        </div>`).join('') : `<div class="empty-note">این سرویس agentِ زمان‌بندی‌شده نداره.</div>`;
+
+      $('detailConfig').innerHTML = '<div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div>';
+      try {
+        const cfgRes = await api('/api/config?service=' + encodeURIComponent(selectedService));
+        $('detailConfig').innerHTML = renderConfigTree(cfgRes.config);
+      } catch (e) {
+        $('detailConfig').innerHTML = `<div class="cfg-row"><div class="cfg-val">خطا: ${e.message}</div></div>`;
+      }
+    } catch (e) {
+      $('detailMeta').textContent = 'خطا: ' + e.message;
+    }
+  }
+
+  // ================= keys page =================
+  function maskKey(k) { return k.length <= 8 ? k : k.slice(0, 4) + '…' + k.slice(-4); }
+
+  async function loadKeys() {
+    try {
+      const data = await api('/api/keys');
+      const recs = data.keys || [];
+      if (recs.length === 0) {
+        keysWrap.innerHTML = '<div class="keys-empty">هنوز هیچ کلیدی ساخته نشده</div>';
+        return;
+      }
+      keysWrap.innerHTML = `<table><thead><tr>
+          <th>کلید</th><th>پلن</th><th>وضعیت</th><th>ساخته‌شده</th><th>عملیات</th>
+        </tr></thead><tbody>${recs.map(r => `
+          <tr>
+            <td class="mono">${maskKey(r.key)}</td>
+            <td class="mono">${r.plan}</td>
+            <td><span class="pill ${r.enabled ? 'on' : 'off'}">${r.enabled ? 'فعال' : 'لغوشده'}</span></td>
+            <td class="mono">${new Date(r.created_at).toLocaleDateString('en-GB')}</td>
+            <td>${r.enabled ? `<button class="btn small danger" onclick="window.__revokeKey('${r.key}')">لغو</button>` : ''}</td>
+          </tr>`).join('')}</tbody></table>`;
+    } catch (e) {
+      keysWrap.innerHTML = `<div class="keys-empty">خطا: ${e.message}</div>`;
+    }
+  }
+
+  $('createKey').onclick = async () => {
+    const key = $('newKeyValue').value.trim(), plan = $('newKeyPlan').value;
+    if (!key) { showToast('مقدارِ کلید رو وارد کن', 'error'); return; }
+    try {
+      await api('/api/keys', { method: 'POST', body: JSON.stringify({ key, plan }) });
+      showToast(`کلید ساخته شد: ${maskKey(key)} (${plan})`, 'success');
+      $('newKeyValue').value = '';
+      loadKeys();
+    } catch (e) {
+      showToast(`خطا: ${e.message}`, 'error');
+    }
+  };
+  window.__revokeKey = async (key) => {
+    try {
+      await api('/api/keys?key=' + encodeURIComponent(key), { method: 'DELETE' });
+      showToast(`لغو شد: ${maskKey(key)}`, 'success');
+      loadKeys();
+    } catch (e) {
+      showToast(`خطا: ${e.message}`, 'error');
+    }
+  };
+
+  // ================= events page (SSE) =================
+  let es = null;
+  function connectEvents() {
+    if (es) es.close();
+    if (!apiKey()) return;
+    es = new EventSource('/api/events?key=' + encodeURIComponent(apiKey()));
+    es.onopen = () => { connEl.className = 'conn live'; connLabel.textContent = 'متصل'; };
+    es.onerror = () => { connEl.className = 'conn down'; connLabel.textContent = 'قطع — تلاش مجدد…'; };
+    es.onmessage = (msg) => {
+      const ev = JSON.parse(msg.data);
+      if (feedEl.querySelector('.feed-empty')) feedEl.innerHTML = '';
+      const row = document.createElement('div');
+      row.className = 'feed-row';
+      const t = new Date(ev.time).toLocaleTimeString('en-GB');
+      row.innerHTML = `<span class="feed-time">${t}</span><span class="feed-subject">${ev.subject}</span><span class="feed-preview">${escapeHtml(ev.preview)}</span>`;
+      feedEl.prepend(row);
+      while (feedEl.children.length > 150) feedEl.removeChild(feedEl.lastChild);
+    };
+  }
+})();
+</script>
+</body>
+</html>
