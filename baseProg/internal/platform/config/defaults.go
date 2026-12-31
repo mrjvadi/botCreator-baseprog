@@ -170,9 +170,12 @@ func Defaults() Config {
 				LanguagesTTL:            time.Hour,
 				LibreTranslate:          HTTPProviderConfig{ProviderConfig: ProviderConfig{Enabled: true, Timeout: 10 * time.Second}}, // BaseURL empty on purpose
 				LibreTranslateAPIKeyEnv: "TRANSLATION_LIBRETRANSLATE_API_KEY",
+				DeepL:                   HTTPProviderConfig{ProviderConfig: ProviderConfig{Enabled: true, Timeout: 10 * time.Second}},
 				DeepLTier:               "free",
 				DeepLAPIKeyEnv:          "DEEPL_API_KEY",
+				Google:                  HTTPProviderConfig{ProviderConfig: ProviderConfig{Enabled: true, Timeout: 10 * time.Second}, BaseURL: "https://translation.googleapis.com/language/translate/v2"},
 				GoogleAPIKeyEnv:         "GOOGLE_TRANSLATE_API_KEY",
+				CacheHMACKeyEnv:         "TRANSLATION_CACHE_HMAC_KEY",
 			},
 			Telegram: TelegramConfig{
 				ServiceConfig:  ServiceConfig{Enabled: false}, // derived by the loader from BotTokenEnv/ChatID, see loader.go

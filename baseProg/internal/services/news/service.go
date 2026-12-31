@@ -2,10 +2,11 @@ package news
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	urlpkg "net/url"
 	"os"
 	"strconv"
@@ -103,7 +104,13 @@ func New(cfg Config) *Service {
 // storage) is used when at least one configured provider is usable; every
 // other case falls back to Hacker News, which stores no images (media is nil).
 func buildFetcher(cfg Config, safeClient *safeHTTPClient) (articleFetcher, *mediaStore) {
-	hn := func() (articleFetcher, *mediaStore) { return newHNClient(cfg.HackerNewsURL, cfg.Timeout), nil }
+	hn := func() (articleFetcher, *mediaStore) {
+		limit := cfg.MaxItemsPerFeed
+		if limit <= 0 || limit > 100 {
+			limit = 30
+		}
+		return &hnClient{baseURL: cfg.HackerNewsURL, http: safeClient, limit: limit}, nil
+	}
 	names := providerSet(strings.Join(cfg.Providers, ","))
 	if len(names) == 1 && names["hackernews"] {
 		return hn()
@@ -151,9 +158,6 @@ func buildProviders(cfg Config, safeClient *safeHTTPClient, feeds []FeedConfig, 
 	return providers
 }
 
-func newHNClient(baseURL string, timeout time.Duration) *hnClient {
-	return &hnClient{baseURL: baseURL, http: &http.Client{Timeout: timeout}, limit: 30}
-}
 func providerSet(raw string) map[string]bool {
 	out := make(map[string]bool)
 	for _, name := range strings.Split(raw, ",") {
@@ -240,6 +244,11 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 	return out, nil
 }
 
+func hashCacheKey(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
 func latestCacheKey(f SearchFilter) string {
 	if f.Language == "" && f.Country == "" && f.Publisher == "" && f.HasContent == nil {
 		return fmt.Sprintf("news:latest:%d", f.Limit)
@@ -252,7 +261,7 @@ func latestCacheKey(f SearchFilter) string {
 	if f.HasContent != nil {
 		v.Set("has_content", strconv.FormatBool(*f.HasContent))
 	}
-	return "news:latest:" + v.Encode()
+	return "news:latest:" + hashCacheKey(v.Encode())
 }
 
 type searchRequest struct {
@@ -296,7 +305,7 @@ func searchCacheKey(f SearchFilter) string {
 	if f.HasContent != nil {
 		v.Set("has_content", strconv.FormatBool(*f.HasContent))
 	}
-	return "news:search:" + v.Encode()
+	return "news:search:" + hashCacheKey(v.Encode())
 }
 
 // search queries only the local MongoDB article archive. Providers are used by
@@ -313,6 +322,26 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	if body.Limit > 200 {
 		body.Limit = 200
+	}
+	if body.Skip > 10000 {
+		return nil, fmt.Errorf("%w: skip exceeds maximum 10000", core.ErrBadRequest)
+	}
+	if len([]rune(body.Query)) > 200 {
+		return nil, fmt.Errorf("%w: q exceeds maximum 200 characters", core.ErrBadRequest)
+	}
+	switch strings.TrimSpace(body.Status) {
+	case "", ExtractionMetadataOnly, ExtractionExtracted, ExtractionRobotsDenied, ExtractionUnsupported, ExtractionFailed, ExtractionPaywalled:
+	default:
+		return nil, fmt.Errorf("%w: unknown status", core.ErrBadRequest)
+	}
+	for _, d := range []string{body.From, body.To} {
+		if d != "" {
+			if _, err := time.Parse("2006-01-02", d); err != nil {
+				if _, err := time.Parse("2006-01-02 15:04:05", d); err != nil {
+					return nil, fmt.Errorf("%w: from/to must be YYYY-MM-DD or YYYY-MM-DD HH:MM:SS", core.ErrBadRequest)
+				}
+			}
+		}
 	}
 	f := body.filter()
 	key := searchCacheKey(f)
@@ -354,6 +383,10 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown id %q", core.ErrNotFound, body.ID)
+	}
+	a = enforceLicense(a)
+	if a.ContentText != "" {
+		a.ContentHTML = contentHTMLFromText(a.ContentText)
 	}
 	return json.Marshal(a)
 }

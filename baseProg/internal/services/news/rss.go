@@ -73,7 +73,7 @@ func (p *rssProvider) Discover(ctx context.Context) ([]Candidate, error) {
 		if strings.TrimSpace(item.Title) == "" || strings.TrimSpace(item.Link) == "" {
 			continue
 		}
-		out = append(out, Candidate{ExternalID: item.GUID, Title: strings.TrimSpace(item.Title), URL: strings.TrimSpace(item.Link), Publisher: firstNonEmpty(strings.TrimSpace(item.Source), feedTitle), Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, Summary: stripMarkup(item.Description), PublishedAt: parseFeedTime(firstNonEmpty(item.PubDate, item.Date))})
+		out = append(out, Candidate{ExternalID: item.GUID, Title: strings.TrimSpace(item.Title), URL: strings.TrimSpace(item.Link), Publisher: firstNonEmpty(strings.TrimSpace(item.Source), feedTitle), Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, AllowFullText: p.feed.AllowFullText, AllowImage: p.feed.AllowImage, Summary: stripMarkup(item.Description), PublishedAt: parseFeedTime(firstNonEmpty(item.PubDate, item.Date))})
 	}
 	for _, entry := range doc.Entries {
 		if len(out) >= maxItems {
@@ -89,7 +89,7 @@ func (p *rssProvider) Discover(ctx context.Context) ([]Candidate, error) {
 		if strings.TrimSpace(entry.Title) == "" || strings.TrimSpace(link) == "" {
 			continue
 		}
-		out = append(out, Candidate{ExternalID: entry.ID, Title: strings.TrimSpace(entry.Title), URL: strings.TrimSpace(link), Publisher: firstNonEmpty(entry.Source.Title, feedTitle), Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, Summary: stripMarkup(firstNonEmpty(entry.Summary, entry.Content)), PublishedAt: parseFeedTime(firstNonEmpty(entry.Published, entry.Updated))})
+		out = append(out, Candidate{ExternalID: entry.ID, Title: strings.TrimSpace(entry.Title), URL: strings.TrimSpace(link), Publisher: firstNonEmpty(entry.Source.Title, feedTitle), Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, AllowFullText: p.feed.AllowFullText, AllowImage: p.feed.AllowImage, Summary: stripMarkup(firstNonEmpty(entry.Summary, entry.Content)), PublishedAt: parseFeedTime(firstNonEmpty(entry.Published, entry.Updated))})
 	}
 	return out, nil
 }

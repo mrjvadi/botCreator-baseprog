@@ -31,6 +31,10 @@ func NewStore(ctx context.Context, coll *mongo.Collection) (*Store, error) {
 		{Keys: bson.D{{Key: "language", Value: 1}, {Key: "published_at", Value: -1}}},
 		{Keys: bson.D{{Key: "country", Value: 1}, {Key: "published_at", Value: -1}}},
 		{Keys: bson.D{{Key: "canonical_url", Value: 1}}, Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.M{"canonical_url": bson.M{"$gt": ""}})},
+		// Equality filters get real indexes; the text index cannot
+		// serve publisher/status equality (D2-P2-17).
+		{Keys: bson.D{{Key: "publisher", Value: 1}, {Key: "published_at", Value: -1}}},
+		{Keys: bson.D{{Key: "extraction_status", Value: 1}, {Key: "published_at", Value: -1}}},
 	}
 	if _, err := coll.Indexes().CreateMany(ctx, models); err != nil {
 		return nil, fmt.Errorf("news store: create indexes: %w", err)
@@ -38,29 +42,70 @@ func NewStore(ctx context.Context, coll *mongo.Collection) (*Store, error) {
 	return &Store{coll: coll}, nil
 }
 
-// UpsertAll upserts every article by ID and returns only the ones that
-// are new or whose content changed. Each upsert uses FindOneAndReplace
-// with ReturnDocument(Before) — atomic: the previous document and the
-// replace happen in one round trip, so there's no separate "read old,
-// compare, write new" race window (the same principle currency's Redis
-// store enforces via a Lua script; Mongo just has a native single-document
-// primitive for it, no scripting needed).
+// meaningfulEqual compares the fields a consumer can observe. Bookkeeping
+// timestamps (DiscoveredAt/FetchedAt) and the derived ContentHTML are
+// excluded, so an unchanged article is not replaced or re-published every
+// cycle (D2-P1-02 / D2-P2-17).
+func meaningfulEqual(a, b Article) bool {
+	a.DiscoveredAt, a.FetchedAt, a.ContentHTML, a.ExtractionError = b.DiscoveredAt, b.FetchedAt, b.ContentHTML, b.ExtractionError
+	return a == b
+}
+
+// UpsertAll writes new/changed articles in bulk chunks and returns only
+// those. Existing documents are read once per chunk ($in), compared on
+// meaningful content, and only differences are bulk-replaced; unchanged
+// articles cost no write and produce no event. DiscoveredAt keeps the
+// first-seen time. On a partial bulk failure the articles already
+// written are still returned with the error, so the caller can publish
+// them instead of losing the change forever (D2-P1-07, news side).
+// Every article passes enforceLicense before storage (NEWS-22).
 func (s *Store) UpsertAll(ctx context.Context, articles map[string]Article) (map[string]Article, error) {
 	changed := make(map[string]Article, len(articles))
-	opts := options.FindOneAndReplace().
-		SetUpsert(true).
-		SetReturnDocument(options.Before)
-
+	ids := make([]string, 0, len(articles))
+	clean := make(map[string]Article, len(articles))
 	for id, a := range articles {
-		var before Article
-		err := s.coll.FindOneAndReplace(ctx, bson.M{"_id": id}, a, opts).Decode(&before)
-		switch {
-		case errors.Is(err, mongo.ErrNoDocuments):
-			changed[id] = a // new document
-		case err != nil:
-			return nil, fmt.Errorf("news store: upsert %q: %w", id, err)
-		case before != a:
-			changed[id] = a // existing document, content differs
+		a = enforceLicense(a)
+		a.ContentHTML = ""
+		clean[id] = a
+		ids = append(ids, id)
+	}
+	const chunk = 200
+	for start := 0; start < len(ids); start += chunk {
+		end := min(start+chunk, len(ids))
+		batch := ids[start:end]
+		cur, err := s.coll.Find(ctx, bson.M{"_id": bson.M{"$in": batch}})
+		if err != nil {
+			return changed, fmt.Errorf("news store: read existing: %w", err)
+		}
+		existing := make(map[string]Article, len(batch))
+		var docs []Article
+		if err := cur.All(ctx, &docs); err != nil {
+			return changed, fmt.Errorf("news store: decode existing: %w", err)
+		}
+		for _, d := range docs {
+			existing[d.ID] = d
+		}
+		var models []mongo.WriteModel
+		var pending []Article
+		for _, id := range batch {
+			a := clean[id]
+			if before, ok := existing[id]; ok {
+				a.DiscoveredAt = before.DiscoveredAt
+				if meaningfulEqual(before, a) {
+					continue
+				}
+			}
+			models = append(models, mongo.NewReplaceOneModel().SetFilter(bson.M{"_id": id}).SetReplacement(a).SetUpsert(true))
+			pending = append(pending, a)
+		}
+		if len(models) == 0 {
+			continue
+		}
+		if _, err := s.coll.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false)); err != nil {
+			return changed, fmt.Errorf("news store: bulk upsert: %w", err)
+		}
+		for _, a := range pending {
+			changed[a.ID] = a
 		}
 	}
 	return changed, nil
@@ -75,7 +120,7 @@ func (s *Store) Get(ctx context.Context, id string) (Article, bool, error) {
 	if err != nil {
 		return Article{}, false, fmt.Errorf("news store: get %q: %w", id, err)
 	}
-	return a, true, nil
+	return enforceLicense(a), true, nil
 }
 
 // All returns up to limit articles, newest first. limit <= 0 defaults to
@@ -94,6 +139,9 @@ func (s *Store) All(ctx context.Context, limit int) ([]Article, error) {
 	if err := cur.All(ctx, &out); err != nil {
 		return nil, fmt.Errorf("news store: decode: %w", err)
 	}
+	for i := range out {
+		out[i] = enforceLicense(out[i])
+	}
 	return out, nil
 }
 
@@ -104,6 +152,12 @@ func (s *Store) Summaries(ctx context.Context, filter SearchFilter) ([]ArticleSu
 	}
 	if filter.Limit > 200 {
 		filter.Limit = 200
+	}
+	if filter.Skip > 10000 {
+		filter.Skip = 10000
+	}
+	if r := []rune(filter.Query); len(r) > 200 {
+		filter.Query = string(r[:200])
 	}
 	q := bson.M{}
 	if strings.TrimSpace(filter.Query) != "" {
@@ -148,6 +202,22 @@ func (s *Store) Summaries(ctx context.Context, filter SearchFilter) ([]ArticleSu
 	var out []ArticleSummary
 	if err := cur.All(ctx, &out); err != nil {
 		return nil, fmt.Errorf("news store: search decode: %w", err)
+	}
+	for i := range out {
+		// Legacy summaries fail closed: image only under the recorded
+		// grant stored on the document (NEWS-22).
+		out[i].LicenseMode = normalizeLicenseMode(out[i].LicenseMode)
+		if out[i].Attribution == "" {
+			out[i].Attribution = out[i].Publisher
+		}
+		out[i].Title = plainText(out[i].Title, maxTitleRunes)
+		out[i].Summary = plainText(out[i].Summary, maxSummaryRunes)
+		if validArticleURL(out[i].URL) == "" {
+			out[i].URL = ""
+		}
+		if !imageAllowed(out[i].LicenseMode, out[i].ImageAllowed) {
+			out[i].Image = MediaRef{}
+		}
 	}
 	return out, nil
 }

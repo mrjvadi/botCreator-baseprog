@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"path/filepath"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -57,12 +56,9 @@ func (s *mediaStore) Save(ctx context.Context, rawURL string) (MediaRef, error) 
 		return MediaRef{}, err
 	}
 	ref := MediaRef{ID: digest, OriginalURL: rawURL, ContentType: img.ContentType, Size: int64(len(img.Body)), Width: img.Width, Height: img.Height}
+	// Extension comes only from the detected real type, never the URL
+	// (D2-P1-05).
 	ext := imageExtension(img.ContentType)
-	if len(img.Body) == len(resp.Body) {
-		if urlExt := filepath.Ext(resp.FinalURL.Path); urlExt != "" {
-			ext = urlExt
-		}
-	}
 	opts := options.GridFSUpload().SetMetadata(ref)
 	if err := s.bucket.UploadFromStreamWithID(ctx, digest, digest+ext, bytes.NewReader(img.Body), opts); err != nil {
 		if mongo.IsDuplicateKeyError(err) {

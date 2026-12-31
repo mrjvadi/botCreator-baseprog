@@ -3,10 +3,9 @@ package translation
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
-
-	"baseprog/internal/platform/env"
 )
 
 // libreTranslateClient talks to a LibreTranslate-compatible endpoint (the
@@ -24,13 +23,38 @@ type libreTranslateClient struct {
 	timeout time.Duration
 }
 
-func newLibreTranslateClient(httpClient *http.Client, timeout time.Duration, retries int) *libreTranslateClient {
+func newLibreTranslateClient(httpClient *http.Client, timeout time.Duration, retries int, baseURL, apiKey string) *libreTranslateClient {
 	return &libreTranslateClient{
-		baseURL: strings.TrimRight(env.String("TRANSLATION_LIBRETRANSLATE_URL", ""), "/"),
-		apiKey:  env.String("TRANSLATION_LIBRETRANSLATE_API_KEY", ""),
+		baseURL: validatedProviderBaseURL(baseURL),
+		apiKey:  apiKey,
 		client:  &providerHTTPClient{http: httpClient, retries: retries, retryBase: 200 * time.Millisecond, name: "libretranslate"},
 		timeout: timeout,
 	}
+}
+
+// validatedProviderBaseURL accepts https anywhere and http only on
+// loopback (a self-hosted instance on the same host); anything else is
+// treated as not configured, so text and keys never travel in clear
+// (D2-P1-11). The empty result keeps the fail-closed behavior.
+func validatedProviderBaseURL(raw string) string {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return ""
+	}
+	if u.Scheme == "https" {
+		return raw
+	}
+	if u.Scheme == "http" {
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1", "::1":
+			return raw
+		}
+	}
+	return ""
 }
 
 func (c *libreTranslateClient) Name() string { return "libretranslate" }
@@ -70,6 +94,9 @@ func (c *libreTranslateClient) Translate(ctx context.Context, text, source, targ
 	}
 	if err := c.client.doJSON(reqCtx, build, &resp); err != nil {
 		return TranslateResult{}, err
+	}
+	if strings.TrimSpace(resp.TranslatedText) == "" {
+		return TranslateResult{}, errProviderBadResponse
 	}
 	result := TranslateResult{TranslatedText: resp.TranslatedText}
 	if resp.DetectedLanguage != nil {
@@ -118,8 +145,12 @@ func (c *libreTranslateClient) Languages(ctx context.Context) ([]Language, error
 		Code string `json:"code"`
 		Name string `json:"name"`
 	}
+	languagesURL := c.baseURL + "/languages"
+	if c.apiKey != "" {
+		languagesURL += "?api_key=" + url.QueryEscape(c.apiKey)
+	}
 	build := func(ctx context.Context) (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/languages", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, languagesURL, nil)
 		if err != nil {
 			return nil, err
 		}

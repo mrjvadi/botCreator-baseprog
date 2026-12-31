@@ -263,6 +263,10 @@ type TranslationConfig struct {
 	DeepLAPIKeyEnv          string             `yaml:"deepl_api_key_env"`
 	Google                  HTTPProviderConfig `yaml:"google"`
 	GoogleAPIKeyEnv         string             `yaml:"google_api_key_env"`
+	// CacheHMACKeyEnv names the env var holding the server secret that
+	// keys the opt-in translation cache (D2-P1-15); the value itself
+	// never enters YAML.
+	CacheHMACKeyEnv string `yaml:"cache_hmac_key_env"`
 }
 
 type TelegramConfig struct {

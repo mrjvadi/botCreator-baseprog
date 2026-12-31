@@ -95,10 +95,9 @@ func TestOptimizeRefusesDecompressionBomb(t *testing.T) {
 	}
 }
 
-func TestOptimizeStoresUndecodableAsReceived(t *testing.T) {
+func TestOptimizeRejectsUndecodable(t *testing.T) {
 	junk := []byte("RIFF\x00\x00\x00\x00WEBPVP8X junk")
-	got, err := mediaOptions{}.optimize(junk, "image/webp")
-	if err != nil || !bytes.Equal(got.Body, junk) || got.ContentType != "image/webp" {
-		t.Fatalf("got %+v err=%v", got, err)
+	if _, err := (mediaOptions{}).optimize(junk, "image/webp"); err == nil {
+		t.Fatal("undecodable image was accepted for storage (D2-P1-05)")
 	}
 }

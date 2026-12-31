@@ -1,6 +1,7 @@
 package dictionary
 
 import (
+	"net/url"
 	"strings"
 
 	nethtml "golang.org/x/net/html"
@@ -82,4 +83,49 @@ func sanitizeList(raw []string, max int) []string {
 		}
 	}
 	return out
+}
+
+// validProviderURL accepts only https URLs on the known dictionary
+// source hosts (Wiktionary/Wikimedia and dictionaryapi.dev), with no
+// embedded credentials. Pronunciation audio and source URLs from a
+// provider response are stored and served only if they pass; anything
+// else (javascript:, data:, attacker host) is dropped (D2-P1-10).
+func validProviderURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, " \t\r\n<>\"'") {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	switch {
+	case host == "api.dictionaryapi.dev",
+		host == "upload.wikimedia.org",
+		strings.HasSuffix(host, ".wiktionary.org"),
+		strings.HasSuffix(host, ".wikimedia.org"):
+		return raw
+	}
+	return ""
+}
+
+// validProviderBaseURL is the startup check for configured provider
+// bases (D2-P1-11): https anywhere, http only on loopback for a local
+// fixture/self-hosted mirror. Invalid means the provider is disabled.
+func validProviderBaseURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme == "http" {
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1", "::1":
+			return true
+		}
+	}
+	return false
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/traffic"
 )
 
 // Publisher lets the service announce events (e.g. on NATS). Declared for
@@ -41,7 +43,8 @@ type Config struct {
 type Service struct {
 	provider       Translator
 	providerName   string
-	cache          *redis.Client // nil unless TRANSLATION_CACHE_SENSITIVE=false; see New
+	cache          *redis.Client // nil unless opt-in + HMAC secret; see New
+	cacheSecret    []byte
 	cacheTTL       time.Duration
 	maxInputBytes  int
 	maxSegments    int
@@ -53,9 +56,23 @@ func New(cfg Config) *Service {
 	providerName := strings.ToLower(strings.TrimSpace(cfg.Provider))
 	timeout := cfg.Timeout
 	retries := cfg.Retry.MaxAttempts
-	httpClient := &http.Client{Timeout: timeout}
+	// A redirect must never carry the text or key to another host
+	// (D2-P2-26): same-host redirects only, bounded.
+	httpClient := &http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return fmt.Errorf("translation: too many redirects")
+		}
+		if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+			return fmt.Errorf("translation: cross-host redirect refused")
+		}
+		return nil
+	}}
 
-	provider, resolvedName := newProvider(providerName, httpClient, timeout, retries)
+	// One config source (D2-P1-14): adapters are built only from cfg —
+	// base URLs and tier from YAML/env-overridden config, keys read
+	// once here from the env var the config names. Adapters never read
+	// env themselves, so changing config really changes the destination.
+	provider, resolvedName := newProvider(cfg, providerName, httpClient, timeout, retries)
 
 	svc := &Service{
 		provider:       provider,
@@ -67,37 +84,36 @@ func New(cfg Config) *Service {
 		langCache:      newLanguageCache(cfg.LanguagesTTL),
 	}
 
-	// Caching is opt-in only: disabled unless the operator explicitly sets
-	// TRANSLATION_CACHE_SENSITIVE=false (cfg.Cache.Enabled — an override,
-	// not a default; see cache.go's doc comment on why even the hashed key
-	// is still sensitive).
+	// Caching is opt-in only and additionally requires the server HMAC
+	// secret (D2-P1-15): without a >=32 character secret the cache
+	// stays off even when TRANSLATION_CACHE_SENSITIVE=false, and at
+	// request time it is scoped to the credential owner/key.
 	if cfg.Cache.Enabled && cfg.Redis != nil {
-		svc.cache = cfg.Redis
-		log.Printf("translation: TRANSLATION_CACHE_SENSITIVE=false — caching translation results in Redis for %s (hashed key; do not enable for sensitive workloads)", svc.cacheTTL)
+		secret := os.Getenv(cfg.CacheHMACKeyEnv)
+		if len(secret) >= 32 {
+			svc.cache = cfg.Redis
+			svc.cacheSecret = []byte(secret)
+			log.Printf("translation: cache enabled (HMAC key, per-caller scope, TTL %s)", svc.cacheTTL)
+		} else {
+			log.Printf("translation: cache requested but %s is missing/short; cache stays off", cfg.CacheHMACKeyEnv)
+		}
 	}
 
-	// cfg.Publish is intentionally unused (see Publisher's doc comment):
-	// kept only so registration matches every other service's Config shape.
 	_ = cfg.Publish
-
 	return svc
 }
 
-// newProvider selects and constructs the Translator adapter named by
-// TRANSLATION_PROVIDER. An unrecognized name falls back to libretranslate
-// (the default, privacy-preferred provider) with a warning rather than
-// failing startup — Google/DeepL are opt-in extras, not load-bearing.
-func newProvider(name string, httpClient *http.Client, timeout time.Duration, retries int) (Translator, string) {
+func newProvider(cfg Config, name string, httpClient *http.Client, timeout time.Duration, retries int) (Translator, string) {
 	switch name {
 	case "google":
-		return newGoogleTranslateClient(httpClient, timeout, retries), "google"
+		return newGoogleTranslateClient(httpClient, timeout, retries, cfg.Google.BaseURL, os.Getenv(cfg.GoogleAPIKeyEnv)), "google"
 	case "deepl":
-		return newDeepLClient(httpClient, timeout, retries), "deepl"
+		return newDeepLClient(httpClient, timeout, retries, cfg.DeepL.BaseURL, cfg.DeepLTier, os.Getenv(cfg.DeepLAPIKeyEnv)), "deepl"
 	case "libretranslate", "":
-		return newLibreTranslateClient(httpClient, timeout, retries), "libretranslate"
+		return newLibreTranslateClient(httpClient, timeout, retries, cfg.LibreTranslate.BaseURL, os.Getenv(cfg.LibreTranslateAPIKeyEnv)), "libretranslate"
 	default:
 		log.Printf("translation: unknown TRANSLATION_PROVIDER %q — falling back to libretranslate", name)
-		return newLibreTranslateClient(httpClient, timeout, retries), "libretranslate"
+		return newLibreTranslateClient(httpClient, timeout, retries, cfg.LibreTranslate.BaseURL, os.Getenv(cfg.LibreTranslateAPIKeyEnv)), "libretranslate"
 	}
 }
 
@@ -142,7 +158,7 @@ func (s *Service) translate(ctx context.Context, req []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	target := strings.TrimSpace(body.Target)
+	target := strings.ToLower(strings.TrimSpace(body.Target))
 	if !validLanguageTag(target) || strings.EqualFold(target, "auto") {
 		return nil, fmt.Errorf("%w: invalid or missing target language", core.ErrBadRequest)
 	}
@@ -189,11 +205,14 @@ func (s *Service) translate(ctx context.Context, req []byte) ([]byte, error) {
 // provider, and populates it afterward. The cache is never consulted or
 // written when s.cache is nil (the default) — see New/cache.go.
 func (s *Service) translateOne(ctx context.Context, text, source, target string) (TranslateResult, bool, error) {
-	if s.cache == nil {
+	owner, keyID := traffic.OwnerFromContext(ctx)
+	if s.cache == nil || len(s.cacheSecret) == 0 || owner == traffic.PlatformOwner || keyID == "" {
+		// No credential identity: no shared cache entry is read or
+		// written (D2-P1-15).
 		result, err := s.provider.Translate(ctx, text, source, target)
 		return result, false, err
 	}
-	key := cacheKey(text, source, target, s.providerName)
+	key := cacheKey(s.cacheSecret, owner, keyID, text, source, target, s.providerName)
 	if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
 		var result TranslateResult
 		if json.Unmarshal(cached, &result) == nil {

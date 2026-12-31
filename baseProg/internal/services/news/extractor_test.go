@@ -25,7 +25,7 @@ func TestExtractorRespectsRobotsAndSanitizesHTML(t *testing.T) {
 	defer server.Close()
 	client := fixtureSafeClient(t, server, mapResolver{"public.test": net.ParseIP("93.184.216.34")})
 	extractor := newExtractor(client, "BaseProgNewsBot", 0)
-	got := extractor.Extract(context.Background(), Article{Title: "Fixture", URL: "http://public.test/article"})
+	got := extractor.Extract(context.Background(), Article{Title: "Fixture", URL: "http://public.test/article", LicenseMode: LicensePublisherPolicy, FullTextAllowed: true, ImageAllowed: true})
 	if got.ExtractionStatus != ExtractionExtracted {
 		t.Fatalf("status = %q, error=%q", got.ExtractionStatus, got.ExtractionError)
 	}
@@ -35,10 +35,13 @@ func TestExtractorRespectsRobotsAndSanitizesHTML(t *testing.T) {
 	if got.Image.OriginalURL != "http://public.test/image.jpg" {
 		t.Fatalf("image = %q", got.Image.OriginalURL)
 	}
-	if strings.Contains(got.ContentHTML, "script") || strings.Contains(got.ContentHTML, "javascript:") || strings.Contains(got.ContentHTML, "onclick") {
-		t.Fatalf("unsafe HTML remained: %s", got.ContentHTML)
+	if got.ContentHTML != "" {
+		t.Fatalf("ContentHTML must not be stored (derived on read): %s", got.ContentHTML)
 	}
-	blocked := extractor.Extract(context.Background(), Article{Title: "Blocked", URL: "http://public.test/blocked"})
+	if strings.Contains(got.ContentText, "alert(1)") {
+		t.Fatalf("script text remained: %s", got.ContentText)
+	}
+	blocked := extractor.Extract(context.Background(), Article{Title: "Blocked", URL: "http://public.test/blocked", LicenseMode: LicensePublisherPolicy, FullTextAllowed: true})
 	if blocked.ExtractionStatus != ExtractionRobotsDenied {
 		t.Fatalf("blocked status = %q", blocked.ExtractionStatus)
 	}
@@ -55,7 +58,7 @@ func TestExtractorDetectsPaywall(t *testing.T) {
 	}))
 	defer server.Close()
 	client := fixtureSafeClient(t, server, mapResolver{"public.test": net.ParseIP("93.184.216.34")})
-	got := newExtractor(client, "BaseProgNewsBot", 0).Extract(context.Background(), Article{URL: "http://public.test/paywall"})
+	got := newExtractor(client, "BaseProgNewsBot", 0).Extract(context.Background(), Article{URL: "http://public.test/paywall", LicenseMode: LicensePublisherPolicy, FullTextAllowed: true})
 	if got.ExtractionStatus != ExtractionPaywalled {
 		t.Fatalf("status = %q", got.ExtractionStatus)
 	}
@@ -72,7 +75,7 @@ func TestExtractorAllowsMissingRobotsFile(t *testing.T) {
 	}))
 	defer server.Close()
 	client := fixtureSafeClient(t, server, mapResolver{"public.test": net.ParseIP("93.184.216.34")})
-	got := newExtractor(client, "BaseProgNewsBot", 0).Extract(context.Background(), Article{URL: "http://public.test/article"})
+	got := newExtractor(client, "BaseProgNewsBot", 0).Extract(context.Background(), Article{URL: "http://public.test/article", LicenseMode: LicensePublisherPolicy, FullTextAllowed: true})
 	if got.ExtractionStatus != ExtractionExtracted {
 		t.Fatalf("status=%q error=%q", got.ExtractionStatus, got.ExtractionError)
 	}

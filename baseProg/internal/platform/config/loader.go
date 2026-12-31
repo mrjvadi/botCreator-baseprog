@@ -296,6 +296,12 @@ func applyEnvOverrides(cfg *Config) {
 	t.Cache.Enabled = strings.EqualFold(strings.TrimSpace(env.String("TRANSLATION_CACHE_SENSITIVE", "true")), "false")
 	t.Cache.TTL = env.Duration("TRANSLATION_CACHE_TTL", t.Cache.TTL)
 	t.LibreTranslate.BaseURL = env.String("TRANSLATION_LIBRETRANSLATE_URL", t.LibreTranslate.BaseURL)
+	t.LibreTranslateAPIKeyEnv = env.String("TRANSLATION_LIBRETRANSLATE_API_KEY_ENV", t.LibreTranslateAPIKeyEnv)
+	t.Google.BaseURL = env.String("GOOGLE_TRANSLATE_BASE_URL", t.Google.BaseURL)
+	t.GoogleAPIKeyEnv = env.String("GOOGLE_TRANSLATE_API_KEY_ENV", t.GoogleAPIKeyEnv)
+	t.DeepL.BaseURL = env.String("DEEPL_BASE_URL", t.DeepL.BaseURL)
+	t.DeepLAPIKeyEnv = env.String("DEEPL_API_KEY_ENV", t.DeepLAPIKeyEnv)
+	t.CacheHMACKeyEnv = env.String("TRANSLATION_CACHE_HMAC_KEY_ENV", t.CacheHMACKeyEnv)
 	t.DeepLTier = env.String("DEEPL_API_TIER", t.DeepLTier)
 	t.LibreTranslate.Timeout, t.DeepL.Timeout, t.Google.Timeout = t.Timeout, t.Timeout, t.Timeout
 	t.Retry.BaseDelay = 200 * time.Millisecond

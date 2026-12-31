@@ -95,7 +95,7 @@ func (p *dictionaryAPIProvider) Lookup(ctx context.Context, wordDisplay, languag
 		}
 		sourceURLs = append(sourceURLs, item.SourceUrls...)
 		for _, ph := range item.Phonetics {
-			text, audio := sanitizePlainText(ph.Text), strings.TrimSpace(ph.Audio)
+			text, audio := sanitizePlainText(ph.Text), validProviderURL(ph.Audio)
 			if text == "" && audio == "" {
 				continue
 			}
@@ -133,9 +133,16 @@ func (p *dictionaryAPIProvider) Lookup(ctx context.Context, wordDisplay, languag
 		}
 	}
 
+	sourceURL := ""
+	for _, candidate := range sourceURLs {
+		if valid := validProviderURL(candidate); valid != "" {
+			sourceURL = valid
+			break
+		}
+	}
 	attribution := "dictionaryapi.dev"
-	if len(sourceURLs) > 0 {
-		attribution = fmt.Sprintf("dictionaryapi.dev, source: %s", sourceURLs[0])
+	if sourceURL != "" {
+		attribution = fmt.Sprintf("dictionaryapi.dev, source: %s", sourceURL)
 	}
 	var entries []Entry
 	for _, pos := range order {
@@ -149,9 +156,7 @@ func (p *dictionaryAPIProvider) Lookup(ctx context.Context, wordDisplay, languag
 		e.Pronunciations = pronunciations
 		e.License = license
 		e.Attribution = attribution
-		if len(sourceURLs) > 0 {
-			e.SourceURL = sourceURLs[0]
-		}
+		e.SourceURL = sourceURL
 		e.ID = entryID(e.Source, e.Language, e.WordKey, e.PartOfSpeech)
 		entries = append(entries, *e)
 	}

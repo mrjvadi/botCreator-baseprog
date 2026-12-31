@@ -75,19 +75,31 @@ func New(cfg Config) *Service {
 	}
 
 	languages := parseLanguageSet(strings.Join(cfg.Languages, ","))
-	httpClient := &http.Client{Timeout: cfg.Timeout}
+	httpClient := &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return fmt.Errorf("dictionary: too many redirects")
+		}
+		if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+			return fmt.Errorf("dictionary: cross-host redirect refused")
+		}
+		return nil
+	}}
 
 	enabled := providerSet(strings.Join(cfg.Providers, ","))
 	var mw *mediaWikiProvider
 	var providers []provider
-	if enabled["mediawiki"] {
+	if enabled["mediawiki"] && !validProviderBaseURL(cfg.MediaWiki.BaseURL) {
+		log.Printf("dictionary: mediawiki base URL is not https; provider disabled")
+	} else if enabled["mediawiki"] {
 		mw = &mediaWikiProvider{
 			baseURL:   cfg.MediaWiki.BaseURL,
 			userAgent: cfg.UserAgent, http: httpClient, retryBase: 200 * time.Millisecond,
 		}
 		providers = append(providers, mw)
 	}
-	if enabled["dictionaryapi"] {
+	if enabled["dictionaryapi"] && !validProviderBaseURL(cfg.DictionaryAPI.BaseURL) {
+		log.Printf("dictionary: dictionaryapi base URL is not https; provider disabled")
+	} else if enabled["dictionaryapi"] {
 		providers = append(providers, &dictionaryAPIProvider{
 			baseURL:   cfg.DictionaryAPI.BaseURL,
 			userAgent: cfg.UserAgent, http: httpClient, retryBase: 200 * time.Millisecond,

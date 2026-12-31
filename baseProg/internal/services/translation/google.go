@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"baseprog/internal/platform/env"
 )
 
 // googleTranslateBaseURL is Google Cloud Translation's stable v2 REST
@@ -32,10 +30,13 @@ type googleTranslateClient struct {
 	timeout time.Duration
 }
 
-func newGoogleTranslateClient(httpClient *http.Client, timeout time.Duration, retries int) *googleTranslateClient {
+func newGoogleTranslateClient(httpClient *http.Client, timeout time.Duration, retries int, baseURL, apiKey string) *googleTranslateClient {
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = googleTranslateBaseURL
+	}
 	return &googleTranslateClient{
-		apiKey:  env.String("GOOGLE_TRANSLATE_API_KEY", ""),
-		baseURL: googleTranslateBaseURL,
+		apiKey:  apiKey,
+		baseURL: validatedProviderBaseURL(baseURL),
 		client:  &providerHTTPClient{http: httpClient, retries: retries, retryBase: 200 * time.Millisecond, name: "google"},
 		timeout: timeout,
 	}
@@ -67,7 +68,7 @@ func (c *googleTranslateClient) requestURL(path string, extra url.Values) string
 }
 
 func (c *googleTranslateClient) Translate(ctx context.Context, text, source, target string) (TranslateResult, error) {
-	if c.apiKey == "" {
+	if c.apiKey == "" || c.baseURL == "" {
 		return TranslateResult{}, errProviderNotConfigured
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -97,11 +98,14 @@ func (c *googleTranslateClient) Translate(ctx context.Context, text, source, tar
 		return TranslateResult{}, errProviderBadResponse
 	}
 	t := resp.Data.Translations[0]
+	if strings.TrimSpace(t.TranslatedText) == "" {
+		return TranslateResult{}, errProviderBadResponse
+	}
 	return TranslateResult{TranslatedText: t.TranslatedText, DetectedLanguage: t.DetectedSourceLanguage}, nil
 }
 
 func (c *googleTranslateClient) Detect(ctx context.Context, text string) (DetectResult, error) {
-	if c.apiKey == "" {
+	if c.apiKey == "" || c.baseURL == "" {
 		return DetectResult{}, errProviderNotConfigured
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -142,7 +146,7 @@ func (c *googleTranslateClient) Detect(ctx context.Context, text string) (Detect
 }
 
 func (c *googleTranslateClient) Languages(ctx context.Context) ([]Language, error) {
-	if c.apiKey == "" {
+	if c.apiKey == "" || c.baseURL == "" {
 		return nil, errProviderNotConfigured
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)

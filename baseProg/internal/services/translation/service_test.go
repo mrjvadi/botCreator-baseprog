@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+
+	"baseprog/internal/platform/traffic"
 
 	"baseprog/internal/core"
 )
@@ -186,20 +189,22 @@ func TestCacheEnabledSkipsRepeatedProviderCalls(t *testing.T) {
 	fp := &fakeProvider{}
 	svc := testService(fp)
 	svc.cache = testCache(t)
+	svc.cacheSecret = []byte("test-cache-secret-at-least-32-chars!!")
 	svc.cacheTTL = time.Minute
+	ctx := traffic.WithOwner(context.Background(), "project-a", "key-1")
 
 	body := []byte(`{"text":"hello","source":"en","target":"fa"}`)
-	if _, err := svc.translate(context.Background(), body); err != nil {
+	if _, err := svc.translate(ctx, body); err != nil {
 		t.Fatalf("translate 1: %v", err)
 	}
-	if _, err := svc.translate(context.Background(), body); err != nil {
+	if _, err := svc.translate(ctx, body); err != nil {
 		t.Fatalf("translate 2: %v", err)
 	}
 	if fp.translateHits != 1 {
 		t.Fatalf("translateHits = %d, want 1 (second call should be served from cache)", fp.translateHits)
 	}
 
-	out, err := svc.translate(context.Background(), body)
+	out, err := svc.translate(ctx, body)
 	if err != nil {
 		t.Fatalf("translate 3: %v", err)
 	}
@@ -211,13 +216,17 @@ func TestCacheEnabledSkipsRepeatedProviderCalls(t *testing.T) {
 }
 
 func TestCacheKeyDoesNotCollideAcrossFields(t *testing.T) {
-	base := cacheKey("hello", "en", "fa", "libretranslate")
+	secret := []byte("test-cache-secret-at-least-32-chars!!")
+	base := cacheKey(secret, "project-a", "key-1", "hello", "en", "fa", "libretranslate")
 	variants := []string{
-		cacheKey("hello", "en", "fa", "google"),
-		cacheKey("hello", "fr", "fa", "libretranslate"),
-		cacheKey("hello", "en", "de", "libretranslate"),
-		cacheKey("goodbye", "en", "fa", "libretranslate"),
-		cacheKey("hell", "oen", "fa", "libretranslate"), // adjacent-field bleed check
+		cacheKey(secret, "project-a", "key-1", "hello", "en", "fa", "google"),
+		cacheKey(secret, "project-a", "key-1", "hello", "fr", "fa", "libretranslate"),
+		cacheKey(secret, "project-a", "key-1", "hello", "en", "de", "libretranslate"),
+		cacheKey(secret, "project-a", "key-1", "goodbye", "en", "fa", "libretranslate"),
+		cacheKey(secret, "project-a", "key-1", "hell", "oen", "fa", "libretranslate"),
+		cacheKey(secret, "project-b", "key-1", "hello", "en", "fa", "libretranslate"), // other caller
+		cacheKey(secret, "project-a", "key-2", "hello", "en", "fa", "libretranslate"), // other key
+		cacheKey([]byte("other-secret-at-least-32-characters!"), "project-a", "key-1", "hello", "en", "fa", "libretranslate"),
 	}
 	for _, v := range variants {
 		if v == base {
@@ -230,6 +239,7 @@ func TestTranslateConcurrentRequests(t *testing.T) {
 	fp := &fakeProvider{}
 	svc := testService(fp)
 	svc.cache = testCache(t)
+	svc.cacheSecret = []byte("test-cache-secret-at-least-32-chars!!")
 	svc.cacheTTL = time.Minute
 
 	var wg sync.WaitGroup
@@ -271,5 +281,31 @@ func TestTranslateUnicodeRoundTrips(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "سلام دنیا 🌍") {
 		t.Fatalf("expected unicode text to round-trip through the fake provider, got %s", out)
+	}
+}
+
+func TestProviderBaseURLValidationAndConfigDrift(t *testing.T) {
+	if validatedProviderBaseURL("http://translate.example.com") != "" {
+		t.Fatal("plain http provider endpoint accepted (D2-P1-11)")
+	}
+	if validatedProviderBaseURL("https://translate.example.com") == "" {
+		t.Fatal("https provider endpoint rejected")
+	}
+	if validatedProviderBaseURL("http://127.0.0.1:5000") == "" {
+		t.Fatal("loopback http self-hosted endpoint rejected")
+	}
+	if validatedProviderBaseURL("https://user:pass@translate.example.com") != "" {
+		t.Fatal("credential-bearing endpoint accepted")
+	}
+	// Config is the one source: the adapter destination follows cfg,
+	// not a fixed env name inside the adapter (D2-P1-14).
+	t.Setenv("MY_LIBRE_KEY", "fixture-key")
+	cfg := Config{}
+	cfg.LibreTranslate.BaseURL = "https://libre.example.com"
+	cfg.LibreTranslateAPIKeyEnv = "MY_LIBRE_KEY"
+	provider, name := newProvider(cfg, "libretranslate", http.DefaultClient, time.Second, 0)
+	client, ok := provider.(*libreTranslateClient)
+	if !ok || name != "libretranslate" || client.baseURL != "https://libre.example.com" || client.apiKey != "fixture-key" {
+		t.Fatalf("adapter not built from config: %+v name=%s", provider, name)
 	}
 }

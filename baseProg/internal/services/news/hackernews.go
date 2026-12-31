@@ -4,34 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
 // hnClient fetches the current top stories from Hacker News's public,
-// no-auth Firebase API (https://github.com/HackerNews/API) — a free JSON
-// source with no signup required, unlike most news APIs.
+// no-auth Firebase API. It goes through the shared safehttp client with
+// a bounded body like every other news fetch (D2-P1-04); HN items are
+// discovery metadata only — headline and link, never extracted text
+// (LAW-BASEPROG-NEWS-22).
 type hnClient struct {
 	baseURL string // e.g. https://hacker-news.firebaseio.com/v0
-	http    *http.Client
-	limit   int // how many top stories to fetch per cycle
+	http    *safeHTTPClient
+	limit   int
 }
 
 func (c *hnClient) Name() string                                             { return "hackernews" }
 func (c *hnClient) FetchAll(ctx context.Context) (map[string]Article, error) { return c.fetchAll(ctx) }
 
-// fetchAll gets the current top-story ID list, then fetches each story's
-// details concurrently (bounded), skipping any item missing a title —
-// HN's API can return null for deleted/dead items.
 func (c *hnClient) fetchAll(ctx context.Context) (map[string]Article, error) {
 	ids, err := c.topStoryIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) > c.limit {
-		ids = ids[:c.limit]
+	limit := c.limit
+	if limit <= 0 {
+		limit = 30
+	}
+	if len(ids) > limit {
+		ids = ids[:limit]
 	}
 
 	type result struct {
@@ -39,13 +42,17 @@ func (c *hnClient) fetchAll(ctx context.Context) (map[string]Article, error) {
 		ok      bool
 	}
 	results := make([]result, len(ids))
-	sem := make(chan struct{}, 8) // bounded concurrency — be a polite client
+	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for i, id := range ids {
 		wg.Add(1)
 		go func(i, id int) {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
 			defer func() { <-sem }()
 			a, ok := c.fetchItem(ctx, id)
 			results[i] = result{article: a, ok: ok}
@@ -64,7 +71,7 @@ func (c *hnClient) fetchAll(ctx context.Context) (map[string]Article, error) {
 
 func (c *hnClient) topStoryIDs(ctx context.Context) ([]int, error) {
 	var ids []int
-	if err := c.getJSON(ctx, c.baseURL+"/topstories.json", &ids); err != nil {
+	if err := c.getJSON(ctx, strings.TrimRight(c.baseURL, "/")+"/topstories.json", &ids); err != nil {
 		return nil, fmt.Errorf("hackernews: top stories: %w", err)
 	}
 	return ids, nil
@@ -79,46 +86,42 @@ type hnItem struct {
 	Dead  bool   `json:"dead"`
 }
 
-// fetchItem returns ok=false for items with no usable title (deleted,
-// dead, or a null response for an ID that no longer resolves).
 func (c *hnClient) fetchItem(ctx context.Context, id int) (Article, bool) {
 	var it hnItem
-	url := fmt.Sprintf("%s/item/%d.json", c.baseURL, id)
-	if err := c.getJSON(ctx, url, &it); err != nil || it.Title == "" || it.Dead {
+	url := fmt.Sprintf("%s/item/%d.json", strings.TrimRight(c.baseURL, "/"), id)
+	if err := c.getJSON(ctx, url, &it); err != nil || it.Dead {
 		return Article{}, false
 	}
-	link := it.URL
+	title := plainText(it.Title, maxTitleRunes)
+	if title == "" {
+		return Article{}, false
+	}
+	link := validArticleURL(it.URL)
 	if link == "" {
-		// Ask HN / text posts have no external URL — link to the HN
-		// discussion itself instead of leaving it empty.
+		// Ask HN / text posts, and items whose URL is unsafe, link to
+		// the HN discussion itself; an unsafe URL is never stored.
 		link = fmt.Sprintf("https://news.ycombinator.com/item?id=%d", it.ID)
 	}
-	return Article{
+	return enforceLicense(Article{
 		ID:               strconv.Itoa(it.ID),
-		Title:            it.Title,
+		Title:            title,
 		URL:              link,
 		CanonicalURL:     link,
 		Source:           "hackernews",
 		Publisher:        "Hacker News",
+		Attribution:      "Hacker News",
+		LicenseMode:      LicenseDiscovery,
 		Language:         "en",
 		ExtractionStatus: ExtractionMetadataOnly,
 		PublishedAt:      time.Unix(it.Time, 0).UTC().Format("2006-01-02 15:04:05"),
 		DiscoveredAt:     time.Now().UTC(),
-	}, true
+	}), true
 }
 
 func (c *hnClient) getJSON(ctx context.Context, url string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := c.http.Get(ctx, url, 1<<20)
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return json.Unmarshal(resp.Body, out)
 }

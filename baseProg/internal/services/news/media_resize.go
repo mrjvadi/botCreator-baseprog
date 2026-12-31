@@ -53,15 +53,18 @@ type optimizedImage struct {
 }
 
 // optimize downscales body so its longest side is at most MaxSide and
-// re-encodes it (JPEG, or PNG when the picture really has transparency). When
-// the image cannot be decoded (for example an animated WebP) or the result is
-// not smaller, the original bytes are returned unchanged. Only an image over
-// the pixel limit is an error, and it is rejected before any pixel decoding.
+// re-encodes it (JPEG, or PNG when the picture really has transparency).
+// An undecodable image is rejected, never stored as received (D2-P1-05):
+// stored bytes always decode, with real dimensions. When re-encoding is
+// not smaller, the original (decodable) bytes are kept.
 func (o mediaOptions) optimize(body []byte, contentType string) (optimizedImage, error) {
 	original := optimizedImage{Body: body, ContentType: contentType}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
 	if err != nil {
-		return original, nil //nolint:nilerr // undecodable images are stored as received
+		return optimizedImage{}, fmt.Errorf("news media: undecodable image: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return optimizedImage{}, fmt.Errorf("news media: image has zero dimensions")
 	}
 	original.Width, original.Height = cfg.Width, cfg.Height
 	if int64(cfg.Width)*int64(cfg.Height) > maxDecodePixels {
@@ -69,7 +72,7 @@ func (o mediaOptions) optimize(body []byte, contentType string) (optimizedImage,
 	}
 	src, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
-		return original, nil //nolint:nilerr // undecodable images are stored as received
+		return optimizedImage{}, fmt.Errorf("news media: undecodable image: %w", err)
 	}
 	scaled := downscale(src, o.maxSide())
 	encoded, encodedType, err := encodeImage(scaled, o.quality())

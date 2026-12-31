@@ -43,9 +43,8 @@ func (a *fetchAgent) Run(ctx context.Context) error {
 		return err
 	}
 	changed, err := a.store.UpsertAll(ctx, articles)
-	if err != nil {
-		return err
-	}
+	// Publish what was written even on partial failure, then report the
+	// error: a written change must not lose its event forever (D2-P1-07).
 	log.Printf("news: %s fetched %d articles (%d changed)", a.client.Name(), len(articles), len(changed))
 	if a.publish != nil && len(changed) > 0 {
 		summaries := make(map[string]ArticleSummary, len(changed))
@@ -56,5 +55,5 @@ func (a *fetchAgent) Run(ctx context.Context) error {
 			a.publish("events.news.updated", data)
 		}
 	}
-	return nil
+	return err
 }

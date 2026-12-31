@@ -131,7 +131,7 @@ func newRequestID() string {
 }
 
 func normalizeSource(source string) string {
-	source = strings.TrimSpace(source)
+	source = strings.ToLower(strings.TrimSpace(source))
 	if source == "" {
 		return "auto"
 	}

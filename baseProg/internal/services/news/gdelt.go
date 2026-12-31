@@ -46,7 +46,7 @@ func (p *gdeltProvider) Discover(ctx context.Context) ([]Candidate, error) {
 				break
 			}
 		}
-		out = append(out, Candidate{Title: strings.TrimSpace(item.Title), URL: strings.TrimSpace(item.URL), Publisher: item.Domain, Country: firstNonEmpty(p.feed.Country, item.SourceCountry), Language: firstNonEmpty(p.feed.Language, item.Language), Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, PublishedAt: published})
+		out = append(out, Candidate{Title: strings.TrimSpace(item.Title), URL: strings.TrimSpace(item.URL), Publisher: item.Domain, Country: firstNonEmpty(p.feed.Country, item.SourceCountry), Language: firstNonEmpty(p.feed.Language, item.Language), Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, AllowFullText: p.feed.AllowFullText, AllowImage: p.feed.AllowImage, PublishedAt: published})
 	}
 	return out, nil
 }

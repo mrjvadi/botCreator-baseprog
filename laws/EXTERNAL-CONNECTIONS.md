@@ -1,0 +1,39 @@
+# رجیستری اتصال خارجی baseprog — بخش news و translation و dictionary
+
+- کلیدواژه: رجیستری اتصال خارجی، استثنای امضا | external connection registry, signature exception
+- مبنا: LAW-BASEPROG-USE-13 و حکم C5 دادگاه بررسی کل کد 2026-12-31؛ موج 0 اصلاح مجوز بازنشر خبر. هیچ secret واقعی در این سند نیست؛ فقط نام env کلید آمده است. مدل درآمد اشتراک است و مالک واسطه پول نمی‌شود. اعمال در مخزن دیگری فرض نمی‌شود.
+
+هر اتصال خارجی این سه بخش اینجا ثبت است: مالک، هدف، مقصد، داده ورودی و خروجی، credential و چرخش، سقف اندازه و timeout و retry و سیاست redirect. اتصال ثبت‌نشده ممنوع است. برای منبع عمومی و URL ناشر که امضا و replay ممکن نیست، استثنای امضا با قالب دادگاه معتبر است: دلیل ناممکن بودن امضا (منبع عمومی طرف قرارداد امضا نیست)، تصویب حکم دادگاه بررسی کل کد، کنترل جبرانی https و safehttp و سقف بدنه و اعتبارسنجی پاسخ و robots و مجوز بازنشر NEWS-22، حداکثر مدت تا پایان چرخه اصلاح همین بخش و بازبینی در دادگاه بعدی همین بخش.
+
+## news
+
+| اتصال | مالک و هدف | مقصد و داده | credential و چرخش | سقف و redirect |
+|---|---|---|---|---|
+| فید Google News و RSS ناشر و GDELT | news؛ کشف تیتر و خلاصه و لینک | URL کاتالوگ `config/news-feeds.json` فقط https؛ ورودی ندارد، خروجی candidate متادیتا | ندارد؛ استثنای امضا قالب بالا | safehttp، بدنه حداکثر 5 MiB، timeout پیکربندی، بدون retry خودکار، redirect فقط safehttp با اعتبارسنجی دوباره مقصد |
+| صفحه ناشر و robots.txt و عکس og:image | news؛ استخراج فقط با سیاست ثبت‌شده ناشر و grant صریح | URL مقاله و میزبان عکس؛ خروجی متن و عکس فقط در سقف NEWS-22 | ندارد؛ استثنای امضا قالب بالا | safehttp، robots روی URL نهایی و میزبان عکس، سقف بدنه و عکس 10 MiB، ادب میزبان، عکس decodeناشدنی رد |
+| provider مجوزدار Guardian و NewsAPI و Event Registry | news؛ متادیتا و متن فقط طبق شرایط حساب و grant | URL کاتالوگ https؛ کلید در query طبق API provider و هرگز در لاگ و خطا | نام env در config (`GUARDIAN_API_KEY` و `NEWSAPI_API_KEY` و `EVENT_REGISTRY_API_KEY`)؛ چرخش عملیات مالک در پنل provider | safehttp، سقف بدنه 5 MiB، بدون scraping صفحه ناشر برای دور زدن شرایط حساب |
+| Hacker News Firebase API | news؛ discovery تیتر و لینک | `NEWS_URL` پیش‌فرض https؛ خروجی متادیتا | ندارد؛ استثنای امضا قالب بالا | safehttp مشترک، بدنه حداکثر 1 MiB، سقف آیتم از config |
+| MongoDB و Redis و رویداد NATS | news؛ ذخیره مقاله و کش پاسخ و رویداد summary | شبکه خصوصی infra و باس با هویت جدا (موج باس)؛ رویداد بدون متن کامل و با license_mode و انتساب | credential جدا هر سرویس؛ چرخش با bundle هویت | کلید کش هش‌شده بدون متن جست‌وجو؛ سقف skip و q و limit در search |
+
+## translation
+
+| اتصال | مالک و هدف | مقصد و داده | credential و چرخش | سقف و redirect |
+|---|---|---|---|---|
+| LibreTranslate خودمیزبان یا اپراتور | translation؛ ترجمه و تشخیص و زبان‌ها | base از config؛ https یا http فقط loopback؛ متن کاربر فقط به همین مقصد تنظیم‌شده می‌رود و ذخیره و رویداد ندارد | نام env در config؛ چرخش عملیات مالک | timeout و retry محدود config، پاسخ حداکثر 2 MiB، redirect فقط هم‌میزبان، خطا redact |
+| Google Cloud Translation | translation؛ فقط با انتخاب صریح اپراتور | base از config با پیش‌فرض https رسمی؛ متن کاربر به Google می‌رود | نام env در config، کلید در query طبق API و هرگز در لاگ و خطا؛ چرخش عملیات مالک | همان سقف‌ها؛ redirect فقط هم‌میزبان |
+| DeepL | translation؛ فقط با انتخاب صریح اپراتور؛ detect از راه ترجمه به EN و متن دور ریخته می‌شود | base از config یا tier؛ https؛ متن کاربر به DeepL می‌رود | نام env در config، کلید در هدر Authorization؛ چرخش عملیات مالک | همان سقف‌ها؛ redirect فقط هم‌میزبان |
+| Redis کش ترجمه | translation؛ کش opt-in نتیجه | فقط با override صریح و secret HMAC حداقل 32 نویسه از env نام‌برده در config؛ کلید HMAC با دامنه مالک و کلید صدا‌زننده، بدون هویت صدا‌زننده کش خوانده و نوشته نمی‌شود | secret فقط در env؛ چرخش آن کش قبلی را بی‌اعتبار می‌کند | TTL از config؛ پیش‌فرض خاموش |
+
+## dictionary
+
+| اتصال | مالک و هدف | مقصد و داده | credential و چرخش | سقف و redirect |
+|---|---|---|---|---|
+| MediaWiki و Wiktionary | dictionary؛ مدخل با مجوز و انتساب CC BY-SA | base از config فقط https (http فقط loopback)؛ واژه در مسیر درخواست | ندارد؛ استثنای امضا قالب بالا | پاسخ سقف‌دار، retry محدود، redirect فقط هم‌میزبان |
+| dictionaryapi.dev | dictionary؛ fallback انگلیسی با انتساب | base از config فقط https؛ URL تلفظ و منبع پاسخ فقط https روی میزبان‌های شناخته‌شده Wiktionary و Wikimedia و dictionaryapi.dev ذخیره و عرضه می‌شود | ندارد؛ استثنای امضا قالب بالا | پاسخ حداکثر 2 MiB، retry محدود، redirect فقط هم‌میزبان |
+| MongoDB و Redis و رویداد NATS | dictionary؛ ذخیره مدخل و کش و رویداد | شبکه خصوصی infra و باس با هویت جدا | credential جدا هر سرویس | سقف نتیجه و کش کوتاه |
+
+## کار باز صریح این رجیستری
+
+- نشانی تماس واقعی خزنده news و dictionary تصمیم مالک است (تصمیم مالک 9 دادگاه) و تا آن زمان مقدار پیش‌فرض example.invalid می‌ماند.
+- چرخش هر کلیدی که ممکن است در لاگ یا env نمونه واقعی نشسته باشد عملیات مالک است.
+- بقیه بخش‌های baseprog رجیستری اتصال خودشان را در چرخه اصلاح همان بخش می‌گیرند؛ این سند فقط سه بخش این موج را پوشش می‌دهد و کامل‌بودن کل پلتفرم ادعا نمی‌شود.

@@ -2091,6 +2091,7 @@
 - تست و مدرک: TestCacheDisabledByDefaultMeansEveryCallHitsProvider، TestCacheEnabledSkipsRepeatedProviderCalls، TestCacheKeyDoesNotCollideAcrossFields، TestNoLeakageInRedisCache
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش حساس، هش | sensitive cache opt-in, hashed key
+- اصلاحیه 2026-12-31 (موج 0 اصلاح خبر، فقط commit محلی و بدون push): کش مشترک بدون نمک بسته شد. کش فقط با override صریح و secret HMAC حداقل 32 نویسه از env نام‌برده در config روشن می‌شود و کلید HMAC با دامنه مالک و کلید صدا‌زننده از credential است؛ بدون هویت صدا‌زننده کش خوانده و نوشته نمی‌شود و پیش‌فرض خاموش می‌ماند. پیکربندی adapterها یک منبع دارد (config) و endpoint ترجمه https است یا http فقط loopback و redirect بین‌میزبان رد است (D2-P1-11 و D2-P1-14 و D2-P1-15).
 
 ### LAW-BASEPROG-TRANSLATION-06 — شکل درخواست: دقیقاً یکی از text و texts
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2258,6 +2259,7 @@
 - تست و مدرک: TestSanitizePlainTextStripsScriptTagAndItsContent، TestSanitizePlainTextStripsOnErrorAttributePayload، TestSanitizeListDropsEmptiesDedupesAndCaps، TestMediaWikiLookupAllDefinitionsSanitizedAwayIsProviderMiss
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: پاک‌سازی تعریف | plain text sanitization, caps
+- اصلاحیه 2026-12-31 (موج 0 اصلاح خبر، فقط commit محلی و بدون push): URL تلفظ و منبع provider فقط https روی میزبان‌های شناخته‌شده Wiktionary و Wikimedia و dictionaryapi.dev ذخیره و عرضه می‌شود و scheme خطرناک و میزبان مهاجم حذف می‌شود؛ base provider فقط https است (http فقط loopback) و redirect بین‌میزبان رد است (D2-P1-10 و D2-P1-11).
 
 ### LAW-BASEPROG-DICTIONARY-07 — مجوز و انتساب همراه مدخل
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -3723,6 +3725,7 @@
 - تست و مدرک: اسکن اتصال ثبت‌نشده، تست منفی SSRF و redirect و بدنه بزرگ و مقصد خصوصی و scheme ساده.
 - اشتباه نیازمند اصلاح: اتصال‌های ثبت‌نشده currency و news و weather و movies و music و dictionary و translation و cdn و chart و telegram، طبق حکم دادگاه.
 - کلیدواژه: رجیستری اتصال خارجی، استثنای امضا | external connection registry, signature exception
+- اصلاحیه 2026-12-31 (موج 0 اصلاح خبر، فقط commit محلی و بدون push): رجیستری اتصال بخش‌های news و translation و dictionary در laws/EXTERNAL-CONNECTIONS.md ثبت شد با مالک و هدف و مقصد و داده و credential و چرخش و سقف و redirect هر اتصال و استثنای امضای قالب‌دار منبع عمومی و URL ناشر؛ بقیه بخش‌ها رجیستری خودشان را در چرخه اصلاح همان بخش می‌گیرند و کامل‌بودن کل پلتفرم ادعا نمی‌شود.
 
 ### LAW-BASEPROG-INTERNAL-11 — معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -3770,6 +3773,7 @@
 - تست و مدرک: هر 4 حالت license_mode با candidate تمام‌متن‌پذیر و تست منفی عرضه متن و HTML و عکس و رویداد و انتساب و پیوند منبع در هر پاسخ.
 - اشتباه نیازمند اصلاح: اجرای نشدن license_mode و عرضه متن کامل همه فیدها، طبق حکم دادگاه.
 - کلیدواژه: مجوز بازنشر خبر، ماتریس مجوز | news republication license, license matrix
+- اصلاحیه 2026-12-31 (موج 0 اصلاح، فقط commit محلی و بدون push): پیاده‌سازی بسته شد. حالت به‌تنهایی grant نیست: discovery و metadata و حالت ناشناخته یا خالی همیشه فقط تیتر و خلاصه کوتاه حداکثر 320 نویسه و لینک می‌دهند و grant روی آن‌ها در اعتبارسنجی کاتالوگ رد است؛ publisher_policy فقط با allow_full_text و allow_image صریح ثبت‌شده در کاتالوگ فید استخراج و عکس می‌گیرد و robots روی URL نهایی پس از redirect و میزبان عکس و دیوار پرداخت همچنان اعمال می‌شود؛ licensed_account_terms فقط با grant صریح و فقط متن و عکسی که خود API provider برگردانده است و scraping صفحه ناشر برای دور زدن شرایط حساب ممنوع و در کد ناممکن است. license_mode و انتساب و نام منبع روی Article و Summary و رویداد events.news.updated حمل می‌شود و enforceLicense در نوشتن و هر خواندن (item و latest و search و summary و رویداد) متن و HTML و عکس سند قدیمی بدون grant را حذف می‌کند. تیتر و ناشر متن ساده سقف‌دار و URL فقط http و https بدون credential است و URL ناامن ذخیره و عرضه نمی‌شود؛ canonical فقط هم‌میزبان URL نهایی هویت است. متن کامل فقط یک نسخه ذخیره می‌شود و content_html هنگام خواندن از content_text ساخته می‌شود. تست منفی هر 4 حالت با candidate تمام‌متن‌پذیر در license_test.go است و شمار fetch صفحه ناشر در حالت‌های بدون حق استخراج صفر اثبات شد.
 
 ### LAW-BASEPROG-CURRENCY-32 — تازه‌سازی ظاهری گیت پول را دور نمی‌زند
 - وضعیت: approved — تاریخ: 2026-12-31

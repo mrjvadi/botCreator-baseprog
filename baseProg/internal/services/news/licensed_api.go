@@ -53,7 +53,7 @@ func (p *licensedProvider) discoverGuardian(ctx context.Context) ([]Candidate, e
 		if len(out) >= p.maxItems() {
 			break
 		}
-		out = append(out, Candidate{ExternalID: item.ID, Title: item.WebTitle, URL: item.WebURL, Publisher: "The Guardian", Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, PublishedAt: parseFeedTime(item.WebPublicationDate)})
+		out = append(out, Candidate{ExternalID: item.ID, Title: item.WebTitle, URL: item.WebURL, Publisher: "The Guardian", Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, AllowFullText: p.feed.AllowFullText, AllowImage: p.feed.AllowImage, PublishedAt: parseFeedTime(item.WebPublicationDate)})
 	}
 	return out, nil
 }
@@ -86,7 +86,7 @@ func (p *licensedProvider) discoverNewsAPI(ctx context.Context) ([]Candidate, er
 		if strings.TrimSpace(item.URL) == "" {
 			continue
 		}
-		out = append(out, Candidate{Title: item.Title, URL: item.URL, Publisher: item.Source.Name, Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, Summary: item.Description, PublishedAt: parseFeedTime(item.PublishedAt)})
+		out = append(out, Candidate{Title: item.Title, URL: item.URL, Publisher: item.Source.Name, Country: p.feed.Country, Language: p.feed.Language, Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, AllowFullText: p.feed.AllowFullText, AllowImage: p.feed.AllowImage, Summary: item.Description, PublishedAt: parseFeedTime(item.PublishedAt)})
 	}
 	return out, nil
 }
@@ -121,7 +121,7 @@ func (p *licensedProvider) discoverEventRegistry(ctx context.Context) ([]Candida
 		if strings.TrimSpace(item.URL) == "" {
 			continue
 		}
-		out = append(out, Candidate{ExternalID: item.URI, Title: item.Title, URL: item.URL, Publisher: item.Source.Title, Country: p.feed.Country, Language: firstNonEmpty(p.feed.Language, item.Lang), Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, PublishedAt: parseFeedTime(item.DateTime)})
+		out = append(out, Candidate{ExternalID: item.URI, Title: item.Title, URL: item.URL, Publisher: item.Source.Title, Country: p.feed.Country, Language: firstNonEmpty(p.feed.Language, item.Lang), Feed: p.feed.ID, LicenseMode: p.feed.LicenseMode, AllowFullText: p.feed.AllowFullText, AllowImage: p.feed.AllowImage, PublishedAt: parseFeedTime(item.DateTime)})
 	}
 	return out, nil
 }
@@ -135,8 +135,9 @@ func (p *licensedProvider) maxItems() int {
 
 func withAPIKey(raw, parameter, key string) (string, error) {
 	u, err := url.Parse(raw)
-	if err != nil {
-		return "", fmt.Errorf("licensed provider: invalid URL: %w", err)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		// Never echo the raw URL: it may carry credentials (D2-P2-21).
+		return "", fmt.Errorf("licensed provider: feed URL must be https without credentials")
 	}
 	q := u.Query()
 	q.Set(parameter, key)

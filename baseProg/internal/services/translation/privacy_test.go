@@ -13,6 +13,8 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+
+	"baseprog/internal/platform/traffic"
 )
 
 // captureLog redirects the standard logger's output for the duration of a
@@ -129,10 +131,12 @@ func TestNoLeakageInRedisCache(t *testing.T) {
 
 	svc := testService(&fakeProvider{})
 	svc.cache = rdb
+	svc.cacheSecret = []byte("test-cache-secret-at-least-32-chars!!")
 	svc.cacheTTL = time.Minute
 
 	reqBody, _ := json.Marshal(TranslateRequest{Text: sensitiveText, Target: "fa"})
-	if _, err := svc.translate(context.Background(), reqBody); err != nil {
+	ctx := traffic.WithOwner(context.Background(), "project-a", "key-1")
+	if _, err := svc.translate(ctx, reqBody); err != nil {
 		t.Fatalf("translate: %v", err)
 	}
 
@@ -144,9 +148,9 @@ func TestNoLeakageInRedisCache(t *testing.T) {
 		if strings.Contains(k, sensitiveText) {
 			t.Fatalf("redis cache key contains plaintext: %q", k)
 		}
-		want := cacheKey(sensitiveText, "auto", "fa", "fake")
+		want := cacheKey(svc.cacheSecret, "project-a", "key-1", sensitiveText, "auto", "fa", "fake")
 		if k != want {
-			t.Fatalf("cache key %q does not match expected SHA-256(text+source+target+provider) key %q", k, want)
+			t.Fatalf("cache key %q does not match expected HMAC per-caller key %q", k, want)
 		}
 	}
 }

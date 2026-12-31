@@ -125,3 +125,28 @@ func containsAny(s string, subs ...string) bool {
 	}
 	return false
 }
+
+func TestValidProviderURL(t *testing.T) {
+	for _, raw := range []string{
+		"javascript:alert(1)", "data:audio/mp3;base64,x",
+		"http://upload.wikimedia.org/a.mp3",
+		"https://evil.example/a.mp3",
+		"https://user:pass@upload.wikimedia.org/a.mp3",
+	} {
+		if got := validProviderURL(raw); got != "" {
+			t.Fatalf("unsafe provider URL accepted: %s -> %s", raw, got)
+		}
+	}
+	for _, raw := range []string{
+		"https://upload.wikimedia.org/a.mp3",
+		"https://en.wiktionary.org/wiki/cat",
+		"https://api.dictionaryapi.dev/media/pronunciations/en/cat.mp3",
+	} {
+		if got := validProviderURL(raw); got != raw {
+			t.Fatalf("valid provider URL rejected: %s", raw)
+		}
+	}
+	if validProviderBaseURL("http://dict.example.com") {
+		t.Fatal("plain http dictionary base accepted")
+	}
+}

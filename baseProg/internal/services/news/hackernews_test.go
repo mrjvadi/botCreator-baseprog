@@ -2,6 +2,7 @@ package news
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,7 +33,7 @@ func TestFetchAll(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := &hnClient{baseURL: srv.URL, http: srv.Client(), limit: 10}
+	c := &hnClient{baseURL: "http://hn.test", http: fixtureSafeClient(t, srv, mapResolver{"hn.test": net.ParseIP("93.184.216.34")}), limit: 10}
 	got, err := c.fetchAll(context.Background())
 	if err != nil {
 		t.Fatalf("fetchAll: %v", err)
@@ -78,7 +79,7 @@ func TestFetchAllRespectsLimit(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := &hnClient{baseURL: srv.URL, http: srv.Client(), limit: 2}
+	c := &hnClient{baseURL: "http://hn.test", http: fixtureSafeClient(t, srv, mapResolver{"hn.test": net.ParseIP("93.184.216.34")}), limit: 2}
 	got, err := c.fetchAll(context.Background())
 	if err != nil {
 		t.Fatalf("fetchAll: %v", err)

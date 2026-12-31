@@ -171,7 +171,7 @@ func TestLatestCacheKeySeparatesFilters(t *testing.T) {
 func TestItemReturnsFullContent(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
-	_, err := store.UpsertAll(ctx, map[string]Article{"full": {ID: "full", Title: "Full", ContentText: "complete body", ContentHTML: "<p>complete body</p>", ExtractionStatus: ExtractionExtracted}})
+	_, err := store.UpsertAll(ctx, map[string]Article{"full": {ID: "full", Title: "Full", URL: "https://publisher.example/full", Publisher: "Publisher", LicenseMode: LicensePublisherPolicy, FullTextAllowed: true, ContentText: "complete body", ExtractionStatus: ExtractionExtracted}})
 	if err != nil {
 		t.Fatalf("UpsertAll: %v", err)
 	}

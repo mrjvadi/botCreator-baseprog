@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	stdhtml "html"
 	"net/url"
 	"strings"
 	"sync"
@@ -39,6 +37,14 @@ func newExtractor(client *safeHTTPClient, userAgent string, hostDelay time.Durat
 }
 
 func (e *Extractor) Extract(ctx context.Context, article Article) Article {
+	// Defense in depth (NEWS-22): extraction is only for a recorded
+	// publisher policy with the explicit grant. Licensed providers are
+	// never scraped; discovery/metadata never extract.
+	if normalizeLicenseMode(article.LicenseMode) != LicensePublisherPolicy || !fullTextAllowed(article.LicenseMode, article.FullTextAllowed) {
+		article.ExtractionStatus = ExtractionMetadataOnly
+		article.ContentText, article.ContentHTML = "", ""
+		return article
+	}
 	u, err := url.Parse(article.URL)
 	if err != nil || u.Hostname() == "" {
 		article.ExtractionStatus = ExtractionFailed
@@ -76,6 +82,18 @@ func (e *Extractor) Extract(ctx context.Context, article Article) Article {
 		article.ExtractionError = boundedError(err)
 		return article
 	}
+	// The GET may have redirected again past Resolve: robots and host
+	// politeness are re-checked on the final URL before any content is
+	// kept (D2-P1-03).
+	if resp.FinalURL != nil && resp.FinalURL.String() != u.String() {
+		if !e.allowedByRobots(ctx, resp.FinalURL) {
+			article.ExtractionStatus = ExtractionRobotsDenied
+			article.ContentText, article.ContentHTML = "", ""
+			return article
+		}
+		u = resp.FinalURL
+		article.URL = normalizeArticleURL(u.String())
+	}
 	if !strings.Contains(resp.ContentType, "text/html") && !strings.Contains(resp.ContentType, "application/xhtml+xml") {
 		article.ExtractionStatus = ExtractionUnsupported
 		return article
@@ -87,13 +105,16 @@ func (e *Extractor) Extract(ctx context.Context, article Article) Article {
 		return article
 	}
 	canonical, imageURL, pageTitle := pageMetadata(doc, resp.FinalURL)
-	if canonical != "" {
+	// A canonical is identity only on the same host as the final URL
+	// (www variant allowed); a foreign or dangerous canonical is
+	// ignored, never stored (D2-P1-01).
+	if canonical != "" && sameHost(canonical, resp.FinalURL.String()) {
 		article.CanonicalURL = canonical
 	} else {
 		article.CanonicalURL = normalizeArticleURL(resp.FinalURL.String())
 	}
 	if article.Title == "" && pageTitle != "" {
-		article.Title = pageTitle
+		article.Title = plainText(pageTitle, maxTitleRunes)
 	}
 	root := findContentRoot(doc)
 	plain := nodeText(root)
@@ -106,15 +127,41 @@ func (e *Extractor) Extract(ctx context.Context, article Article) Article {
 		return article
 	}
 	article.ContentText = plain
-	article.ContentHTML = sanitizeNode(root, resp.FinalURL)
-	if imageURL != "" {
-		article.Image.OriginalURL = imageURL
+	// ContentHTML is derived on read from ContentText; storing both
+	// copies is the dual-text waste removed in D2-P2-17. Inline images
+	// are not hotlinked from the publisher either (NEWS-22).
+	article.ContentHTML = ""
+	if imageAllowed(article.LicenseMode, article.ImageAllowed) {
+		if img := validArticleURL(imageURL); img != "" {
+			article.Image.OriginalURL = img
+		}
 	}
 	if article.Summary == "" {
-		article.Summary = summarize(plain, 320)
+		article.Summary = summarize(plain, maxSummaryRunes)
 	}
 	article.ExtractionStatus = ExtractionExtracted
 	return article
+}
+
+// allowedByRobotsURL checks robots for an absolute URL (image host
+// included); an unparseable or non-http(s) URL is denied.
+func (e *Extractor) allowedByRobotsURL(ctx context.Context, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	return e.allowedByRobots(ctx, u)
+}
+
+func sameHost(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	ha := strings.TrimPrefix(strings.ToLower(ua.Hostname()), "www.")
+	hb := strings.TrimPrefix(strings.ToLower(ub.Hostname()), "www.")
+	return ha != "" && ha == hb
 }
 
 func (e *Extractor) acquireHost(ctx context.Context, host string) (func(), error) {
@@ -158,7 +205,7 @@ func (e *Extractor) allowedByRobots(ctx context.Context, articleURL *url.URL) bo
 	cached, ok := e.robots[origin]
 	e.mu.Unlock()
 	if ok && time.Since(cached.fetched) < 24*time.Hour {
-		return cached.rules.Allowed(articleURL.EscapedPath(), e.userAgent)
+		return cached.rules.Allowed(robotsPath(articleURL), e.userAgent)
 	}
 	robotsURL := origin + "/robots.txt"
 	resp, err := e.http.Get(ctx, robotsURL, 512<<10)
@@ -173,7 +220,7 @@ func (e *Extractor) allowedByRobots(ctx context.Context, articleURL *url.URL) bo
 	}
 	rules := parseRobots(string(resp.Body))
 	e.cacheRobots(origin, rules)
-	return rules.Allowed(articleURL.EscapedPath(), e.userAgent)
+	return rules.Allowed(robotsPath(articleURL), e.userAgent)
 }
 
 func (e *Extractor) cacheRobots(origin string, rules robotsRules) {
@@ -193,6 +240,17 @@ type robotsRule struct {
 	path  string
 }
 type robotsRules struct{ groups map[string][]robotsRule }
+
+func robotsPath(u *url.URL) string {
+	p := u.EscapedPath()
+	if p == "" {
+		p = "/"
+	}
+	if u.RawQuery != "" {
+		p += "?" + u.RawQuery
+	}
+	return p
+}
 
 func parseRobots(body string) robotsRules {
 	r := robotsRules{groups: make(map[string][]robotsRule)}
@@ -242,7 +300,7 @@ func (r robotsRules) Allowed(path, userAgent string) bool {
 		if rule.path == "" {
 			continue
 		}
-		if strings.HasPrefix(path, rule.path) && len(rule.path) > bestLength {
+		if robotsPatternMatch(rule.path, path) && len(rule.path) > bestLength {
 			bestLength, allowed = len(rule.path), rule.allow
 		}
 	}
@@ -315,60 +373,6 @@ func findContentRoot(root *nethtml.Node) *nethtml.Node {
 	return root
 }
 
-var allowedArticleTags = map[string]bool{"article": true, "section": true, "div": true, "p": true, "h1": true, "h2": true, "h3": true, "h4": true, "ul": true, "ol": true, "li": true, "blockquote": true, "pre": true, "code": true, "strong": true, "b": true, "em": true, "i": true, "a": true, "br": true, "figure": true, "figcaption": true, "img": true}
-
-func sanitizeNode(root *nethtml.Node, base *url.URL) string {
-	var b strings.Builder
-	for c := root.FirstChild; c != nil; c = c.NextSibling {
-		renderSafe(&b, c, base)
-	}
-	return strings.TrimSpace(b.String())
-}
-
-func renderSafe(b *strings.Builder, n *nethtml.Node, base *url.URL) {
-	if n.Type == nethtml.TextNode {
-		b.WriteString(stdhtml.EscapeString(n.Data))
-		return
-	}
-	if n.Type != nethtml.ElementNode {
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			renderSafe(b, c, base)
-		}
-		return
-	}
-	if n.Data == "script" || n.Data == "style" || n.Data == "form" || n.Data == "iframe" || n.Data == "object" || n.Data == "embed" {
-		return
-	}
-	allowed := allowedArticleTags[n.Data]
-	if allowed {
-		b.WriteByte('<')
-		b.WriteString(n.Data)
-		attrs := attrMap(n)
-		if n.Data == "a" {
-			if href := safeResolvedURL(base, attrs["href"]); href != "" {
-				fmt.Fprintf(b, ` href="%s" rel="nofollow noopener"`, stdhtml.EscapeString(href))
-			}
-		}
-		if n.Data == "img" {
-			if src := safeResolvedURL(base, attrs["src"]); src != "" {
-				fmt.Fprintf(b, ` src="%s"`, stdhtml.EscapeString(src))
-			}
-			if alt := attrs["alt"]; alt != "" {
-				fmt.Fprintf(b, ` alt="%s"`, stdhtml.EscapeString(alt))
-			}
-		}
-		b.WriteByte('>')
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		renderSafe(b, c, base)
-	}
-	if allowed && n.Data != "br" && n.Data != "img" {
-		b.WriteString("</")
-		b.WriteString(n.Data)
-		b.WriteByte('>')
-	}
-}
-
 func nodeText(n *nethtml.Node) string {
 	var b strings.Builder
 	var walk func(*nethtml.Node)
@@ -401,14 +405,6 @@ func resolveURL(base *url.URL, raw string) string {
 	}
 	return base.ResolveReference(ref).String()
 }
-func safeResolvedURL(base *url.URL, raw string) string {
-	resolved := resolveURL(base, raw)
-	u, err := url.Parse(resolved)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return ""
-	}
-	return resolved
-}
 func looksPaywalled(text string) bool {
 	lower := strings.ToLower(text)
 	for _, marker := range []string{"subscribe to continue", "sign in to continue", "subscription required", "برای ادامه مشترک شوید"} {
@@ -431,4 +427,42 @@ func boundedError(err error) string {
 		return s[:300]
 	}
 	return s
+}
+
+// robotsPatternMatch implements the robots.txt pattern language: "*"
+// matches any sequence and a trailing "$" anchors the end; without "$"
+// the pattern is a prefix pattern (D2-P1-03).
+func robotsPatternMatch(pattern, path string) bool {
+	anchored := strings.HasSuffix(pattern, "$")
+	pattern = strings.TrimSuffix(pattern, "$")
+	// Classic glob DP over runes; patterns and paths are short.
+	p, t := []rune(pattern), []rune(path)
+	dp := make([][]bool, len(p)+1)
+	for i := range dp {
+		dp[i] = make([]bool, len(t)+1)
+	}
+	dp[0][0] = true
+	for i := 1; i <= len(p); i++ {
+		if p[i-1] == '*' {
+			dp[i][0] = dp[i-1][0]
+		}
+	}
+	for i := 1; i <= len(p); i++ {
+		for j := 1; j <= len(t); j++ {
+			if p[i-1] == '*' {
+				dp[i][j] = dp[i-1][j] || dp[i][j-1]
+			} else if p[i-1] == t[j-1] {
+				dp[i][j] = dp[i-1][j-1]
+			}
+		}
+	}
+	if anchored {
+		return dp[len(p)][len(t)]
+	}
+	for j := 0; j <= len(t); j++ {
+		if dp[len(p)][j] {
+			return true
+		}
+	}
+	return false
 }

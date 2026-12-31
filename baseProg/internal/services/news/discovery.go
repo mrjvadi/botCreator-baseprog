@@ -24,7 +24,16 @@ type Candidate struct {
 	Language    string
 	Feed        string
 	LicenseMode string
-	Summary     string
+	// Explicit per-feed grants from the catalog (NEWS-22). They only
+	// take effect for publisher_policy / licensed_account_terms.
+	AllowFullText bool
+	AllowImage    bool
+	Summary       string
+	// ContentText/ImageURL are provider-supplied body/image, accepted
+	// only for licensed_account_terms with the explicit grant. The
+	// publisher page is never scraped to obtain them.
+	ContentText string
+	ImageURL    string
 	PublishedAt time.Time
 }
 
@@ -40,7 +49,13 @@ type FeedConfig struct {
 	Country     string `json:"country"`
 	Language    string `json:"language"`
 	LicenseMode string `json:"license_mode"`
-	Enabled     bool   `json:"enabled"`
+	// AllowFullText/AllowImage are the recorded explicit grant for
+	// publisher_policy (written publisher policy) or
+	// licensed_account_terms (account terms). Default false:
+	// headline, short summary and link only (NEWS-22).
+	AllowFullText bool `json:"allow_full_text,omitempty"`
+	AllowImage    bool `json:"allow_image,omitempty"`
+	Enabled       bool `json:"enabled"`
 }
 
 func loadFeedCatalog(path string) ([]FeedConfig, error) {
@@ -52,13 +67,48 @@ func loadFeedCatalog(path string) ([]FeedConfig, error) {
 	if err := json.Unmarshal(b, &feeds); err != nil {
 		return nil, fmt.Errorf("news catalog: decode: %w", err)
 	}
+	if err := validateFeedCatalog(feeds); err != nil {
+		return nil, err
+	}
 	return feeds, nil
+}
+
+// validateFeedCatalog rejects a malformed catalog at load instead of
+// silently skipping feeds (D2-P2-20): duplicate/empty ids, unknown
+// provider or license_mode, non-https feed URL on an enabled feed, and
+// full-text/image grants on modes that can never carry them.
+func validateFeedCatalog(feeds []FeedConfig) error {
+	seen := make(map[string]bool, len(feeds))
+	for _, f := range feeds {
+		if strings.TrimSpace(f.ID) == "" || seen[f.ID] {
+			return fmt.Errorf("news catalog: duplicate or empty feed id %q", f.ID)
+		}
+		seen[f.ID] = true
+		switch strings.ToLower(f.Provider) {
+		case "google", "rss", "gdelt", "guardian", "newsapi", "eventregistry":
+		default:
+			return fmt.Errorf("news catalog: feed %s: unknown provider %q", f.ID, f.Provider)
+		}
+		if !knownLicenseMode(f.LicenseMode) {
+			return fmt.Errorf("news catalog: feed %s: unknown license_mode %q", f.ID, f.LicenseMode)
+		}
+		if (f.AllowFullText || f.AllowImage) && !fullTextAllowed(f.LicenseMode, true) {
+			return fmt.Errorf("news catalog: feed %s: grant on license_mode %s is not permitted", f.ID, f.LicenseMode)
+		}
+		if f.Enabled {
+			u, err := url.Parse(f.URL)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+				return fmt.Errorf("news catalog: feed %s: enabled feed URL must be https without credentials", f.ID)
+			}
+		}
+	}
+	return nil
 }
 
 func normalizeArticleURL(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Hostname() == "" {
-		return strings.TrimSpace(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
 	}
 	u.Fragment = ""
 	u.Host = strings.ToLower(u.Host)
@@ -138,23 +188,67 @@ func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, erro
 }
 
 func (f *catalogFetcher) processCandidate(ctx context.Context, c Candidate) (Article, bool) {
-	normalized := normalizeArticleURL(c.URL)
-	if normalized == "" || c.Title == "" {
+	normalized := validArticleURL(c.URL)
+	title := plainText(c.Title, maxTitleRunes)
+	if normalized == "" || title == "" {
 		return Article{}, false
 	}
-	a := Article{ID: articleID(normalized), Title: c.Title, URL: normalized, DiscoveryURL: normalized, Source: c.Feed, Publisher: c.Publisher, Country: c.Country, Language: c.Language, Feed: c.Feed, Summary: c.Summary, ExtractionStatus: ExtractionMetadataOnly, PublishedAt: formatPublishedAt(c.PublishedAt), DiscoveredAt: time.Now().UTC()}
-	if f.extractor != nil {
-		a = f.extractor.Extract(ctx, a)
+	mode := normalizeLicenseMode(c.LicenseMode)
+	a := Article{
+		ID: articleID(normalized), Title: title, URL: normalized, DiscoveryURL: normalized,
+		Source: c.Feed, Publisher: plainText(c.Publisher, maxPublisherRunes),
+		Country: c.Country, Language: c.Language, Feed: c.Feed,
+		Summary:     plainText(c.Summary, maxSummaryRunes),
+		LicenseMode: mode, Attribution: plainText(c.Publisher, maxPublisherRunes),
+		FullTextAllowed: c.AllowFullText, ImageAllowed: c.AllowImage,
+		ExtractionStatus: ExtractionMetadataOnly,
+		PublishedAt:      formatPublishedAt(c.PublishedAt), DiscoveredAt: time.Now().UTC(),
 	}
-	if f.media != nil && a.ExtractionStatus == ExtractionExtracted && a.Image.OriginalURL != "" {
-		ref, mediaErr := f.media.Save(ctx, a.Image.OriginalURL)
-		if mediaErr != nil {
-			log.Printf("news: media skipped for article %s: %s", a.ID, boundedError(mediaErr))
+	switch {
+	case mode == LicensePublisherPolicy && fullTextAllowed(mode, c.AllowFullText):
+		// Only a recorded publisher policy permits extraction, and
+		// robots/paywall checks still apply inside Extract.
+		if f.extractor != nil {
+			a = f.extractor.Extract(ctx, a)
+		}
+	case mode == LicenseLicensedAccountTerms && fullTextAllowed(mode, c.AllowFullText):
+		// Licensed terms are never bypassed by scraping the publisher
+		// page: only body/image the provider API itself returned,
+		// within the recorded grant, may be stored.
+		if text := strings.TrimSpace(c.ContentText); text != "" {
+			a.ContentText = text
+			a.ExtractionStatus = ExtractionExtracted
+			if a.Summary == "" {
+				a.Summary = plainText(text, maxSummaryRunes)
+			}
+		}
+		if imageAllowed(mode, c.AllowImage) {
+			if img := validArticleURL(c.ImageURL); img != "" {
+				a.Image.OriginalURL = img
+			}
+		}
+	default:
+		// discovery / metadata / unknown / no grant: headline, short
+		// summary and link only. No extraction, no image (NEWS-22).
+	}
+	if f.media != nil && imageAllowed(a.LicenseMode, a.ImageAllowed) && a.ExtractionStatus == ExtractionExtracted && a.Image.OriginalURL != "" {
+		if imgURL := validArticleURL(a.Image.OriginalURL); imgURL == "" {
+			a.Image = MediaRef{}
+		} else if f.extractor != nil && !f.extractor.allowedByRobotsURL(ctx, imgURL) {
 			a.Image = MediaRef{}
 		} else {
-			a.Image = ref
+			ref, mediaErr := f.media.Save(ctx, imgURL)
+			if mediaErr != nil {
+				log.Printf("news: media skipped for article %s: %s", a.ID, boundedError(mediaErr))
+				a.Image = MediaRef{}
+			} else {
+				a.Image = ref
+			}
 		}
+	} else if !imageAllowed(a.LicenseMode, a.ImageAllowed) {
+		a.Image = MediaRef{}
 	}
+	a = enforceLicense(a)
 	identity := a.CanonicalURL
 	if identity == "" {
 		identity = a.URL

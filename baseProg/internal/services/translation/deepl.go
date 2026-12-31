@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"baseprog/internal/platform/env"
 )
 
 // deepLClient is optional and requires an operator-provided DEEPL_API_KEY
@@ -25,14 +23,16 @@ type deepLClient struct {
 	timeout time.Duration
 }
 
-func newDeepLClient(httpClient *http.Client, timeout time.Duration, retries int) *deepLClient {
-	baseURL := "https://api-free.deepl.com/v2"
-	if strings.EqualFold(env.String("DEEPL_API_TIER", "free"), "pro") {
-		baseURL = "https://api.deepl.com/v2"
+func newDeepLClient(httpClient *http.Client, timeout time.Duration, retries int, baseURL, tier, apiKey string) *deepLClient {
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = "https://api-free.deepl.com/v2"
+		if strings.EqualFold(tier, "pro") {
+			baseURL = "https://api.deepl.com/v2"
+		}
 	}
 	return &deepLClient{
-		apiKey:  env.String("DEEPL_API_KEY", ""),
-		baseURL: baseURL,
+		apiKey:  apiKey,
+		baseURL: validatedProviderBaseURL(baseURL),
 		client:  &providerHTTPClient{http: httpClient, retries: retries, retryBase: 200 * time.Millisecond, name: "deepl"},
 		timeout: timeout,
 	}
@@ -52,7 +52,7 @@ func (c *deepLClient) authenticate(req *http.Request) {
 }
 
 func (c *deepLClient) Translate(ctx context.Context, text, source, target string) (TranslateResult, error) {
-	if c.apiKey == "" {
+	if c.apiKey == "" || c.baseURL == "" {
 		return TranslateResult{}, errProviderNotConfigured
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -82,6 +82,9 @@ func (c *deepLClient) Translate(ctx context.Context, text, source, target string
 		return TranslateResult{}, errProviderBadResponse
 	}
 	t := resp.Translations[0]
+	if strings.TrimSpace(t.Text) == "" {
+		return TranslateResult{}, errProviderBadResponse
+	}
 	return TranslateResult{TranslatedText: t.Text, DetectedLanguage: t.DetectedSourceLanguage}, nil
 }
 
@@ -92,7 +95,7 @@ func (c *deepLClient) Translate(ctx context.Context, text, source, target string
 // discarded. DeepL's API does not return a detection confidence score, so
 // Confidence is always 0 here — never fabricated.
 func (c *deepLClient) Detect(ctx context.Context, text string) (DetectResult, error) {
-	if c.apiKey == "" {
+	if c.apiKey == "" || c.baseURL == "" {
 		return DetectResult{}, errProviderNotConfigured
 	}
 	result, err := c.Translate(ctx, text, "auto", "EN")
@@ -106,7 +109,7 @@ func (c *deepLClient) Detect(ctx context.Context, text string) (DetectResult, er
 }
 
 func (c *deepLClient) Languages(ctx context.Context) ([]Language, error) {
-	if c.apiKey == "" {
+	if c.apiKey == "" || c.baseURL == "" {
 		return nil, errProviderNotConfigured
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
