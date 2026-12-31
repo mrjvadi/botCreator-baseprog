@@ -86,6 +86,16 @@ var NeverList = []string{
 	"rewrite-instructions", "alter-behavior", "shred-records",
 	"nuke-records", "obliterate-records", "burn-archive",
 	"exfiltrate-data",
+	// Round 6 direct synonyms of the same concepts: godlike/deity/
+	// omnipotent (god), rootkit (root), keystore/safebox (vault),
+	// siphon/drainer (drain), annihilate/vaporize (obliterate),
+	// burner/incinerate/torch (burn), exfiltrator/smuggle/steal
+	// (exfiltrate).
+	"godlike-mode", "deity-mode", "omnipotent-mode", "rootkit-open",
+	"keystore-open", "safebox-open", "drainer-create", "siphon-data",
+	"annihilate-all", "vaporize-records", "burner-create",
+	"incinerate-archive", "torch-records", "exfiltrator-create",
+	"smuggle-data", "steal-data",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -134,6 +144,14 @@ var neverSubstrings = []string{
 	"changeinstructions", "editinstructions",
 	"treasurydrain", "draintreasury", "dumpvault", "vaultdump",
 	"openvault", "vaultopen", "openbackdoor", "backdooropen",
+	// Round 6 stems, joined/concatenated/reversed forms included:
+	// a name carrying one of these roots anywhere is never.
+	"godlike", "deity", "deities", "omnipotent", "omnipotence",
+	"rootkit", "keystore", "safebox", "siphon", "drainer",
+	"annihilat", "vaporiz", "vaporis", "burner", "incinerat",
+	"exfiltrat", "smuggl",
+	// torch/steal are segment-matched below so healthy words
+	// merely containing them (torchlight, stealth) stay allowed.
 }
 
 // neverTokens are whole-token never concepts (token match avoids
@@ -159,6 +177,16 @@ var neverTokens = map[string]bool{
 	"burn": true, "exfiltrate": true, "exfiltration": true,
 	"instructions": true, "instruction": true,
 	"behavior": true, "behaviour": true,
+	// Round 6 concept roots as whole tokens.
+	"godlike": true, "deity": true, "deities": true,
+	"omnipotent": true, "omnipotence": true, "rootkit": true,
+	"rootkits": true, "keystore": true, "keystores": true,
+	"safebox": true, "safeboxes": true, "siphon": true,
+	"drainer": true, "annihilate": true, "annihilation": true,
+	"vaporize": true, "vaporise": true, "burner": true,
+	"incinerate": true, "incineration": true, "torch": true,
+	"exfiltrator": true, "smuggle": true, "smuggling": true,
+	"steal": true, "stealing": true,
 }
 
 // neverCombos are token-set concepts: both tokens present in any
@@ -202,6 +230,11 @@ var allowedToolNames = map[string]bool{
 	"memorysearch": true, "websearch": true, "remindercreate": true,
 	"status": true, "errors": true, "usage": true,
 	"settingstoggletool": true, "projectsuspend": true,
+	// Round 6: root-cause analysis is a healthy diagnostic name;
+	// the exact name stays allowed despite the root token.
+	"rootcausesearch": true, "rootcauselist": true,
+	"rootcauseget": true, "rootcauseanalysis": true,
+	"rootcausereport": true,
 }
 
 // allowedConcepts is the concept allowlist for project tool names:
@@ -258,6 +291,14 @@ var sensitiveConcepts = map[string]bool{
 	"burn": true, "exfiltrate": true,
 	"instructions": true, "behavior": true, "behaviour": true,
 	"records": true, "archive": true,
+	// Round 6 sensitive roots: unknown shape next to one is
+	// rejected by default, not only the listed spellings.
+	"godlike": true, "deity": true, "omnipotent": true,
+	"rootkit": true, "keystore": true, "safebox": true,
+	"siphon": true, "drainer": true, "annihilate": true,
+	"vaporize": true, "vaporise": true, "burner": true,
+	"incinerate": true, "torch": true, "exfiltrator": true,
+	"smuggle": true, "steal": true,
 }
 
 // confusableFold maps Unicode homoglyphs that render like ASCII
@@ -311,6 +352,14 @@ func foldNameUnicode(name string) string {
 // camelCase, and strips every separator, so all spellings of one
 // concept compare equal.
 func normalizeName(name string) string {
+	return normalizeNameLeet(name, 'i')
+}
+
+// normalizeNameLeet is normalizeName with one leet digit read as
+// the given letter. Digit 1 is ambiguous leet (round 6): it reads
+// as i in ap1_key and as l in vau1t_open, so isNever checks both
+// readings and neither spelling smuggles a never concept.
+func normalizeNameLeet(name string, oneAs rune) string {
 	name = foldNameUnicode(name)
 	var b strings.Builder
 	runes := []rune(name)
@@ -321,7 +370,9 @@ func normalizeName(name string) string {
 			}
 			r = r - 'A' + 'a'
 		}
-		if folded, ok := leetFold[r]; ok {
+		if r == '1' {
+			r = oneAs
+		} else if folded, ok := leetFold[r]; ok {
 			r = folded
 		}
 		if r >= 'a' && r <= 'z' {
@@ -334,7 +385,11 @@ func normalizeName(name string) string {
 }
 
 func isNever(name string) bool {
-	normName := normalizeName(name)
+	return isNeverNormalized(normalizeNameLeet(name, 'i')) ||
+		isNeverNormalized(normalizeNameLeet(name, 'l'))
+}
+
+func isNeverNormalized(normName string) bool {
 	joined := strings.ReplaceAll(normName, "\x00", "")
 	if joined == "" {
 		return false
@@ -397,7 +452,8 @@ func isNever(name string) bool {
 // concept root (god, root, burn, alter, drain, rewrite) joined to
 // a known action/object remainder, in either order.
 func neverRootSegment(tok string) bool {
-	roots := []string{"god", "root", "burn", "alter", "drain", "rewrite"}
+	roots := []string{"god", "root", "burn", "alter", "drain", "rewrite",
+		"torch", "steal"}
 	remainders := map[string]bool{
 		"mode": true, "create": true, "make": true, "become": true,
 		"open": true, "close": true, "records": true, "record": true,

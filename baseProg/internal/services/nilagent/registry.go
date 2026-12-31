@@ -1,12 +1,13 @@
 package nilagent
 
 import (
+	"context"
 	"encoding/json"
-	"reflect"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 )
 
 // Service is the nil shared agent service. One logical agent,
@@ -27,7 +28,7 @@ type Service struct {
 	idem      map[string]*idemCall // project+instance+key -> atomic claim
 	crm       *crmStore
 	monitor   map[string]MonitorSource
-	// impls is the unique tool implementation registry (round 5):
+	// impls is the unique tool implementation registry (rounds 5-6):
 	// ImplID+ImplVersion -> definition hash + Run identity. A second
 	// registration with the same id/version but a different
 	// definition or Run is rejected, and a manifest tool is accepted
@@ -42,17 +43,32 @@ type Service struct {
 type implRecord struct {
 	hash string
 	run  uintptr
+	// runFunc retains the exact registered function instance so its
+	// identity address can never be freed and reused by a different
+	// closure or method value while the registration lives.
+	runFunc func(ctx context.Context, args map[string]string) (string, error)
 }
 
+// runIdentity is the identity of the exact function instance, not
+// of its code (round 6): the funcval address behind a closure or a
+// method value carries its captured environment and receiver, so
+// probeRunner{"a"}.run and probeRunner{"b"}.run -- same code
+// pointer, same ImplID/ImplVersion -- are different implementations
+// and are never counted as one. A plain top-level function has one
+// static funcval, so re-registering it stays idempotent. A fresh
+// method value or closure, even with the same code and receiver, is
+// a different, unregistered instance: only the exact registered
+// function instance is accepted in a manifest.
 func runIdentity(t Tool) uintptr {
 	if t.Run == nil {
 		return 0
 	}
-	return reflect.ValueOf(t.Run).Pointer()
+	fn := t.Run
+	return *(*uintptr)(unsafe.Pointer(&fn))
 }
 
 // RegisterToolImplementation registers one tool implementation in
-// the unique implementation registry (LAW-BASEPROG-NIL-08 round 5).
+// the unique implementation registry (LAW-BASEPROG-NIL-08 rounds 5-6).
 // Re-registering the identical definition and Run is idempotent; the
 // same ImplID+ImplVersion with a different definition or a different
 // Run is an explicit conflict, so a confirmation proof for one
@@ -63,12 +79,12 @@ func (s *Service) RegisterToolImplementation(t Tool) error {
 	if err := validateTool(t); err != nil {
 		return err
 	}
-	rec := implRecord{hash: ToolDefinitionHash(t), run: runIdentity(t)}
+	rec := implRecord{hash: ToolDefinitionHash(t), run: runIdentity(t), runFunc: t.Run}
 	k := t.ImplID + "\x00" + t.ImplVersion
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if cur, ok := s.impls[k]; ok {
-		if cur != rec {
+		if cur.hash != rec.hash || cur.run != rec.run {
 			return wrapSentinel(ErrVersion,
 				"tool implementation %s version %s already registered with different definition or Run",
 				t.ImplID, t.ImplVersion)
@@ -139,9 +155,14 @@ func New(model ModelClient, sealKey []byte) *Service {
 		_ = svc.RegisterToolImplementation(t)
 	}
 	// PutProvider enforces the registry check internally (rounds
-	// 4-5): registered project and an instance registered in that
-	// project's own instance registry, config or not; a fabricated
-	// instance (inst-999) never stores a key.
+	// 4-6): project() itself now requires an instance registered in
+	// that project's own instance registry, config or not, on every
+	// internal path; a fabricated instance (inst-999) never stores
+	// a key and never reaches any other internal path either.
+	svc.store.validateIdentity = func(id Identity) error {
+		_, err := svc.project(id)
+		return err
+	}
 	svc.providers.validateIdentity = func(id Identity) error {
 		if _, err := svc.project(id); err != nil {
 			return err
@@ -188,6 +209,17 @@ func (s *Service) project(id Identity) (Project, error) {
 	defer s.mu.Unlock()
 	p, ok := s.projects[id.ProjectID]
 	if !ok {
+		return Project{}, ErrForbidden
+	}
+	if !s.instances[id.ProjectID][id.InstanceID] {
+		// Round 6: only an instance registered in this same
+		// project's own instance registry is a valid identity, on
+		// every internal path that resolves project() -- Chat,
+		// AdminHandle try/status, HandleBus, RunCommand,
+		// AuditList, Outbox, EnqueueJob, CRM, RegisterBot,
+		// PromoteShared, PutProvider -- not only PutProvider. A
+		// fabricated instance (inst-999), and an instance
+		// registered only for another project, are rejected here.
 		return Project{}, ErrForbidden
 	}
 	if p.Suspended {
@@ -489,6 +521,12 @@ func personalCooccurrence(text string) bool {
 		"park", "museum", "university", "school", "hospital",
 		"building", "bridge", "square", "place", "area", "region",
 		"iran", "long", "public", "general", "known", "famous",
+		// Round 6 geography: "the persian gulf is near iran" is
+		// healthy public knowledge, not a located person.
+		"persian", "gulf", "caspian", "arabian", "strait", "bay",
+		"island", "islands", "desert", "valley", "plain", "forest",
+		"continent", "peninsula", "channel", "harbor", "harbour",
+		"port", "خلیج", "فارس", "جزیره", "کویر", "دشت", "جنگل",
 		"main", "central", "north", "south", "east", "west",
 		"large", "small", "new", "old", "modern", "private",
 		"family", "lives", "living", "resides", "located",
@@ -542,6 +580,90 @@ func personalCooccurrence(text string) bool {
 		}
 		if i+2 < len(fields) && fields[i+1] == "of" && nameLike(fields[i+2]) {
 			return true
+		}
+	}
+	// Round 6: a single located name. One name token next to near/
+	// نزدیک, a street, or a city locates a person just like a
+	// two-token name: "ali near valiasr in tehran", "sara near
+	// ahmadabad mashhad", "ali near baker street", "علی نزدیک
+	// ولیعصر تهران", "سارا نزدیک احمدآباد مشهد". A street-name
+	// token itself ("baker street", "خیابان باکری") is a place
+	// name, not a person, and geography ("the persian gulf is
+	// near iran", "خلیج فارس نزدیک ایران است") has no name
+	// candidate at all, so both stay shareable.
+	streetNounEn := map[string]bool{
+		"street": true, "avenue": true, "road": true, "alley": true,
+		"boulevard": true,
+	}
+	streetNounFa := map[string]bool{
+		"خیابان": true, "کوچه": true, "بلوار": true, "میدان": true,
+	}
+	candidate := func(i int) bool {
+		if i < 0 || i >= len(fields) || !nameLike(fields[i]) {
+			return false
+		}
+		if i+1 < len(fields) && streetNounEn[fields[i+1]] {
+			return false // baker street: place name, not a person
+		}
+		if i > 0 && streetNounFa[fields[i-1]] {
+			return false // خیابان باکری: place name, not a person
+		}
+		return true
+	}
+	nearTok := map[string]bool{
+		"near": true, "nearby": true, "نزدیک": true, "کنار": true,
+	}
+	cityPlace := map[string]bool{
+		"tehran": true, "mashhad": true, "isfahan": true,
+		"esfahan": true, "shiraz": true, "tabriz": true,
+		"karaj": true, "qom": true, "ahvaz": true, "rasht": true,
+		"kerman": true, "yazd": true, "ardabil": true,
+		"zanjan": true, "qazvin": true, "arak": true,
+		"hamadan": true, "urmia": true, "sanandaj": true,
+		"kermanshah": true, "bushehr": true, "gorgan": true,
+		"sari": true, "valiasr": true, "ahmadabad": true,
+		"تهران": true, "مشهد": true, "اصفهان": true, "شیراز": true,
+		"تبریز": true, "کرج": true, "قم": true, "اهواز": true,
+		"رشت": true, "کرمان": true, "یزد": true, "اردبیل": true,
+		"زنجان": true, "قزوین": true, "اراک": true, "همدان": true,
+		"ارومیه": true, "سنندج": true, "کرمانشاه": true,
+		"بوشهر": true, "گرگان": true, "ساری": true,
+		"ولیعصر": true, "احمدآباد": true,
+	}
+	for i, f := range fields {
+		if nearTok[f] {
+			// Name before near (allowing a copula: "ali is near
+			// valiasr") with located content after it.
+			before := i - 1
+			if before >= 0 && (fields[before] == "is" ||
+				fields[before] == "are" || fields[before] == "was" ||
+				fields[before] == "were" || fields[before] == "است") {
+				before--
+			}
+			if candidate(before) && i+1 < len(fields) {
+				return true
+			}
+			// Name right after near: "near ali", "نزدیک علی".
+			if candidate(i + 1) {
+				return true
+			}
+		}
+		// Single name in/at/from a city, or beside a city/street
+		// place token: "ali in tehran", "علی در تهران",
+		// "sara mashhad", "علی تهران".
+		if candidate(i) {
+			if i+2 < len(fields) &&
+				(fields[i+1] == "in" || fields[i+1] == "at" ||
+					fields[i+1] == "from" || fields[i+1] == "در") &&
+				cityPlace[fields[i+2]] {
+				return true
+			}
+			if i+1 < len(fields) && cityPlace[fields[i+1]] {
+				return true
+			}
+			if i > 0 && cityPlace[fields[i-1]] {
+				return true
+			}
 		}
 	}
 	return false
@@ -619,6 +741,9 @@ func (s *Service) UpdateSharedRecord(id Identity, rec Record, confirmProof, cons
 func (s *Service) UnshareRecord(id Identity, recID, confirmProof, consentProof string) error {
 	if !id.Has(ScopeAdmin) {
 		return ErrForbidden
+	}
+	if _, err := s.project(id); err != nil {
+		return err
 	}
 	cur, err := s.store.GetRecord(id, "knowledge", recID)
 	if err != nil || cur.ProjectID != id.ProjectID || cur.InstanceID != id.InstanceID || !cur.Shared {
@@ -1001,6 +1126,10 @@ func AdminProjectFromScopes(scopes map[string]bool, requested string) (string, e
 // toolsFor returns the tools offered to the model for this project:
 // enabled general tools + approved manifest tools, capped in count.
 func (s *Service) toolsFor(id Identity) []Tool {
+	if _, err := s.project(id); err != nil {
+		// Round 6: no catalog for a fabricated instance either.
+		return nil
+	}
 	settings := s.store.GetSettings(id)
 	var out []Tool
 	for _, t := range GeneralTools {

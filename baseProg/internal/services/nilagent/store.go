@@ -26,12 +26,22 @@ type Record struct {
 }
 
 type store struct {
-	mu          sync.Mutex
-	records     map[string]Record
-	settings    map[string]Settings
-	policies    map[string]Policy
-	livePolicy  map[string]bool // project -> versioned owner export applied
-	liveHistory map[string][]PolicyExportRecord
+	mu sync.Mutex
+	// validateIdentity, set by Service.New, is the round 6
+	// registered-instance gate: every identity-bearing store path
+	// rejects a fabricated instance (inst-999) itself, so shared
+	// knowledge, settings, and policy never reach an identity that
+	// is not a registered instance of the same project.
+	validateIdentity func(id Identity) error
+	records          map[string]Record
+	settings         map[string]Settings
+	policies         map[string]Policy
+	livePolicy       map[string]bool // project -> versioned owner export applied
+	liveHistory      map[string][]PolicyExportRecord
+}
+
+func (s *store) valid(id Identity) bool {
+	return s.validateIdentity == nil || s.validateIdentity(id) == nil
 }
 
 func newStore() *store {
@@ -49,6 +59,9 @@ func newStore() *store {
 // UnshareRecord service paths are the only way to change or un-share
 // a shared record. An identical rewrite keeps it shared (no-op).
 func (s *store) PutRecord(id Identity, rec Record) error {
+	if !s.valid(id) {
+		return ErrForbidden
+	}
 	if rec.ProjectID != id.ProjectID {
 		return ErrForbidden
 	}
@@ -104,6 +117,9 @@ func visibleTo(id Identity, kind string, rec Record) bool {
 // ListRecords returns only the caller project+instance records of one
 // kind, plus explicitly shared, non-quarantined knowledge.
 func (s *store) ListRecords(id Identity, kind string) []Record {
+	if !s.valid(id) {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Record
@@ -117,6 +133,9 @@ func (s *store) ListRecords(id Identity, kind string) []Record {
 }
 
 func (s *store) GetRecord(id Identity, kind, recID string) (Record, error) {
+	if !s.valid(id) {
+		return Record{}, ErrForbidden
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, rec := range s.records {
@@ -128,6 +147,9 @@ func (s *store) GetRecord(id Identity, kind, recID string) (Record, error) {
 }
 
 func (s *store) GetSettings(id Identity) Settings {
+	if !s.valid(id) {
+		return Settings{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if st, ok := s.settings[key(id.ProjectID, id.InstanceID)]; ok {
@@ -139,6 +161,9 @@ func (s *store) GetSettings(id Identity) Settings {
 
 // PutSettings is version-checked (optimistic concurrency).
 func (s *store) PutSettings(id Identity, st Settings) (Settings, error) {
+	if !s.valid(id) {
+		return Settings{}, ErrForbidden
+	}
 	if st.ProjectID != "" && st.ProjectID != id.ProjectID {
 		return Settings{}, ErrBodyIdentity
 	}
@@ -159,6 +184,9 @@ func (s *store) PutSettings(id Identity, st Settings) (Settings, error) {
 }
 
 func (s *store) GetPolicy(id Identity) Policy {
+	if !s.valid(id) {
+		return Policy{Sample: true}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p, ok := s.policies[id.ProjectID]; ok {
@@ -182,6 +210,9 @@ func (s *store) GetPolicy(id Identity) Policy {
 // after a versioned export is applied, and whether it is live. Before
 // the export the labelled sample prompt is used and live=false.
 func (s *store) livePrompt(id Identity) (string, bool) {
+	if !s.valid(id) {
+		return SamplePrompt, false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.livePolicy[id.ProjectID] {
@@ -203,6 +234,9 @@ func (s *store) livePrompt(id Identity) (string, bool) {
 // server-side: a customer can never register sample=false, and once the
 // versioned owner export is live a customer put cannot overwrite it.
 func (s *store) PutPolicy(id Identity, p Policy) (Policy, error) {
+	if !s.valid(id) {
+		return Policy{}, ErrForbidden
+	}
 	if p.ProjectID != "" && p.ProjectID != id.ProjectID {
 		return Policy{}, ErrBodyIdentity
 	}
@@ -230,6 +264,9 @@ func (s *store) PutPolicy(id Identity, p Policy) (Policy, error) {
 // export (same or older version) is rejected, and every applied
 // export is appended to the history with its section hash.
 func (s *store) applyLivePolicy(id Identity, p Policy) (Policy, error) {
+	if !s.valid(id) {
+		return Policy{}, ErrForbidden
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	history := s.liveHistory[id.ProjectID]
@@ -256,6 +293,9 @@ func (s *store) applyLivePolicy(id Identity, p Policy) (Policy, error) {
 
 // livePolicyState returns version/hash/history/sample for Status.
 func (s *store) livePolicyState(id Identity) (version int64, hash string, history []PolicyExportRecord, live bool) {
+	if !s.valid(id) {
+		return 0, "", nil, false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	live = s.livePolicy[id.ProjectID]

@@ -205,6 +205,10 @@ func (p *providerStore) ListProviders(id Identity) []Provider {
 	if !id.Has(ScopeAdmin) && !id.Has(ScopeRead) {
 		return nil
 	}
+	if p.validateIdentity != nil && p.validateIdentity(id) != nil {
+		// Round 6: a fabricated instance lists nothing.
+		return nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []Provider

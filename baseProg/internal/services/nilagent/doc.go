@@ -33,10 +33,17 @@
 //   - Project-specific tool/command: first register its
 //     implementation once with RegisterToolImplementation
 //     (registry.go; ImplID+ImplVersion unique, a second registration
-//     with a different definition or Run is rejected), then declare
-//     it in that instance's Manifest (tools.go, project+instance
-//     scoped) with the same definition hash; an unregistered ImplID
-//     or a mismatched hash never enters a manifest. Schema, risk,
+//     with a different definition or Run is rejected; Run identity
+//     is the exact registered function instance including its
+//     receiver/captured environment, so two method values with
+//     different receivers are never one implementation and a fresh
+//     method value or closure is an unregistered instance), then
+//     declare it in that instance's Manifest (tools.go,
+//     project+instance scoped) with the same definition hash and
+//     the same registered function instance; an unregistered
+//     ImplID, a mismatched hash, or a different function instance
+//     never enters a manifest and a proof for one instance never
+//     approves another. Schema, risk,
 //     confirmation, cost, implementation id and code version, and
 //     the explicit never list plus the concept allowlist (an unknown
 //     sensitive name shape is rejected by default); the owner
@@ -60,7 +67,10 @@
 //     simulator with fake data, shadow quota, and staged rollout.
 //     Admin targets a project+instance only via the signed
 //     nil.admin:<project> scope plus the signed instance claim, and
-//     an empty instance never reaches the service. Confirmation
+//     an empty or unregistered instance never reaches any internal
+//     service path: only an instance registered in that same
+//     project's own registry (config instances or
+//     RegisterProjectInstance) is a valid identity. Confirmation
 //     proofs bind project+instance+actor+tool/command+args and the
 //     full manifest hash (ToolConfirmArgs / CommandConfirmArgs in
 //     confirm.go are the exact strings the outside confirmer mints).

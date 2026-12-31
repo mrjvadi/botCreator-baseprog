@@ -31,8 +31,10 @@ func setup(t *testing.T) (*Service, Identity, Identity) {
 		t.Fatal(err)
 	}
 	for _, proj := range []string{"proj-a", "proj-b"} {
-		if err := svc.RegisterProjectInstance(proj, "inst-1"); err != nil {
-			t.Fatal(err)
+		for _, inst := range []string{"inst-1", "inst-2"} {
+			if err := svc.RegisterProjectInstance(proj, inst); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	all := map[string]bool{ScopeChat: true, ScopeRead: true, ScopePolicy: true, ScopeSettings: true, ScopeAdmin: true, ScopeCRM: true}
@@ -149,6 +151,9 @@ func TestQuotaZeroClosedUnknownPlanAndReserve(t *testing.T) {
 		t.Fatalf("unknown plan: %v", err)
 	}
 	if _, err := svc.RegisterProject("proj-closed", "o", "closed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RegisterProjectInstance("proj-closed", "inst-1"); err != nil {
 		t.Fatal(err)
 	}
 	closed := Identity{ProjectID: "proj-closed", InstanceID: "inst-1", Scopes: map[string]bool{ScopeChat: true}}

@@ -84,6 +84,11 @@ func (t *TelegramSimulator) HandleMessage(ctx context.Context, id Identity, mess
 	if messageID == "" {
 		return "", wrapSentinel(ErrBadRequest, "telegram message id required")
 	}
+	if _, err := t.svc.project(id); err != nil {
+		// Round 6: a fabricated instance is not a valid identity on
+		// the telegram path either, before any channel/dedup lookup.
+		return "", err
+	}
 	t.mu.Lock()
 	_, ok := t.channels[key(id.ProjectID, id.InstanceID)]
 	t.mu.Unlock()

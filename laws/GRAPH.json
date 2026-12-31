@@ -3605,7 +3605,7 @@
       "title": "هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL",
       "title_fa": "هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL",
       "title_en": "",
-      "keywords": "هویت credential نیل، envelope امضاشده، یال busid، ACL نیل | nil credential identity, signed envelope, busid edges, nil ACL، رجیستری پروژه نیل، credential هر پروژه، admin پروژه‌محور | nil project registry, per-project credential, project-scoped admin، برخورد هویت credential جداکننده، عنصر تکراری scopes | credential identity separator collision, duplicate scopes element، رجیستری instance پروژه، instance ثبت‌شده | project instance registry, registered instance",
+      "keywords": "هویت credential نیل، envelope امضاشده، یال busid، ACL نیل | nil credential identity, signed envelope, busid edges, nil ACL، رجیستری پروژه نیل، credential هر پروژه، admin پروژه‌محور | nil project registry, per-project credential, project-scoped admin، برخورد هویت credential جداکننده، عنصر تکراری scopes | credential identity separator collision, duplicate scopes element، رجیستری instance پروژه، instance ثبت‌شده، instance ثبت‌شده همان پروژه همه مسیر داخلی | project instance registry, registered instance, registered instance same project all internal paths",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3615,7 +3615,7 @@
       "title": "جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine",
       "title_fa": "جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine",
       "title_en": "",
-      "keywords": "جداسازی پروژه نیل، حافظه هر پروژه، بانک دانش، قرنطینه دانش | nil project isolation, per-project memory, knowledge bank, knowledge quarantine، گیت داده شخصی فارسی حروف کوچک، audit هر instance، manifest هر instance | lowercase Persian personal data gate, per-instance audit, per-instance manifest، هم‌نشینی نام آپارتمان نشانی shared، نزدیک ولیعصر | shared name apartment address cooccurrence, near address gate",
+      "keywords": "جداسازی پروژه نیل، حافظه هر پروژه، بانک دانش، قرنطینه دانش | nil project isolation, per-project memory, knowledge bank, knowledge quarantine، گیت داده شخصی فارسی حروف کوچک، audit هر instance، manifest هر instance | lowercase Persian personal data gate, per-instance audit, per-instance manifest، هم‌نشینی نام آپارتمان نشانی shared، نزدیک ولیعصر، نام تکی نزدیک مکان shared | shared name apartment address cooccurrence, near address gate, shared single name near place",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3655,7 +3655,7 @@
       "title": "ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate",
       "title_fa": "ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate",
       "title_en": "",
-      "keywords": "ابزار تازه نیل، دستور تازه، پروژه تازه، manifest | new nil tool, new command, new project, tool manifest، شناسه پیاده‌سازی ابزار، نسخه کد ابزار، کاتالوگ بسته ابزار پروژه | tool implementation identity, tool code version, closed project tool catalog concept allowlist، رجیستری پیاده‌سازی یکتا ابزار، ثبت دوم Run متفاوت | unique tool implementation registry, duplicate impl run rejected",
+      "keywords": "ابزار تازه نیل، دستور تازه، پروژه تازه، manifest | new nil tool, new command, new project, tool manifest، شناسه پیاده‌سازی ابزار، نسخه کد ابزار، کاتالوگ بسته ابزار پروژه | tool implementation identity, tool code version, closed project tool catalog concept allowlist، رجیستری پیاده‌سازی یکتا ابزار، ثبت دوم Run متفاوت، هویت نمونه تابع method value receiver | unique tool implementation registry, duplicate impl run rejected, tool function instance identity method value receiver",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3665,7 +3665,7 @@
       "title": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_fa": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_en": "",
-      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof، سقف عمر اثبات تأیید نیل، مترادف leet فهرست هرگز | nil confirmation proof lifetime cap, never list synonym leet، ریشه مفهومی هرگز superuser، vault treasury exfiltrate | never concept root superuser vault, treasury drain exfiltrate",
+      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof، سقف عمر اثبات تأیید نیل، مترادف leet فهرست هرگز | nil confirmation proof lifetime cap, never list synonym leet، ریشه مفهومی هرگز superuser، vault treasury exfiltrate، ریشه مفهومی هرگز godlike deity omnipotent rootkit keystore safebox | never concept root superuser vault, treasury drain exfiltrate, never concept root godlike deity omnipotent rootkit keystore safebox siphon annihilate vaporize incinerate torch smuggle steal",
       "status": "approved",
       "source": "LAWS.md"
     },
