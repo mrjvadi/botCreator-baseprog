@@ -28,34 +28,53 @@ func ownerKey(owner string) string { return "traffic:owner:" + owner }
 
 const pendingKey = "traffic:pending"
 
+// createScript makes outbox creation ONE atomic Redis operation
+// (TRAFFIC-11/14): report body, owner index and pending queue are
+// written together or not at all, so a crash or error between steps
+// can never leave an orphan report that FlushPending and the owner
+// index both miss. Index key types are validated BEFORE any write
+// because a Lua script does not roll back earlier writes on error.
+// Returns {created(0/1), storedJSON}; an existing report_id returns
+// the stored report unchanged (idempotent create).
+var createScript = redis.NewScript(`
+local existing = redis.call('GET', KEYS[1])
+if existing then return {0, existing} end
+local ot = redis.call('TYPE', KEYS[2]).ok
+if ot ~= 'none' and ot ~= 'zset' then return redis.error_reply('traffic: owner index wrong type') end
+local pt = redis.call('TYPE', KEYS[3]).ok
+if pt ~= 'none' and pt ~= 'zset' then return redis.error_reply('traffic: pending queue wrong type') end
+redis.call('SET', KEYS[1], ARGV[1])
+redis.call('ZADD', KEYS[2], ARGV[2], ARGV[3])
+if ARGV[4] == '1' then redis.call('ZADD', KEYS[3], ARGV[2], ARGV[3]) end
+return {1, ARGV[1]}
+`)
+
 func (s *RedisStore) Create(ctx context.Context, rep Report) (Report, bool, error) {
 	raw, err := json.Marshal(rep)
 	if err != nil {
 		return Report{}, false, err
 	}
-	// SET NX makes creation idempotent by report_id even across processes:
-	// a duplicate create can never overwrite the first report.
-	ok, err := s.rdb.SetNX(ctx, reportKey(rep.ReportID), raw, 0).Result()
+	pending := "0"
+	if rep.Status != "acked" && rep.Owner != PlatformOwner {
+		pending = "1"
+	}
+	res, err := createScript.Run(ctx, s.rdb,
+		[]string{reportKey(rep.ReportID), ownerKey(rep.Owner), pendingKey},
+		raw, float64(rep.OccurredAt.UnixNano()), rep.ReportID, pending).Result()
 	if err != nil {
 		return Report{}, false, err
 	}
-	if !ok {
-		stored, found, err := s.Get(ctx, rep.ReportID)
-		if err != nil || !found {
-			return Report{}, false, err
-		}
-		return stored, false, nil
+	parts, ok := res.([]any)
+	if !ok || len(parts) != 2 {
+		return Report{}, false, errors.New("traffic: bad create reply")
 	}
-	score := float64(rep.OccurredAt.UnixNano())
-	pipe := s.rdb.TxPipeline()
-	pipe.ZAdd(ctx, ownerKey(rep.Owner), redis.Z{Score: score, Member: rep.ReportID})
-	if rep.Status != "acked" && rep.Owner != PlatformOwner {
-		pipe.ZAdd(ctx, pendingKey, redis.Z{Score: score, Member: rep.ReportID})
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
+	created, _ := parts[0].(int64)
+	storedRaw, _ := parts[1].(string)
+	var stored Report
+	if err := json.Unmarshal([]byte(storedRaw), &stored); err != nil {
 		return Report{}, false, err
 	}
-	return rep, true, nil
+	return stored, created == 1, nil
 }
 
 func (s *RedisStore) Get(ctx context.Context, reportID string) (Report, bool, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -168,13 +169,19 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	// SSRF-safe fetch (LAW-EDGE-09): the shared safehttp client blocks
 	// private/reserved targets, credentials, non-standard ports, and
 	// re-validates redirects; limit enforces the size cap.
+	release := func() {
+		if rerr := s.traffic.ReleaseReservation(ctx, reservation); rerr != nil {
+			log.Printf("traffic: release cdn/fetch-external reservation: %v", rerr)
+		}
+	}
 	resp, err := s.fetcher.Get(ctx, body.URL, s.maxFetchBytes)
 	if err != nil {
-		_ = s.traffic.ReleaseReservation(ctx, reservation)
+		release()
 		return nil, fmt.Errorf("%w: fetch: %v", core.ErrBadRequest, err)
 	}
 	data := resp.Body
 	if len(data) == 0 {
+		release()
 		return nil, fmt.Errorf("%w: %q returned an empty body", core.ErrBadRequest, body.URL)
 	}
 	contentType := resp.ContentType
@@ -185,21 +192,33 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 
 	meta, err := s.store.SaveWithOwner(data, filename, contentType, body.URL, owner)
 	if err != nil {
-		_ = s.traffic.ReleaseReservation(ctx, reservation)
+		release()
 		return nil, err
 	}
 	// External-download leg: real payload bytes pulled from the source,
 	// separate from the delivery leg the transport measures for the
 	// response to the project (TRAFFIC-03). Payload only, no headers.
+	var reportID string
 	if s.traffic != nil {
-		if _, rerr := s.traffic.Record(ctx, traffic.Operation{
+		rep, rerr := s.traffic.Record(ctx, traffic.Operation{
 			Owner: owner, KeyID: keyID, Service: "cdn", Endpoint: "fetch-external",
 			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
-		}); rerr != nil {
+		})
+		reportID = rep.ReportID
+		if rerr != nil {
+			release()
 			return nil, rerr
 		}
 	}
-	_ = s.traffic.SettleReservation(ctx, reservation, int64(len(data)))
+	// Settle the external-download leg (the delivery leg is settled
+	// by the transport credit). Failure is logged and recorded on
+	// the report, never ignored.
+	if serr := s.traffic.SettleReservation(ctx, reservation, int64(len(data))); serr != nil {
+		log.Printf("traffic: settle cdn/fetch-external: %v", serr)
+		if s.traffic != nil {
+			_ = s.traffic.NoteSettleError(ctx, reportID, serr)
+		}
+	}
 	return json.Marshal(s.toResponse(meta))
 }
 

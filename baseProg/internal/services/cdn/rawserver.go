@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -96,13 +98,22 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	if reserveBytes < 0 {
 		reserveBytes = maxUploadBytes
 	}
+	reserveBytes += traffic.ChunkBytes // delivery leg (JSON reply) too
 	reservation, err := rec.ReserveBefore(r.Context(), owner, reserveBytes)
 	if err != nil {
 		writeJSONError(w, http.StatusPaymentRequired, "insufficient traffic balance")
 		return
 	}
+	// Every error path after reserving releases the reservation
+	// (TRAFFIC-12); a release failure is logged, never ignored.
+	release := func() {
+		if rerr := rec.ReleaseReservation(r.Context(), reservation); rerr != nil {
+			log.Printf("traffic: release cdn/upload reservation: %v", rerr)
+		}
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil { // 32MB held in memory; the rest spills to a temp file — standard multipart behavior
+		release()
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid upload (over the %dMB limit, or malformed multipart form): %v", maxUploadBytes>>20, err))
 		return
 	}
@@ -110,6 +121,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
+		release()
 		writeJSONError(w, http.StatusBadRequest, `missing "file" field`)
 		return
 	}
@@ -117,10 +129,12 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 
 	data, err := io.ReadAll(file)
 	if err != nil {
+		release()
 		writeJSONError(w, http.StatusInternalServerError, "read upload")
 		return
 	}
 	if len(data) == 0 {
+		release()
 		writeJSONError(w, http.StatusBadRequest, "empty file")
 		return
 	}
@@ -133,6 +147,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 
 	meta, err := store.SaveWithOwner(data, header.Filename, contentType, "", owner)
 	if err != nil {
+		release()
 		log.Printf("cdn: save: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "internal error")
 		return
@@ -143,18 +158,28 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	w.Write(resp)
 	// File payload is the download leg (multipart framing excluded);
 	// the JSON reply is the delivery/upload leg (TRAFFIC-02/06).
+	var reportID string
 	if rec != nil {
-		if _, rerr := rec.Record(r.Context(), traffic.Operation{
+		rep, rerr := rec.Record(r.Context(), traffic.Operation{
 			Owner: owner, KeyID: keyID, Service: "cdn", Endpoint: "upload",
 			Legs: []traffic.LegBytes{
 				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
 				{Leg: traffic.LegDelivery, Bytes: int64(len(resp))},
 			},
-		}); rerr != nil {
+		})
+		reportID = rep.ReportID
+		if rerr != nil {
 			log.Printf("traffic: record cdn/upload: %v", rerr)
 		}
 	}
-	_ = rec.SettleReservation(r.Context(), reservation, int64(len(data)))
+	// Settle ALL legs (file payload + delivery reply); a settle
+	// failure is logged and recorded on the report, never ignored.
+	if serr := rec.SettleReservation(r.Context(), reservation, int64(len(data))+int64(len(resp))); serr != nil {
+		log.Printf("traffic: settle cdn/upload: %v", serr)
+		if rec != nil {
+			_ = rec.NoteSettleError(r.Context(), reportID, serr)
+		}
+	}
 }
 
 // fileURL reflects the request's own scheme+host — the raw server has
@@ -173,13 +198,59 @@ func fileURL(r *http.Request, m Meta) string {
 
 type serveCountingWriter struct {
 	http.ResponseWriter
-	n int64
+	n       int64
+	ctx     context.Context
+	credit  *traffic.Credit
+	blocked bool
 }
 
 func (c *serveCountingWriter) Write(p []byte) (int, error) {
+	// Delivery never exceeds reserved credit (TRAFFIC-12): reserve a
+	// fresh chunk before more bytes move, or stop delivery here.
+	if err := c.credit.Ensure(c.ctx, int64(len(p))); err != nil {
+		c.blocked = true
+		return 0, err
+	}
 	n, err := c.ResponseWriter.Write(p)
 	c.n += int64(n)
+	c.credit.Mark(int64(n))
 	return n, err
+}
+
+// rangeLen returns the byte count a single Range header will deliver,
+// so the reservation matches the known delivery size.
+func rangeLen(header string, size int64) (int64, bool) {
+	if !strings.HasPrefix(header, "bytes=") || strings.Contains(header, ",") {
+		return 0, false
+	}
+	lo, hi, ok := strings.Cut(strings.TrimPrefix(header, "bytes="), "-")
+	if !ok {
+		return 0, false
+	}
+	if lo == "" { // suffix range: last hi bytes
+		n, err := strconv.ParseInt(hi, 10, 64)
+		if err != nil || n <= 0 {
+			return 0, false
+		}
+		if n > size {
+			n = size
+		}
+		return n, true
+	}
+	start, err := strconv.ParseInt(lo, 10, 64)
+	if err != nil || start < 0 || start >= size {
+		return 0, false
+	}
+	end := size - 1
+	if hi != "" {
+		if end, err = strconv.ParseInt(hi, 10, 64); err != nil || end < start {
+			return 0, false
+		}
+		if end >= size {
+			end = size - 1
+		}
+	}
+	return end - start + 1, true
 }
 func (c *serveCountingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
@@ -206,21 +277,56 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store, rec *traf
 	// can cache this response forever without ever needing to revalidate.
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("ETag", `"`+meta.ID+`"`)
+	owner := meta.Owner
+	if owner == "" {
+		owner = traffic.PlatformOwner
+	}
+	// Fail-closed reservation gate (TRAFFIC-12/14): in enforce mode
+	// the file owner reserves the known delivery size (Range length
+	// or file size) BEFORE any byte is served; insufficient balance
+	// or an unavailable reserver rejects with 402 and nothing is
+	// delivered. Platform-owned files are never blocked or charged;
+	// shadow mode reserves nothing.
+	initial := meta.Size
+	if n, ok := rangeLen(r.Header.Get("Range"), meta.Size); ok {
+		initial = n
+	}
+	var credit *traffic.Credit
+	if rec != nil {
+		var err error
+		credit, err = rec.NewCredit(r.Context(), owner, initial)
+		if err != nil {
+			writeJSONError(w, http.StatusPaymentRequired, "insufficient traffic balance")
+			return
+		}
+	}
 	// Actual bytes written (Range/partial/abort count what moved) are
 	// the delivery leg, attributed to the file owner (TRAFFIC-05/06).
-	cw := &serveCountingWriter{ResponseWriter: w}
+	cw := &serveCountingWriter{ResponseWriter: w, ctx: r.Context(), credit: credit}
 	http.ServeFile(cw, r, path)
+	var reportID string
 	if rec != nil && cw.n > 0 {
-		owner := meta.Owner
-		if owner == "" {
-			owner = traffic.PlatformOwner
+		result := "complete"
+		if cw.blocked {
+			result = "partial"
 		}
-		if _, rerr := rec.Record(r.Context(), traffic.Operation{
+		rep, rerr := rec.Record(r.Context(), traffic.Operation{
 			Owner: owner, Service: "cdn", Endpoint: "serve",
 			Legs:   []traffic.LegBytes{{Leg: traffic.LegDelivery, Bytes: cw.n}},
-			Result: "complete",
-		}); rerr != nil {
+			Result: result,
+		})
+		reportID = rep.ReportID
+		if rerr != nil {
 			log.Printf("traffic: record cdn/serve: %v", rerr)
+		}
+	}
+	// Settle actual delivered bytes (releases the unused part; an
+	// untouched reservation is released). Failure is logged and
+	// recorded on the report, never ignored.
+	if serr := credit.Settle(r.Context()); serr != nil {
+		log.Printf("traffic: settle cdn/serve: %v", serr)
+		if rec != nil {
+			_ = rec.NoteSettleError(r.Context(), reportID, serr)
 		}
 	}
 }

@@ -52,6 +52,13 @@ func (s NATSSender) Send(ctx context.Context, rep Report) (Ack, error) {
 	if ack.Status != "applied" && ack.Status != "duplicate" {
 		return Ack{}, fmt.Errorf("traffic: unexpected ack status %q", ack.Status)
 	}
+	// Deducted amount must match the report total exactly (duplicate
+	// carries the original deducted_bytes) and insufficient is never
+	// an ack: a mismatched reply leaves the report pending.
+	if ack.Insufficient || ack.DeductedBytes != rep.TotalBytes() {
+		return Ack{}, fmt.Errorf("traffic: ack mismatch deducted=%d want=%d insufficient=%v",
+			ack.DeductedBytes, rep.TotalBytes(), ack.Insufficient)
+	}
 	return ack, nil
 }
 

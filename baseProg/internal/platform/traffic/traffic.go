@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -80,11 +81,12 @@ type Report struct {
 	Result        string     `json:"result"` // complete|partial|rejected
 	OccurredAt    time.Time  `json:"occurred_at"`
 	// Outbox state (baseprog side only; still sent so a receiver can log it).
-	Status    string    `json:"status"` // pending|acked
-	Attempts  int       `json:"attempts"`
-	LastError string    `json:"last_error,omitempty"`
-	AckStatus string    `json:"ack_status,omitempty"` // applied|duplicate
-	UpdatedAt time.Time `json:"updated_at"`
+	Status      string    `json:"status"` // pending|acked
+	Attempts    int       `json:"attempts"`
+	LastError   string    `json:"last_error,omitempty"`
+	AckStatus   string    `json:"ack_status,omitempty"`   // applied|duplicate
+	SettleError string    `json:"settle_error,omitempty"` // settle/release failure, recorded never ignored
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // TotalBytes is download+upload, the amount one deduction covers.
@@ -307,6 +309,17 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 		_ = r.store.Update(ctx, rep)
 		return rep
 	}
+	// An ack is only success when it deducted exactly this report's
+	// total (duplicate carries the original deducted_bytes). Applied
+	// with insufficient=true or a short deduction must stay pending
+	// for retry, never acked forever (TRAFFIC-14).
+	if ack.Insufficient || ack.DeductedBytes != rep.TotalBytes() ||
+		(ack.Status != "applied" && ack.Status != "duplicate") {
+		rep.LastError = fmt.Sprintf("ack mismatch: status=%q deducted=%d want=%d insufficient=%v",
+			ack.Status, ack.DeductedBytes, rep.TotalBytes(), ack.Insufficient)
+		_ = r.store.Update(ctx, rep)
+		return rep
+	}
 	rep.Status = "acked"
 	rep.AckStatus = ack.Status
 	rep.LastError = ""
@@ -354,7 +367,13 @@ func (r *Recorder) ReserveBefore(ctx context.Context, owner string, bytes int64)
 	if r == nil || !r.enforce {
 		return "", nil
 	}
-	if strings.TrimSpace(owner) == "" || owner == PlatformOwner {
+	if owner == PlatformOwner {
+		// Platform/background/legacy traffic is never charged and
+		// never blocked by the gate (TRAFFIC-04/14): it runs in
+		// enforce mode too, it is just not sent for deduction.
+		return "", nil
+	}
+	if strings.TrimSpace(owner) == "" {
 		return "", ErrNoOwner
 	}
 	if r.reserver == nil {
@@ -390,6 +409,190 @@ func (r *Recorder) ReleaseReservation(ctx context.Context, reservationID string)
 		return ErrReserveUnavailable
 	}
 	return r.reserver.Release(ctx, reservationID)
+}
+
+// NoteSettleError records a settle/release failure on the stored report
+// (and returns it) so a failed settle is reported and persisted, never
+// silently ignored with `_ =`.
+func (r *Recorder) NoteSettleError(ctx context.Context, reportID string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if r != nil && r.store != nil && reportID != "" {
+		if rep, ok, gerr := r.store.Get(ctx, reportID); gerr == nil && ok {
+			rep.SettleError = err.Error()
+			rep.UpdatedAt = r.now().UTC()
+			_ = r.store.Update(ctx, rep)
+		}
+	}
+	return err
+}
+
+// ChunkBytes is the pre-taken credit chunk for small/unknown-size
+// operations (TRAFFIC-12): JSON request/response legs spend from a
+// chunk reserved before the handler runs; when a leg outgrows the
+// chunk a fresh chunk is reserved before more bytes move, and if that
+// fails delivery stops there (fail-closed, partial bytes settled).
+const ChunkBytes = 16 << 10
+
+type creditPart struct {
+	id       string
+	reserved int64
+	used     int64
+}
+
+// Credit is chunked reservation credit for one operation whose exact
+// size is not known up front (public HTTP/NATS legs, file serve).
+// Shadow mode and the platform bucket are unlimited and reserve
+// nothing; enforce mode reserves before any byte moves.
+type Credit struct {
+	rec       *Recorder
+	owner     string
+	unlimited bool
+	mu        sync.Mutex
+	parts     []creditPart
+	spent     int64
+}
+
+// NewCredit reserves the initial chunk (at least ChunkBytes, or the
+// known size when larger) before the operation starts. Insufficient
+// balance or an unavailable reserver rejects the operation here.
+func (r *Recorder) NewCredit(ctx context.Context, owner string, initial int64) (*Credit, error) {
+	c := &Credit{rec: r, owner: owner}
+	if r == nil || !r.enforce || owner == PlatformOwner {
+		c.unlimited = true
+		return c, nil
+	}
+	if strings.TrimSpace(owner) == "" {
+		return nil, ErrNoOwner
+	}
+	if initial < ChunkBytes {
+		initial = ChunkBytes
+	}
+	id, err := r.ReserveBefore(ctx, owner, initial)
+	if err != nil {
+		return nil, err
+	}
+	c.parts = append(c.parts, creditPart{id: id, reserved: initial})
+	return c, nil
+}
+
+func (c *Credit) remainingLocked() int64 {
+	var n int64
+	for _, p := range c.parts {
+		n += p.reserved - p.used
+	}
+	return n
+}
+
+// Ensure guarantees at least n bytes of reserved credit are available
+// before those bytes move, reserving a fresh chunk when needed.
+func (c *Credit) Ensure(ctx context.Context, n int64) error {
+	if c == nil || c.unlimited || n <= 0 {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.remainingLocked() >= n {
+		return nil
+	}
+	need := n - c.remainingLocked()
+	if need < ChunkBytes {
+		need = ChunkBytes
+	}
+	id, err := c.rec.ReserveBefore(ctx, c.owner, need)
+	if err != nil {
+		return err
+	}
+	c.parts = append(c.parts, creditPart{id: id, reserved: need})
+	return nil
+}
+
+// Mark records n bytes actually moved against the reserved credit.
+// Call Ensure first so delivery never exceeds reserved credit.
+func (c *Credit) Mark(n int64) {
+	if c == nil || n <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.spent += n
+	for i := range c.parts {
+		if n == 0 {
+			break
+		}
+		free := c.parts[i].reserved - c.parts[i].used
+		if free <= 0 {
+			continue
+		}
+		take := free
+		if take > n {
+			take = n
+		}
+		c.parts[i].used += take
+		n -= take
+	}
+}
+
+// Consume is Ensure+Mark for a leg whose size is already known.
+func (c *Credit) Consume(ctx context.Context, n int64) error {
+	if err := c.Ensure(ctx, n); err != nil {
+		return err
+	}
+	c.Mark(n)
+	return nil
+}
+
+// Spent is the total bytes marked against this credit.
+func (c *Credit) Spent() int64 {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.spent
+}
+
+// Settle settles every reservation chunk with its actual used bytes
+// (unused parts are released by settle; untouched chunks are
+// released). Every failure is joined and returned, never ignored.
+func (c *Credit) Settle(ctx context.Context) error {
+	if c == nil || c.unlimited {
+		return nil
+	}
+	c.mu.Lock()
+	parts := append([]creditPart(nil), c.parts...)
+	c.mu.Unlock()
+	var errs []error
+	for _, p := range parts {
+		var err error
+		if p.used == 0 {
+			err = c.rec.ReleaseReservation(ctx, p.id)
+		} else {
+			err = c.rec.SettleReservation(ctx, p.id, p.used)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Release frees every chunk (operation never ran / error path).
+func (c *Credit) Release(ctx context.Context) error {
+	if c == nil || c.unlimited {
+		return nil
+	}
+	c.mu.Lock()
+	parts := append([]creditPart(nil), c.parts...)
+	c.mu.Unlock()
+	var errs []error
+	for _, p := range parts {
+		if err := c.rec.ReleaseReservation(ctx, p.id); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // --- credential identity in context (shared by both transports) ---

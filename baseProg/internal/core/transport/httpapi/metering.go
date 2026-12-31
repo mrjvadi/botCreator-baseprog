@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"io"
 	"log"
 	"net/http"
@@ -16,13 +17,23 @@ import (
 // countingReader counts payload bytes actually read (partial transfers
 // count what moved). Headers/TLS/framing never pass through here.
 type countingReader struct {
-	r io.ReadCloser
-	n int64
+	r       io.ReadCloser
+	n       int64
+	ctx     context.Context
+	credit  *traffic.Credit // enforce-mode chunk credit; nil/unlimited in shadow
+	blocked bool
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
+	// Fail-closed chunk credit (TRAFFIC-12): reserve before the
+	// request bytes are consumed; insufficient stops the read.
+	if err := c.credit.Ensure(c.ctx, int64(len(p))); err != nil {
+		c.blocked = true
+		return 0, err
+	}
 	n, err := c.r.Read(p)
 	c.n += int64(n)
+	c.credit.Mark(int64(n))
 	return n, err
 }
 func (c *countingReader) Close() error { return c.r.Close() }
@@ -30,8 +41,11 @@ func (c *countingReader) Close() error { return c.r.Close() }
 // countingWriter counts payload bytes actually written to the project.
 type countingWriter struct {
 	http.ResponseWriter
-	n      int64
-	status int
+	n       int64
+	status  int
+	ctx     context.Context
+	credit  *traffic.Credit
+	blocked bool
 }
 
 func (c *countingWriter) WriteHeader(status int) {
@@ -39,8 +53,15 @@ func (c *countingWriter) WriteHeader(status int) {
 	c.ResponseWriter.WriteHeader(status)
 }
 func (c *countingWriter) Write(p []byte) (int, error) {
+	// Delivery never exceeds reserved credit: a fresh chunk is
+	// reserved before more bytes move, or delivery stops here.
+	if err := c.credit.Ensure(c.ctx, int64(len(p))); err != nil {
+		c.blocked = true
+		return 0, err
+	}
 	n, err := c.ResponseWriter.Write(p)
 	c.n += int64(n)
+	c.credit.Mark(int64(n))
 	return n, err
 }
 func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
@@ -66,15 +87,37 @@ func MeteringMiddleware(rdb *redis.Client) func(http.Handler) http.Handler {
 func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id, hasID := identityFromContext(r.Context())
+			owner, keyID := traffic.PlatformOwner, ""
+			if hasID && !id.Legacy && id.Owner != "" {
+				owner, keyID = id.Owner, id.KeyID
+			} else if hasID {
+				keyID = id.KeyID // legacy key: platform bucket, never charged, never blocked
+			}
+			// Fail-closed reservation gate (TRAFFIC-12/14): in
+			// enforce mode a project request reserves chunk credit
+			// BEFORE the handler runs; insufficient balance or an
+			// unavailable reserver rejects with 402 and the handler
+			// never runs. Shadow mode and platform/legacy traffic
+			// pass unlimited and nothing is deducted.
+			var credit *traffic.Credit
+			if rec != nil {
+				initial := r.ContentLength
+				var err error
+				credit, err = rec.NewCredit(r.Context(), owner, initial)
+				if err != nil {
+					writeError(w, http.StatusPaymentRequired, err)
+					return
+				}
+			}
 			var in *countingReader
 			if r.Body != nil {
-				in = &countingReader{r: r.Body}
+				in = &countingReader{r: r.Body, ctx: r.Context(), credit: credit}
 				r.Body = in
 			}
-			out := &countingWriter{ResponseWriter: w, status: http.StatusOK}
+			out := &countingWriter{ResponseWriter: w, status: http.StatusOK, ctx: r.Context(), credit: credit}
 			next.ServeHTTP(out, r)
 
-			id, hasID := identityFromContext(r.Context())
 			if rdb != nil {
 				apiKey := r.Header.Get("X-API-Key")
 				day := time.Now().Format("2006-01-02")
@@ -84,12 +127,7 @@ func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.
 			if rec == nil {
 				return
 			}
-			owner, keyID := traffic.PlatformOwner, ""
-			if hasID && !id.Legacy && id.Owner != "" {
-				owner, keyID = id.Owner, id.KeyID
-			} else if hasID {
-				keyID = id.KeyID // legacy key: platform bucket, never charged
-			}
+			_ = hasID
 			svc, ep := splitServiceEndpoint(r.URL.Path)
 			var down int64
 			if in != nil {
@@ -99,15 +137,26 @@ func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.
 			if out.status >= 400 {
 				result = "rejected"
 			}
-			if _, err := rec.Record(r.Context(), traffic.Operation{
+			if out.blocked || (in != nil && in.blocked) {
+				result = "partial"
+			}
+			rep, rerr := rec.Record(r.Context(), traffic.Operation{
 				Owner: owner, KeyID: keyID, Service: svc, Endpoint: ep,
 				Legs: []traffic.LegBytes{
 					{Leg: traffic.LegRequest, Bytes: down},
 					{Leg: traffic.LegDelivery, Bytes: out.n},
 				},
 				Result: result,
-			}); err != nil {
-				log.Printf("traffic: record %s/%s: %v", svc, ep, err)
+			})
+			if rerr != nil {
+				log.Printf("traffic: record %s/%s: %v", svc, ep, rerr)
+			}
+			// Settle all legs actually moved (request+delivery);
+			// a settle failure is logged and recorded on the
+			// report, never ignored.
+			if serr := credit.Settle(r.Context()); serr != nil {
+				log.Printf("traffic: settle %s/%s: %v", svc, ep, serr)
+				_ = rec.NoteSettleError(r.Context(), rep.ReportID, serr)
 			}
 		})
 	}

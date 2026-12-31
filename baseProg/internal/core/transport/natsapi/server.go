@@ -102,19 +102,41 @@ func executeTraffic(headers func(string) string, service string, ep core.Endpoin
 		owner = id.Owner
 		ctx = traffic.WithOwner(ctx, owner, keyID)
 	}
+	// Fail-closed chunk credit (TRAFFIC-12/14): public project
+	// requests reserve before the handler runs; insufficient balance
+	// or an unavailable reserver rejects (402) and the handler never
+	// runs. Internal endpoints, internal-token chains and legacy keys
+	// are the platform bucket: never blocked, never charged. Shadow
+	// mode reserves nothing and deducts nothing.
+	var credit *traffic.Credit
+	if rec != nil && !ep.Internal {
+		var err error
+		credit, err = rec.NewCredit(ctx, owner, int64(len(data)))
+		if err != nil {
+			return nil, "402", err
+		}
+		credit.Mark(int64(len(data))) // request leg, already received
+	}
 	record := func(res []byte, result string) {
 		if rec == nil || ep.Internal {
 			return
 		}
-		if _, rerr := rec.Record(ctx, traffic.Operation{
+		rep, rerr := rec.Record(ctx, traffic.Operation{
 			Owner: owner, KeyID: keyID, Service: service, Endpoint: ep.Name,
 			Legs: []traffic.LegBytes{
 				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
 				{Leg: traffic.LegDelivery, Bytes: int64(len(res))},
 			},
 			Result: result,
-		}); rerr != nil {
+		})
+		if rerr != nil {
 			log.Printf("traffic: record %s/%s: %v", service, ep.Name, rerr)
+		}
+		// Settle every leg actually moved; failure is logged and
+		// recorded on the report, never ignored.
+		if serr := credit.Settle(ctx); serr != nil {
+			log.Printf("traffic: settle %s/%s: %v", service, ep.Name, serr)
+			_ = rec.NoteSettleError(ctx, rep.ReportID, serr)
 		}
 	}
 	if ep.Internal && ep.Write {
@@ -149,6 +171,13 @@ func executeTraffic(headers func(string) string, service string, ep core.Endpoin
 	if err != nil {
 		record(nil, "rejected")
 		return nil, handlerCode(err), err
+	}
+	// Delivery leg must fit reserved credit before it is delivered;
+	// a fresh chunk is reserved or the response is withheld (402)
+	// and only the request leg is recorded/settled.
+	if cerr := credit.Consume(ctx, int64(len(res))); cerr != nil {
+		record(nil, "rejected")
+		return nil, "402", cerr
 	}
 	record(res, "complete")
 	return res, "", nil
