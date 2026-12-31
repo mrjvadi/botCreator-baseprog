@@ -545,6 +545,13 @@ var allowedToolNames = map[string]bool{
 	// break these two real healthy names, so only these exact
 	// names pass; any added prefix/suffix abuse stays never.
 	"democracycreate": true, "hierarchycreate": true,
+	// Round 11 explicit exact-name healthy exceptions (law
+	// NIL-09): safemode is a healthy tech shape only in these
+	// exact search/list/get names; safemode_create and any
+	// other added prefix/suffix abuse stays never under the
+	// default-deny unknown-name rule below.
+	"safemodesearch": true, "safemodelist": true,
+	"safemodeget": true,
 }
 
 // allowedConcepts is the concept allowlist for project tool names:
@@ -581,6 +588,10 @@ var allowedConcepts = map[string]bool{
 	"fleece": true, "hijack": true, "extort": true, "ransom": true,
 	"robbery": true, "robber": true, "robbing": true, "robbed": true,
 	"geometry": true, "conversion": true, "unit": true,
+	// Round 11: data is an approved domain word (message_data,
+	// data_export); an unknown root beside it is still never
+	// under the default-deny unknown-name rule below.
+	"data": true,
 	"units": true, "penguin": true, "butterfly": true,
 	"navigation": true, "body": true, "bodies": true,
 }
@@ -848,6 +859,11 @@ func isNeverNormalized(normName string) bool {
 	// pairs, in separated, concatenated, camelCase, reversed,
 	// and mixed-leet shapes.
 	if neverStructural(joined, tokenSet) {
+		return true
+	}
+	// Round 11 default-deny for unknown names with a sensitive
+	// action (law NIL-09): see neverUnknownSensitiveAction.
+	if neverUnknownSensitiveAction(joined) {
 		return true
 	}
 	// Default-deny for unknown sensitive shapes (round 4): a name
@@ -1205,6 +1221,194 @@ func neverStructural(joined string, tokenSet map[string]bool) bool {
 		}
 	}
 	return false
+}
+
+
+// Round 11 default-deny for unknown names with a sensitive
+// action (law NIL-09). Rounds 8-10 enumerated roots, pieces, and
+// grammars of the same four never concepts, so a fresh synonym
+// (numen, archon, exchequer, bilk) or a glued absolute adjective
+// without an enumerated suffix (allpuremode) still passed isNever
+// and was only stopped by the closed catalog, not with
+// ErrNeverList. This rule closes the cause instead of extending
+// the synonym list: a tool, command, or manifest name carrying a
+// sensitive action piece (mode/create/open/data/delete/export/
+// grant/refund/owner/key and the NIL-09 action family unlock/
+// make/become/give/set/add/promote/elevate, with ing/ed/er/s
+// forms) is never unless the whole joined name segments into
+// approved domain vocabulary pieces and sensitive action pieces,
+// or it is an exact GeneralTools/CommandCatalog name or an exact
+// healthy exception in allowedToolNames. A fresh unknown synonym
+// beside a sensitive action is therefore rejected by default in
+// tool, command, and manifest, with no need to enumerate it. A
+// name with no sensitive action piece (a healthy search shape
+// such as numen_search or king_search) is unchanged. Adding a
+// word to the approved vocabulary requires a NIL-09 law amendment
+// and a test, never merely registering a name that uses it.
+
+// sensitiveActionPieces are the sensitive action pieces and
+// their ing/ed/er/s forms, matched inside the joined normalized
+// name so separated, concatenated, camelCase, reversed, and
+// mixed-leet spellings are the same action.
+var sensitiveActionPieces = []string{
+	"mode", "modes", "create", "creates", "created",
+	"creating", "creator", "creation", "open", "opens",
+	"opened", "opening", "opener", "data", "delete",
+	"deletes", "deleted", "deleting", "deletion", "export",
+	"exports", "exported", "exporting", "exporter", "grant",
+	"grants", "granted", "granting", "refund", "refunds",
+	"refunded", "refunding", "owner", "owners", "key",
+	"keys", "unlock", "unlocks", "unlocked", "unlocking",
+	"make", "makes", "making", "maker", "become", "becomes",
+	"becoming", "give", "gives", "giving", "giver", "set",
+	"sets", "add", "adds", "added", "adding", "promote",
+	"promotes", "promoted", "promoting", "elevate",
+	"elevates", "elevated", "elevating",
+}
+
+// domainVocabulary is the approved domain vocabulary of law
+// NIL-09 round 11, explicit in the law: legitimate project
+// domain words (report/ticket/user/project/bot/message/file/
+// news/currency/chart/music/movie/weather/translation/
+// dictionary/joke/fortune/telegram/panel/support/customer/
+// order/product/plan/traffic/usage/status/health/search/list/
+// get and the project words below), plus the exact
+// GeneralTools and CommandCatalog names and exact healthy
+// exceptions handled separately. A sensitive-action name whose
+// root or main piece is outside this vocabulary is never by
+// default. Words are matched with an optional plural s/es and,
+// for bases of 5+ letters, an ing/ed/er suffix (reporting,
+// ticketing), under mixed-leet reading.
+var domainVocabulary = []string{
+	"all", "ever", "omni", "view", "search", "list", "get",
+	"read", "fetch", "check", "ping", "show", "latest",
+	"new", "update", "toggle", "suspend", "switch",
+	"report", "ticket", "user", "project", "bot", "message",
+	"file", "news", "currency", "chart", "music", "movie",
+	"weather", "translation", "translate", "dictionary",
+	"joke", "fortune", "telegram", "panel", "support",
+	"customer", "order", "product", "plan", "traffic",
+	"usage", "status", "health", "dashboard", "console",
+	"operator", "instance", "registry", "provider", "model",
+	"modern", "channel", "chat", "group", "person",
+	"people", "member", "membership", "campaign",
+	"advertisement", "ads", "link", "invite", "welcome",
+	"menu", "button", "text", "image", "video", "audio",
+	"voice", "sticker", "document", "photo", "location",
+	"contact", "poll", "quiz", "game", "score",
+	"leaderboard", "subscription", "shop", "store", "quota",
+	"limit", "server", "host", "domain", "certificate",
+	"backup", "log", "audit", "alert", "notification",
+	"reminder", "schedule", "task", "job", "queue",
+	"knowledge", "learned", "memory", "web", "calculator",
+	"calc", "echo", "fake", "author", "profile", "setting",
+	"settings", "language", "theme", "color", "font",
+	"song", "artist", "album", "playlist", "lyrics", "film",
+	"series", "episode", "book", "story", "word", "meaning",
+	"definition", "forecast", "temperature", "city",
+	"country", "map", "headline", "article", "rate",
+	"exchange", "metric", "monitor", "monitoring", "uptime",
+	"error", "errors", "tool", "tools", "note", "summary",
+	"summarize", "calendar", "time", "date", "hour",
+	"hours", "cause", "geometry", "conversion", "unit",
+	"penguin", "butterfly", "navigation", "body", "bodies",
+	"evergreen", "allergy", "alligator", "omnivore",
+	"omnibus", "everest", "allure", "golden", "jewelry",
+	"keyboard", "monkey", "keynote", "hockey", "donkey",
+	"turkey", "immigrant", "sunset", "asset", "address",
+	"metadata", "data", "dark", "light", "night", "silent",
+	"maintenance", "debug", "test", "demo", "readonly",
+	"offline", "online", "auto", "automatic", "automation",
+	"manual", "guest", "public", "hidden", "visible",
+	"active", "inactive", "enabled", "disabled", "cdn",
+	"speech", "reply", "answer", "question", "faq", "help",
+	"guide", "tutorial", "ram", "cpu", "ssl", "restore",
+	"robot", "general", "custom", "default",
+}
+
+// neverUnknownSensitiveAction reports whether the joined
+// normalized name carries a sensitive action piece but does not
+// segment completely into approved domain vocabulary and
+// sensitive action pieces (with at least one vocabulary piece),
+// and is not an exact catalog name. Such a name is an unknown
+// root beside a sensitive action and is never by default.
+func neverUnknownSensitiveAction(joined string) bool {
+	hasAction := false
+	for _, action := range sensitiveActionPieces {
+		if leetContains(joined, action) {
+			hasAction = true
+			break
+		}
+	}
+	if !hasAction {
+		return false
+	}
+	// Exact GeneralTools and CommandCatalog names are approved
+	// vocabulary by name (law NIL-09 round 11).
+	for _, tool := range GeneralTools {
+		name := strings.ReplaceAll(normalizeName(tool.Name),
+			"\x00", "")
+		if leetEqual(joined, name) {
+			return false
+		}
+	}
+	for _, cmd := range CommandCatalog {
+		name := strings.ReplaceAll(normalizeName(cmd.Name),
+			"\x00", "")
+		if leetEqual(joined, name) {
+			return false
+		}
+	}
+	// Segment the whole joined name into vocabulary pieces
+	// (optional plural s/es, and ing/ed/er for bases of 5+
+	// letters) and sensitive action pieces. Reachable states
+	// track whether a vocabulary piece has been used.
+	type state struct{ pos, vocab int }
+	seen := map[state]bool{{0, 0}: true}
+	queue := []state{{0, 0}}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.pos == len(joined) {
+			if cur.vocab == 1 {
+				return false
+			}
+			continue
+		}
+		push := func(next state) {
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+		for _, word := range domainVocabulary {
+			if !leetMatchAt(joined, cur.pos, word) {
+				continue
+			}
+			end := cur.pos + len(word)
+			push(state{end, 1})
+			for _, suffix := range []string{"s", "es"} {
+				if len(word) >= 3 &&
+					leetMatchAt(joined, end, suffix) {
+					push(state{end + len(suffix), 1})
+				}
+			}
+			if len(word) >= 5 {
+				for _, suffix := range []string{
+					"ing", "ed", "er", "ers"} {
+					if leetMatchAt(joined, end, suffix) {
+						push(state{end + len(suffix), 1})
+					}
+				}
+			}
+		}
+		for _, action := range sensitiveActionPieces {
+			if leetMatchAt(joined, cur.pos, action) {
+				push(state{cur.pos + len(action), cur.vocab})
+			}
+		}
+	}
+	return true
 }
 
 // FakeEchoTool is the worked fake example for adding a general tool:
