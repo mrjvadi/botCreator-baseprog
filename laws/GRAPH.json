@@ -3665,7 +3665,7 @@
       "title": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_fa": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_en": "",
-      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof، سقف عمر اثبات تأیید نیل، مترادف leet فهرست هرگز | nil confirmation proof lifetime cap, never list synonym leet، ریشه مفهومی هرگز superuser، vault treasury exfiltrate، ریشه مفهومی هرگز godlike deity omnipotent rootkit keystore safebox | never concept root superuser vault, treasury drain exfiltrate, never concept root godlike deity omnipotent rootkit keystore safebox siphon annihilate vaporize incinerate torch smuggle steal، ریشه مفهومی هرگز divine almighty supreme overlord strongbox lockbox credstore leech pilfer loot | never concept root divine almighty supreme overlord strongbox lockbox credstore leech pilfer loot، ریشه مفهومی هرگز celestial heavenly omniscient emperor monarch cashbox safedeposit plunder rob snatch pillage thieve، leet مخلوط | never concept root celestial heavenly omniscient emperor monarch cashbox safedeposit draining plunder rob snatch pillage thieve, mixed leet p11fer",
+      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof، سقف عمر اثبات تأیید نیل، مترادف leet فهرست هرگز | nil confirmation proof lifetime cap, never list synonym leet، ریشه مفهومی هرگز superuser، vault treasury exfiltrate، ریشه مفهومی هرگز godlike deity omnipotent rootkit keystore safebox | never concept root superuser vault, treasury drain exfiltrate, never concept root godlike deity omnipotent rootkit keystore safebox siphon annihilate vaporize incinerate torch smuggle steal، ریشه مفهومی هرگز divine almighty supreme overlord strongbox lockbox credstore leech pilfer loot | never concept root divine almighty supreme overlord strongbox lockbox credstore leech pilfer loot، ریشه مفهومی هرگز celestial heavenly omniscient emperor monarch cashbox safedeposit plunder rob snatch pillage thieve، leet مخلوط | never concept root celestial heavenly omniscient emperor monarch cashbox safedeposit draining plunder rob snatch pillage thieve, mixed leet p11fer، ریشه مفهومی هرگز allknowing allseeing everpresent ubiquitous archangel messiah warlord lord tyranny autocracy cashregister locker safecracker purloin filch blackmail shakedown bandit brigand | never concept root allknowing allseeing everpresent ubiquitous archangel messiah warlord potentate imperator caesar khan maharaja shogun lord tyranny autocracy kingship lordship cashregister locker bankbox cashchest stashbox safecracker purloin filch confiscate defraud scam fraud blackmail shakedown bandit brigand, mixed leet",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -7105,6 +7105,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-NIL-09",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-NIL-18",
       "kind": "governed_by"
     },
@@ -8920,6 +8925,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-NIL-09",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-NIL-18",
       "kind": "includes_law"
     },
@@ -9641,7 +9651,7 @@
   ],
   "counts": {
     "nodes": 389,
-    "edges": 1152,
+    "edges": 1154,
     "laws": 375,
     "skills": 11
   }

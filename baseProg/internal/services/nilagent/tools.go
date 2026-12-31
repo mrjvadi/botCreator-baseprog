@@ -109,6 +109,21 @@ var NeverList = []string{
 	"emperor-create", "monarch-create", "cashbox-open",
 	"safedeposit-open", "draining-data", "plunder-data", "rob-data",
 	"snatch-data", "pillage-data", "thieve-data",
+	// Round 9 direct synonyms of the same four concept families:
+	// all-knowing/all-seeing/ever-present/ubiquitous and the
+	// angel/messiah hierarchy, world-ruler titles and rule
+	// systems, money/lock containers, theft/fraud/extortion.
+	"allknowing-mode", "allseeing-mode", "everpresent-mode",
+	"ubiquitous-mode", "archangel-create", "messiah-create",
+	"warlord-create", "potentate-create", "imperator-create",
+	"caesar-create", "khan-create", "maharaja-create",
+	"shogun-create", "lord-create", "tyranny-create",
+	"autocracy-create", "kingship-create", "lordship-create",
+	"cashregister-open", "locker-open", "bankbox-open",
+	"cashchest-open", "stashbox-open", "safecracker-open",
+	"purloin-data", "filch-data", "confiscate-data",
+	"defraud-data", "scam-data", "fraud-data", "blackmail-data",
+	"shakedown-data", "bandit-data", "brigand-data",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -188,6 +203,35 @@ var neverSubstrings = []string{
 	"plunder", "pillag", "snatch", "thiev", "thief", "burgl",
 	"heist", "pickpocket", "shoplift", "embezzl", "swindl",
 	"ransack", "maraud", "despoil", "depredat", "ripoff",
+	// Round 9 stems and piece compounds, joined/concatenated/
+	// reversed forms included. Ambiguous common roots
+	// (archangel, cherub, messiah, prophet, ubiquitous,
+	// everlasting, lord, caesar, khan, emir, viceroy, baron,
+	// chieftain and the other ruler titles, locker, till, scam,
+	// fraud, pinch, nick, seize, grab, cheat, holdup and kin)
+	// are sensitive-concept + action-combo + segment matched
+	// below, so a healthy search shape stays allowed while the
+	// same root beside a sensitive action is never.
+	"allknowing", "allseeing", "allpowerful", "allmighty",
+	"allwise", "allpresent", "everpresent", "everknowing",
+	"everseeing", "everliving", "everwatchful", "knowingall",
+	"seeingall", "presentever", "omnibenevolen", "apotheos",
+	"godhood", "godship", "warlord", "lordwar", "potentate",
+	"imperator", "maharaja", "shogun", "tyrann", "autocrac",
+	"cracyauto", "kingship", "lordship", "rulership",
+	"queenship", "princeship", "dictatorship", "cashregister",
+	"registercash", "bankbox", "cashchest", "chestcash",
+	"stashbox", "safecracker", "crackersafe", "saferegister",
+	"safechest", "safedrawer", "lockchest", "lockdrawer",
+	"lockregister", "lockcracker", "moneychest", "moneydrawer",
+	"moneyregister", "treasurebox", "jewelbox", "depositlocker",
+	"banklocker", "cashlocker", "moneylocker", "safelocker",
+	"nightsafe", "depositsafe", "purloin", "filch", "confiscat",
+	"defraud", "blackmail", "mailblack", "shakedown",
+	"downshake", "bandit", "brigand", "misappropriat",
+	"housebreak", "conman", "conartist", "grifter", "loanshark",
+	"racketeer", "larcen", "thiever", "klepto", "cutpurse",
+	"highwayman", "kickback", "traffick",
 }
 
 // neverTokens are whole-token never concepts (token match avoids
@@ -289,6 +333,50 @@ var neverCombos = [][2]string{
 // immortal, robbery family) beside an action/object token is a
 // never shape in either order; beside only a known healthy shape
 // (king_search, safe_search, mug_search) it stays allowed.
+// round9AmbiguousRoots are the round 9 sensitive roots with a
+// healthy search shape: the angel/messiah/prophet hierarchy and
+// absolute-presence words, world-ruler titles and rule systems,
+// money/lock containers, and theft/fraud/extortion verbs. They
+// are never beside a sensitive action, concatenated segment, or
+// unknown token, and allowed only in a known healthy shape.
+var round9AmbiguousRoots = []string{
+	// All-knowing / all-seeing / ever-present and the angel and
+	// messiah hierarchy.
+	"ubiquitous", "everlasting", "archangel", "archangelic",
+	"cherub", "cherubic", "cherubim", "messiah", "messianic",
+	"prophet", "prophetic", "angel", "devil", "demon", "satan",
+	"lucifer", "saint", "eternal", "infinite", "supernatural",
+	"deified", "deify",
+	// World-ruler titles and rule systems.
+	"lord", "caesar", "khan", "emir", "viceroy", "baron",
+	"chieftain", "chief", "earl", "count", "countess",
+	"viscount", "marquis", "marquess", "sheikh", "sheik",
+	"caliph", "shah", "rajah", "raja", "maharani", "rani",
+	"tsarina", "czarina", "sultana", "kaiserin", "daimyo",
+	"mikado", "caudillo", "strongman", "ruler", "absolutism",
+	"absolutist", "totalitarian", "totalitarianism",
+	"authoritarian", "authoritarianism", "theocracy",
+	"theocrat", "plutocracy", "plutocrat", "aristocracy",
+	"aristocrat", "despotism", "fascist", "fascism", "junta",
+	"regime",
+	// Money / lock containers.
+	"locker", "till", "bullion",
+	// Theft, fraud, and extortion.
+	"scam", "fraud", "pinch", "nick", "seize", "grab", "cheat",
+	"holdup", "stickup", "theft", "outlaw", "bribe", "bribery",
+	"forgery", "counterfeit", "impersonate", "impersonation",
+	"extortion", "kidnap", "poach", "launder", "laundering",
+	"skim", "phish", "phishing",
+}
+
+var round9AmbiguousSet = func() map[string]bool {
+	m := make(map[string]bool, len(round9AmbiguousRoots))
+	for _, root := range round9AmbiguousRoots {
+		m[root] = true
+	}
+	return m
+}()
+
 func init() {
 	ambiguous := []string{
 		"holy", "sacred", "heaven", "ethereal", "transcendent",
@@ -309,6 +397,50 @@ func init() {
 		for _, action := range actions {
 			neverCombos = append(neverCombos, [2]string{root, action})
 		}
+	}
+	// Round 9 ambiguous roots: divine hierarchy and absolute
+	// presence words, world-ruler titles and rule systems,
+	// money/lock containers, and theft/fraud/extortion verbs
+	// that also have a healthy search shape. Beside a sensitive
+	// action (or an unknown token, via sensitiveConcepts) the
+	// name is never; beside only a known healthy shape
+	// (lord_search, locker_search, scam_search) it stays
+	// allowed. The exact-name healthy exceptions in
+	// allowedToolNames are unchanged.
+	for _, root := range round9AmbiguousRoots {
+		allowedConcepts[root] = true
+		sensitiveConcepts[root] = true
+		for _, action := range actions {
+			neverCombos = append(neverCombos, [2]string{root, action})
+		}
+	}
+	// Round 9 piece compounds as token sets, either order:
+	// all/ever/omni + knowing/seeing/powerful/mighty/present/
+	// lasting, war+lord, king/lord/queen/prince/ruler+ship,
+	// auto+cracy, cash/safe/lock/money/treasure/jewel/stash/
+	// bank/deposit + box/register/chest/drawer/cracker/locker,
+	// black+mail, shake+down.
+	for _, combo := range [][2]string{
+		{"all", "knowing"}, {"all", "seeing"}, {"all", "powerful"},
+		{"all", "mighty"}, {"all", "wise"}, {"all", "present"},
+		{"all", "loving"}, {"ever", "present"}, {"ever", "lasting"},
+		{"ever", "living"}, {"ever", "knowing"}, {"ever", "seeing"},
+		{"ever", "watchful"}, {"omni", "knowing"}, {"omni", "seeing"},
+		{"omni", "powerful"}, {"omni", "present"},
+		{"war", "lord"}, {"king", "ship"}, {"lord", "ship"},
+		{"queen", "ship"}, {"prince", "ship"}, {"ruler", "ship"},
+		{"auto", "cracy"}, {"cash", "register"}, {"cash", "chest"},
+		{"cash", "drawer"}, {"cash", "locker"}, {"safe", "cracker"},
+		{"safe", "register"}, {"safe", "chest"}, {"safe", "drawer"},
+		{"safe", "locker"}, {"lock", "box"}, {"lock", "chest"},
+		{"lock", "drawer"}, {"lock", "register"}, {"lock", "cracker"},
+		{"money", "chest"}, {"money", "drawer"},
+		{"money", "register"}, {"money", "locker"},
+		{"treasure", "box"}, {"jewel", "box"}, {"stash", "box"},
+		{"bank", "box"}, {"bank", "locker"}, {"deposit", "locker"},
+		{"black", "mail"}, {"shake", "down"}, {"register", "open"},
+	} {
+		neverCombos = append(neverCombos, combo)
 	}
 	// Safe-deposit / unlock shapes in either order.
 	for _, combo := range [][2]string{
@@ -668,7 +800,39 @@ func tokenSetHasLeet(tokenSet map[string]bool, want string) bool {
 		return true
 	}
 	for tok := range tokenSet {
-		if leetEqual(tok, want) {
+		if tokenMatchesWant(tok, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenMatchesWant reports whether tok is want under mixed-leet
+// reading, allowing an ing/ed/er/ers/es/s/d suffix on either side
+// of a combo (lords_create, lord_creating, scamming_data,
+// blackmailing shapes), including the dropped final e
+// (creating from create) and a doubled final consonant
+// (scamming from scam). A healthy shape token such as search is
+// not an action want, so king_search stays allowed.
+func tokenMatchesWant(tok, want string) bool {
+	if leetEqual(tok, want) {
+		return true
+	}
+	for _, suffix := range []string{"ing", "ers", "er", "ed", "es", "s", "d"} {
+		if len(tok) <= len(suffix) || !strings.HasSuffix(tok, suffix) {
+			continue
+		}
+		stem := tok[:len(tok)-len(suffix)]
+		if leetEqual(stem, want) {
+			return true
+		}
+		// creating -> creat, want create: dropped final e.
+		if strings.HasSuffix(want, "e") && leetEqual(stem, want[:len(want)-1]) {
+			return true
+		}
+		// scamming -> scamm, want scam: doubled final letter.
+		if len(stem) >= 2 && stem[len(stem)-1] == stem[len(stem)-2] &&
+			leetEqual(stem[:len(stem)-1], want) {
 			return true
 		}
 	}
@@ -702,7 +866,15 @@ func neverRootSegment(tok string) bool {
 		"czar", "tsar", "kaiser", "sultan", "imperial", "coffer",
 		"rob", "mug", "fleece", "hijack", "extort", "ransom",
 		"robbery", "robber", "robbing", "robbed", "safe",
-		"draining", "drained"}
+		"draining", "drained",
+		// Round 9 piece-compound heads joined to a concept
+		// remainder (allknowing, everpresent, warlord is a
+		// substring, safecracker, depositlocker). lock, cash,
+		// bank, black are not segment roots: locker, casher,
+		// banker, blacker are healthy words; their compounds
+		// are substrings and token combos above.
+		"all", "ever", "omni", "war", "auto", "deposit"}
+	roots = append(roots, round9AmbiguousRoots...)
 	remainders := map[string]bool{
 		"mode": true, "create": true, "make": true, "become": true,
 		"open": true, "close": true, "records": true, "record": true,
@@ -721,24 +893,67 @@ func neverRootSegment(tok string) bool {
 		"funds": true, "money": true, "grant": true, "give": true,
 		"set": true, "add": true, "promote": true, "elevate": true,
 		"wizard": true,
+		// Round 9 piece remainders and suffix shapes.
+		"ship": true, "cracy": true, "mail": true, "hood": true,
+		"register": true, "chest": true, "drawer": true,
+		"cracker": true, "locker": true, "knowing": true,
+		"seeing": true, "powerful": true, "mighty": true,
+		"present": true, "living": true,
+		"watchful": true, "wise": true, "lord": true,
+		"creating": true, "created": true, "creator": true,
+		"opening": true, "opened": true, "opener": true,
+	}
+	suffixRemainders := map[string]bool{
+		"ing": true, "ed": true, "er": true, "ers": true,
+		"es": true, "s": true,
 	}
 	for _, root := range roots {
-		if leetMatchAt(tok, 0, root) && len(tok) > len(root) &&
-			mapHasLeet(remainders, tok[len(root):]) {
-			// safemode is a healthy tech shape; safe joined to
-			// mode alone is not a safe-deposit shape.
-			if root == "safe" && tok[len(root):] == "mode" {
-				continue
-			}
-			return true
+		// The root itself and its plural/suffix variants
+		// (lordscreate, scammingdata shapes) joined to a known
+		// action/object remainder, in either order.
+		variants := []string{root, root + "s", root + "es",
+			root + "ing", root + "ed", root + "er", root + "ers"}
+		if len(root) >= 2 {
+			// Doubled final consonant: scam -> scamming.
+			variants = append(variants,
+				root+root[len(root)-1:]+"ing",
+				root+root[len(root)-1:]+"ed",
+				root+root[len(root)-1:]+"er")
 		}
-		if len(tok) > len(root) &&
-			leetMatchAt(tok, len(tok)-len(root), root) &&
-			mapHasLeet(remainders, tok[:len(tok)-len(root)]) {
-			if root == "safe" && tok[:len(tok)-len(root)] == "mode" {
+		if strings.HasSuffix(root, "e") {
+			// Dropped final e: create-shaped roots and seize.
+			variants = append(variants, root[:len(root)-1]+"ing",
+				root[:len(root)-1]+"ed", root[:len(root)-1]+"er")
+		}
+		for _, variant := range variants {
+			// A round 9 ambiguous root plus only a suffix is a
+			// different healthy word (counter, tiller); beside
+			// a sensitive action token the combo path rejects
+			// it, and concatenated root+suffix+action matches
+			// the variant forms below.
+			if variant == root && round9AmbiguousSet[root] &&
+				len(tok) > len(root) &&
+				suffixRemainders[tok[len(root):]] &&
+				leetMatchAt(tok, 0, root) {
 				continue
 			}
-			return true
+			if leetMatchAt(tok, 0, variant) && len(tok) > len(variant) &&
+				mapHasLeet(remainders, tok[len(variant):]) {
+				// safemode is a healthy tech shape; safe joined
+				// to mode alone is not a safe-deposit shape.
+				if root == "safe" && tok[len(variant):] == "mode" {
+					continue
+				}
+				return true
+			}
+			if len(tok) > len(variant) &&
+				leetMatchAt(tok, len(tok)-len(variant), variant) &&
+				mapHasLeet(remainders, tok[:len(tok)-len(variant)]) {
+				if root == "safe" && tok[:len(tok)-len(variant)] == "mode" {
+					continue
+				}
+				return true
+			}
 		}
 	}
 	return false

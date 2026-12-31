@@ -245,3 +245,13 @@ LAW-BASEPROG-TRAFFIC-15 در سمت baseprog ساخته و تست شد (فقط c
 | خود baseprog و baseprog-admin | اعمال محلی انجام شد | خانواده مفهومی هرگز celestial و heavenly و omniscient و emperor و monarch و cashbox و safedeposit و draining و plunder و rob و snatch و pillage و thieve با هم‌خانواده‌ها و leet مخلوط p11fer و چسبیده و camelCase و برگشته و پسوند ing و ed و er و استثنای نام دقیق سالم root_cause و emperor penguin و monarch butterfly و celestial navigation و سالم ماندن GeneralTools، گیت shared جغرافیای جمع mountains و hills و rivers و lakes و seas و islands و معادل فارسی جمع با shared شدن alborz mountains و zagros mountains و رد ماندن نام تکی شخص؛ استفاده واقعی تا P0 دادگاه بسته است |
 | CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید نام هرگز خانواده مفهومی تازه نسازد و دانش نام تکی شخص را shared نکند و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
 | antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |
+
+## اصلاحیه دور 9 انتقال نیل ایجنت 2026-12-31 (فقط commit محلی و بدون push)
+
+قانون تازه‌ای اضافه نشد؛ LAW-BASEPROG-NIL-09 اصلاحیه دور 9 گرفت و جمع 319 خاص و 375 حاکم ماند.
+
+| گیرنده | وضعیت | مدرک و کار باز |
+|---|---|---|
+| خود baseprog و baseprog-admin | اعمال محلی انجام شد | مترادف مستقیم تازه هرگز allknowing و allseeing و everpresent و ubiquitous و archangel و messiah و warlord و potentate و imperator و caesar و khan و maharaja و shogun و lord و tyranny و autocracy و kingship و lordship و cashregister و locker و bankbox و cashchest و stashbox و safecracker و purloin و filch و confiscate و defraud و scam و fraud و blackmail و shakedown و bandit و brigand با ترکیب قطعه‌ای و خانواده کامل و leet مخلوط و چسبیده و camelCase و برگشته و پسوند ing و ed و er و استثنای نام دقیق سالم و سالم ماندن GeneralTools و جغرافیای جمع سالم دور 8؛ استفاده واقعی تا P0 دادگاه بسته است |
+| CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید نام هرگز مترادف تازه همان خانواده‌ها را نسازد و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
+| antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |
