@@ -235,3 +235,13 @@ LAW-BASEPROG-TRAFFIC-15 در سمت baseprog ساخته و تست شد (فقط c
 | خود baseprog و baseprog-admin | اعمال محلی انجام شد | ریشه‌های هرگز divine و almighty و supreme و overlord و strongbox و lockbox و credstore و leech و pilfer و loot با گونه leet و چسبیده و camelCase و برگشته و سالم ماندن root_cause_search و GeneralTools، گیت shared نام تکی با is located near و on و at خیابان و معادل فارسی با shared شدن جغرافیای سالم دماوند و کیش و خلیج فارس و دریای خزر؛ استفاده واقعی تا P0 دادگاه بسته است |
 | CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید نام هرگز ریشه‌ای تازه نسازد و دانش نام تکی واقع‌شده نزدیک مکان را shared نکند و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
 | antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |
+
+## اصلاحیه دور 8 انتقال نیل ایجنت 2026-12-31 (فقط commit محلی و بدون push)
+
+قانون تازه‌ای اضافه نشد؛ LAW-BASEPROG-NIL-04 و 09 اصلاحیه دور 8 گرفتند و جمع 319 خاص و 375 حاکم ماند.
+
+| گیرنده | وضعیت | مدرک و کار باز |
+|---|---|---|
+| خود baseprog و baseprog-admin | اعمال محلی انجام شد | خانواده مفهومی هرگز celestial و heavenly و omniscient و emperor و monarch و cashbox و safedeposit و draining و plunder و rob و snatch و pillage و thieve با هم‌خانواده‌ها و leet مخلوط p11fer و چسبیده و camelCase و برگشته و پسوند ing و ed و er و استثنای نام دقیق سالم root_cause و emperor penguin و monarch butterfly و celestial navigation و سالم ماندن GeneralTools، گیت shared جغرافیای جمع mountains و hills و rivers و lakes و seas و islands و معادل فارسی جمع با shared شدن alborz mountains و zagros mountains و رد ماندن نام تکی شخص؛ استفاده واقعی تا P0 دادگاه بسته است |
+| CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید نام هرگز خانواده مفهومی تازه نسازد و دانش نام تکی شخص را shared نکند و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
+| antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |

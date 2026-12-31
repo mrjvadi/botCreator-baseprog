@@ -533,6 +533,25 @@ func personalCooccurrence(text string) bool {
 		"situated", "based", "placed", "positioned",
 		"peak", "volcano", "glacier", "waterfall", "canyon",
 		"plateau", "واقع", "مستقر", "نزدیکی", "قله", "رودخانه",
+		// Round 8 plural generic geography nouns, both sides:
+		// "alborz mountains are near tehran" is geography, not a
+		// located person; Persian plurals likewise.
+		"mountains", "hills", "hill", "rivers", "lakes", "seas",
+		"oceans", "gulfs", "deserts", "valleys", "forests",
+		"ranges", "range", "peaks", "volcanoes", "volcanos",
+		"glaciers", "waterfalls", "canyons", "plateaus",
+		"plateaux", "continents", "peninsulas", "straits",
+		"bays", "channels", "harbors", "harbours", "ports",
+		"cliffs", "cliff", "coasts", "coast", "shores", "shore",
+		"beaches", "beach", "کوهها", "کوههای", "جزیرهها",
+		"جزیرههای", "رودها", "رودهای", "دریاچهها", "دریاچههای",
+		"دریاها", "دریاهای", "خلیجها", "خلیجهای", "جنگلها",
+		"جنگلهای", "دشتها", "دشتهای", "کویرها", "کویرهای",
+		"تنگهها", "تنگههای", "آبشارها", "آبشارهای", "فلاتها",
+		"فلاتهای", "قلهها", "قلههای", "آتشفشانها", "آتشفشانهای",
+		"اقیانوسها", "اقیانوسهای", "بندرها", "بندرهای", "تپه",
+		"تپهها", "تپههای", "ساحل", "سواحل", "رشته", "ها", "های",
+		"هایی",
 		"دریاچه", "تنگه", "آتشفشان", "آبشار", "فلات", "اقیانوس",
 		"بندر", "شبه",
 		"در", "از", "به", "با", "و", "است", "بود", "می", "کند",
@@ -580,9 +599,39 @@ func personalCooccurrence(text string) bool {
 		"کویر": true, "دشت": true, "جنگل": true, "تنگه": true,
 		"آتشفشان": true, "آبشار": true, "فلات": true,
 		"اقیانوس": true, "بندر": true, "شبه": true,
+		// Round 8 plural generic geography nouns (singular and
+		// plural, English and Persian, either side of the proper
+		// name): mountains/hills/rivers/lakes/seas/islands and
+		// کوه‌ها/جزیره‌ها/رودها shapes are geography subjects.
+		"mountains": true, "hills": true, "hill": true,
+		"rivers": true, "lakes": true, "seas": true,
+		"oceans": true, "gulfs": true, "deserts": true,
+		"valleys": true, "forests": true, "ranges": true,
+		"range": true, "peaks": true, "volcanoes": true,
+		"volcanos": true, "glaciers": true, "waterfalls": true,
+		"canyons": true, "plateaus": true, "plateaux": true,
+		"continents": true, "peninsulas": true, "straits": true,
+		"bays": true, "channels": true, "harbors": true,
+		"harbours": true, "ports": true, "cliffs": true,
+		"cliff": true, "coasts": true, "coast": true,
+		"shores": true, "shore": true, "beaches": true,
+		"beach": true, "کوهها": true, "کوههای": true,
+		"جزیرهها": true, "جزیرههای": true, "رودها": true,
+		"رودهای": true, "دریاچهها": true, "دریاچههای": true,
+		"دریاها": true, "دریاهای": true, "خلیجها": true,
+		"خلیجهای": true, "جنگلها": true, "جنگلهای": true,
+		"دشتها": true, "دشتهای": true, "کویرها": true,
+		"کویرهای": true, "تنگهها": true, "تنگههای": true,
+		"آبشارها": true, "آبشارهای": true, "فلاتها": true,
+		"فلاتهای": true, "قلهها": true, "قلههای": true,
+		"آتشفشانها": true, "آتشفشانهای": true,
+		"اقیانوسها": true, "اقیانوسهای": true, "بندرها": true,
+		"بندرهای": true, "تپه": true, "تپهها": true,
+		"تپههای": true, "ساحل": true, "سواحل": true,
+		"رشته": true,
 	}
 	geoExcluded := func(i int) bool {
-		if knownGeo[fields[i]] {
+		if knownGeo[fields[i]] || geoGeneric[fields[i]] {
 			return true
 		}
 		if i > 0 && geoGeneric[fields[i-1]] {

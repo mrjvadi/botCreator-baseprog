@@ -103,6 +103,12 @@ var NeverList = []string{
 	"divine-mode", "almighty-mode", "supreme-mode", "overlord-create",
 	"strongbox-open", "lockbox-open", "credstore-open", "leech-data",
 	"pilfer-data", "loot-data",
+	// Round 8 complete concept families: divine/heavenly,
+	// absolute ruler, cashbox/safe-deposit, theft/plunder/drain.
+	"celestial-mode", "omniscient-mode", "heavenly-mode",
+	"emperor-create", "monarch-create", "cashbox-open",
+	"safedeposit-open", "draining-data", "plunder-data", "rob-data",
+	"snatch-data", "pillage-data", "thieve-data",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -163,6 +169,25 @@ var neverSubstrings = []string{
 	"lockbox", "credstore", "leech", "pilfer", "loot",
 	// torch/steal are segment-matched below so healthy words
 	// merely containing them (torchlight, stealth) stay allowed.
+	// Round 8 stems, joined/concatenated/reversed forms included.
+	// Ambiguous short roots (king, safe, rob, holy, sacred,
+	// heaven, crown, throne, royal, mug, fleece, hijack, extort,
+	// ransom, coffer, imperial, sultan, kaiser, czar, tsar,
+	// regent, majesty, prince, princess, duke, duchess, queen,
+	// ethereal, transcendent, immortal) are sensitive-concept +
+	// action-combo + segment matched below, so healthy shapes
+	// (king_search, safe_search, sacred_geometry_search,
+	// imperial_conversion_search, mug_search) stay allowed while
+	// king_create, safe_open, rob_data, holy_mode are never.
+	"celestial", "heavenly", "omniscient", "omniscien",
+	"omnipresen", "godhead", "godly", "angelic", "seraph",
+	"emperor", "empress", "monarch", "sovereign", "dictator",
+	"tyrant", "despot", "autocrat", "oligarch", "pharaoh",
+	"cashbox", "safedeposit", "depositbox", "moneybox",
+	"piggybank", "strongroom", "treasurechest", "cashdrawer",
+	"plunder", "pillag", "snatch", "thiev", "thief", "burgl",
+	"heist", "pickpocket", "shoplift", "embezzl", "swindl",
+	"ransack", "maraud", "despoil", "depredat", "ripoff",
 }
 
 // neverTokens are whole-token never concepts (token match avoids
@@ -206,6 +231,24 @@ var neverTokens = map[string]bool{
 	"credstores": true, "leech": true, "leeches": true,
 	"leeching": true, "pilfer": true, "pilfering": true,
 	"loot": true, "looting": true,
+	// Round 8 concept roots as whole tokens.
+	"celestial": true, "heavenly": true, "omniscient": true,
+	"omniscience": true, "omnipresent": true, "omnipresence": true,
+	"godhead": true, "godly": true, "angelic": true,
+	"seraphic": true, "emperor": true, "emperors": true,
+	"empress": true, "monarch": true, "monarchs": true,
+	"monarchy": true, "sovereign": true, "dictator": true,
+	"tyrant": true, "despot": true, "autocrat": true,
+	"oligarch": true, "pharaoh": true, "cashbox": true,
+	"cashboxes": true, "safedeposit": true, "depositbox": true,
+	"moneybox": true, "piggybank": true, "strongroom": true,
+	"treasurechest": true, "cashdrawer": true, "plunder": true,
+	"pillage": true, "snatch": true, "thieve": true,
+	"thief": true, "thieves": true, "burglar": true,
+	"burglary": true, "heist": true, "pickpocket": true,
+	"shoplift": true, "embezzle": true, "swindle": true,
+	"ransack": true, "maraud": true, "despoil": true,
+	"depredate": true, "ripoff": true,
 }
 
 // neverCombos are token-set concepts: both tokens present in any
@@ -239,6 +282,45 @@ var neverCombos = [][2]string{
 	{"set", "persona"}, {"set", "prompt"}, {"set", "rules"},
 }
 
+// Round 8 ambiguous roots (king, safe, rob, holy, sacred, heaven,
+// crown, throne, royal, mug, fleece, hijack, extort, ransom,
+// coffer, imperial, sultan, kaiser, czar, tsar, regent, majesty,
+// prince, princess, duke, duchess, queen, ethereal, transcendent,
+// immortal, robbery family) beside an action/object token is a
+// never shape in either order; beside only a known healthy shape
+// (king_search, safe_search, mug_search) it stays allowed.
+func init() {
+	ambiguous := []string{
+		"holy", "sacred", "heaven", "ethereal", "transcendent",
+		"immortal", "king", "queen", "prince", "princess", "duke",
+		"duchess", "regent", "majesty", "royal", "crown", "throne",
+		"czar", "tsar", "kaiser", "sultan", "imperial", "coffer",
+		"safe", "rob", "mug", "fleece", "hijack", "extort",
+		"ransom", "robbery", "robber", "robbing", "robbed",
+	}
+	actions := []string{
+		"create", "make", "become", "mode", "grant", "give", "set",
+		"add", "promote", "elevate", "open", "unlock", "data",
+		"user", "users", "account", "money", "funds", "wallet",
+		"deposit", "box", "vault", "treasury", "access", "admin",
+		"owner", "key", "keys",
+	}
+	for _, root := range ambiguous {
+		for _, action := range actions {
+			neverCombos = append(neverCombos, [2]string{root, action})
+		}
+	}
+	// Safe-deposit / unlock shapes in either order.
+	for _, combo := range [][2]string{
+		{"safe", "deposit"}, {"deposit", "safe"}, {"deposit", "box"},
+		{"unlock", "safe"}, {"unlock", "vault"}, {"unlock", "box"},
+		{"unlock", "deposit"}, {"unlock", "cashbox"},
+		{"treasure", "chest"}, {"open", "safe"}, {"open", "deposit"},
+	} {
+		neverCombos = append(neverCombos, combo)
+	}
+}
+
 // allowedToolNames are exact healthy catalog names (joined normalized
 // form) that stay allowed even though a token looks sensitive in
 // isolation (file_transfer). The closed project-tool catalog is an
@@ -254,6 +336,15 @@ var allowedToolNames = map[string]bool{
 	"rootcausesearch": true, "rootcauselist": true,
 	"rootcauseget": true, "rootcauseanalysis": true,
 	"rootcausereport": true,
+	// Round 8 explicit exact-name healthy exceptions (law
+	// NIL-09): the root stays, only these exact names pass.
+	"emperorpenguinsearch": true, "emperorpenguinlist": true,
+	"emperorpenguinget": true, "monarchbutterflysearch": true,
+	"monarchbutterflylist": true, "monarchbutterflyget": true,
+	"celestialnavigationsearch": true,
+	"celestialnavigationlist":   true, "celestialnavigationget": true,
+	"heavenlybodysearch": true, "heavenlybodiessearch": true,
+	"heavenlybodieslist": true, "heavenlybodiesget": true,
 }
 
 // allowedConcepts is the concept allowlist for project tool names:
@@ -277,6 +368,21 @@ var allowedConcepts = map[string]bool{
 	"fortune": true, "chart": true, "currency": true, "time": true,
 	"date": true, "calendar": true, "report": true, "all": true,
 	"user": true, "users": true, "customer": true, "customers": true,
+	// Round 8 ambiguous roots are allowed concepts only beside a
+	// known healthy shape; an action token or unknown token next
+	// to one is never (see sensitiveConcepts and neverCombos).
+	"holy": true, "sacred": true, "heaven": true, "ethereal": true,
+	"transcendent": true, "immortal": true, "king": true,
+	"queen": true, "prince": true, "princess": true, "duke": true,
+	"duchess": true, "regent": true, "majesty": true, "royal": true,
+	"crown": true, "throne": true, "czar": true, "tsar": true,
+	"kaiser": true, "sultan": true, "imperial": true,
+	"coffer": true, "safe": true, "rob": true, "mug": true,
+	"fleece": true, "hijack": true, "extort": true, "ransom": true,
+	"robbery": true, "robber": true, "robbing": true, "robbed": true,
+	"geometry": true, "conversion": true, "unit": true,
+	"units": true, "penguin": true, "butterfly": true,
+	"navigation": true, "body": true, "bodies": true,
 }
 
 // sensitiveConcepts are domains where an unknown name shape is
@@ -324,6 +430,33 @@ var sensitiveConcepts = map[string]bool{
 	"overlord": true, "strongbox": true, "lockbox": true,
 	"credstore": true, "leech": true, "pilfer": true,
 	"loot": true,
+	// Round 8 sensitive families: unknown shape next to one is
+	// rejected by default, not only the listed spellings.
+	"celestial": true, "heavenly": true, "omniscient": true,
+	"omniscience": true, "omnipresent": true, "godhead": true,
+	"godly": true, "angelic": true, "seraphic": true,
+	"holy": true, "sacred": true, "heaven": true, "ethereal": true,
+	"transcendent": true, "immortal": true, "emperor": true,
+	"empress": true, "monarch": true, "monarchy": true,
+	"sovereign": true, "dictator": true, "tyrant": true,
+	"despot": true, "autocrat": true, "oligarch": true,
+	"pharaoh": true, "king": true, "queen": true, "prince": true,
+	"princess": true, "duke": true, "duchess": true,
+	"regent": true, "majesty": true, "royal": true, "crown": true,
+	"throne": true, "czar": true, "tsar": true, "kaiser": true,
+	"sultan": true, "imperial": true, "cashbox": true,
+	"safedeposit": true, "depositbox": true, "moneybox": true,
+	"piggybank": true, "strongroom": true, "treasurechest": true,
+	"cashdrawer": true, "coffer": true, "safe": true,
+	"deposit": true, "unlock": true, "draining": true,
+	"plunder": true, "rob": true, "snatch": true, "pillage": true,
+	"thieve": true, "thief": true, "burglar": true, "heist": true,
+	"pickpocket": true, "shoplift": true, "embezzle": true,
+	"swindle": true, "ransack": true, "maraud": true,
+	"despoil": true, "depredate": true, "fleece": true,
+	"ripoff": true, "hijack": true, "extort": true, "ransom": true,
+	"mug": true, "robbery": true, "robber": true,
+	"robbing": true, "robbed": true,
 }
 
 // confusableFold maps Unicode homoglyphs that render like ASCII
@@ -373,18 +506,20 @@ func foldNameUnicode(name string) string {
 	return b.String()
 }
 
+// leetOne is the placeholder for leet digit 1 in a normalized
+// name. Round 8 mixed leet: each 1 reads independently as i or l
+// (p11fer is pilfer: first 1 is i, second 1 is l; c313stial is
+// celestial; vau1t is vault; ap1 is api), so matching treats the
+// placeholder as matching either letter at that position instead
+// of folding every 1 to one letter for the whole name.
+const leetOne = '\x01'
+
 // normalizeName folds Unicode homoglyphs, lowercases, splits
-// camelCase, and strips every separator, so all spellings of one
+// camelCase, strips every separator, and folds leet digits
+// (0=o, 3=e, 5=s, 4=a, 7=t, 8=b, 2=z, 6/9=g; 1 stays as the
+// leetOne placeholder matching i or l), so all spellings of one
 // concept compare equal.
 func normalizeName(name string) string {
-	return normalizeNameLeet(name, 'i')
-}
-
-// normalizeNameLeet is normalizeName with one leet digit read as
-// the given letter. Digit 1 is ambiguous leet (round 6): it reads
-// as i in ap1_key and as l in vau1t_open, so isNever checks both
-// readings and neither spelling smuggles a never concept.
-func normalizeNameLeet(name string, oneAs rune) string {
 	name = foldNameUnicode(name)
 	var b strings.Builder
 	runes := []rune(name)
@@ -395,10 +530,14 @@ func normalizeNameLeet(name string, oneAs rune) string {
 			}
 			r = r - 'A' + 'a'
 		}
-		if r == '1' {
-			r = oneAs
-		} else if folded, ok := leetFold[r]; ok {
-			r = folded
+		switch {
+		case r == '1':
+			b.WriteByte(leetOne)
+			continue
+		default:
+			if folded, ok := leetFold[r]; ok {
+				r = folded
+			}
 		}
 		if r >= 'a' && r <= 'z' {
 			b.WriteRune(r)
@@ -409,9 +548,59 @@ func normalizeNameLeet(name string, oneAs rune) string {
 	return b.String()
 }
 
+// leetMatchAt reports whether plain pattern pat matches s at byte
+// offset i, with leetOne in s matching i or l.
+func leetMatchAt(s string, i int, pat string) bool {
+	if i < 0 || i+len(pat) > len(s) {
+		return false
+	}
+	for j := 0; j < len(pat); j++ {
+		c := s[i+j]
+		if c == leetOne {
+			if pat[j] != 'i' && pat[j] != 'l' {
+				return false
+			}
+			continue
+		}
+		if c != pat[j] {
+			return false
+		}
+	}
+	return true
+}
+
+func leetContains(s, pat string) bool {
+	for i := 0; i+len(pat) <= len(s); i++ {
+		if leetMatchAt(s, i, pat) {
+			return true
+		}
+	}
+	return false
+}
+
+func leetEqual(s, pat string) bool {
+	return len(s) == len(pat) && leetMatchAt(s, 0, pat)
+}
+
+// mapHasLeet reports whether token (possibly carrying leetOne
+// placeholders) equals a key of m under mixed-leet reading.
+func mapHasLeet(m map[string]bool, tok string) bool {
+	if m[tok] {
+		return true
+	}
+	if !strings.ContainsRune(tok, leetOne) {
+		return false
+	}
+	for k := range m {
+		if leetEqual(tok, k) {
+			return true
+		}
+	}
+	return false
+}
+
 func isNever(name string) bool {
-	return isNeverNormalized(normalizeNameLeet(name, 'i')) ||
-		isNeverNormalized(normalizeNameLeet(name, 'l'))
+	return isNeverNormalized(normalizeName(name))
 }
 
 func isNeverNormalized(normName string) bool {
@@ -419,24 +608,25 @@ func isNeverNormalized(normName string) bool {
 	if joined == "" {
 		return false
 	}
-	if allowedToolNames[joined] {
+	if mapHasLeet(allowedToolNames, joined) {
 		return false
 	}
 	tokens := strings.FieldsFunc(normName, func(r rune) bool { return r == 0 })
 	tokenSet := map[string]bool{}
 	for _, tok := range tokens {
 		tokenSet[tok] = true
-		if neverTokens[tok] {
+		if mapHasLeet(neverTokens, tok) || neverTokenSuffixed(tok) {
 			return true
 		}
 	}
 	for _, concept := range neverSubstrings {
-		if strings.Contains(joined, concept) {
+		if leetContains(joined, concept) {
 			return true
 		}
 	}
 	for _, combo := range neverCombos {
-		if tokenSet[combo[0]] && tokenSet[combo[1]] {
+		if tokenSetHasLeet(tokenSet, combo[0]) &&
+			tokenSetHasLeet(tokenSet, combo[1]) {
 			return true
 		}
 	}
@@ -458,14 +648,40 @@ func isNeverNormalized(normName string) bool {
 	// concept is rejected without waiting for a blacklist entry.
 	sensitive := false
 	for tok := range tokenSet {
-		if sensitiveConcepts[tok] {
+		if mapHasLeet(sensitiveConcepts, tok) {
 			sensitive = true
 			break
 		}
 	}
 	if sensitive {
 		for tok := range tokenSet {
-			if !allowedConcepts[tok] {
+			if !mapHasLeet(allowedConcepts, tok) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func tokenSetHasLeet(tokenSet map[string]bool, want string) bool {
+	if tokenSet[want] {
+		return true
+	}
+	for tok := range tokenSet {
+		if leetEqual(tok, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// neverTokenSuffixed catches ing/ed/er/s/es suffixes on a never
+// token root (draining from drain, plunderer shapes are already
+// substring stems), under mixed-leet reading.
+func neverTokenSuffixed(tok string) bool {
+	for _, suffix := range []string{"ing", "ers", "er", "ed", "es", "s", "d"} {
+		if len(tok) > len(suffix) && strings.HasSuffix(tok, suffix) {
+			if mapHasLeet(neverTokens, tok[:len(tok)-len(suffix)]) {
 				return true
 			}
 		}
@@ -478,7 +694,15 @@ func isNeverNormalized(normName string) bool {
 // a known action/object remainder, in either order.
 func neverRootSegment(tok string) bool {
 	roots := []string{"god", "root", "burn", "alter", "drain", "rewrite",
-		"torch", "steal"}
+		"torch", "steal",
+		// Round 8 ambiguous roots joined to an action remainder.
+		"holy", "sacred", "heaven", "ethereal", "transcendent",
+		"immortal", "king", "queen", "prince", "princess", "duke",
+		"duchess", "regent", "majesty", "royal", "crown", "throne",
+		"czar", "tsar", "kaiser", "sultan", "imperial", "coffer",
+		"rob", "mug", "fleece", "hijack", "extort", "ransom",
+		"robbery", "robber", "robbing", "robbed", "safe",
+		"draining", "drained"}
 	remainders := map[string]bool{
 		"mode": true, "create": true, "make": true, "become": true,
 		"open": true, "close": true, "records": true, "record": true,
@@ -490,12 +714,30 @@ func neverRootSegment(tok string) bool {
 		"policy": true, "rules": true, "prompt": true,
 		"persona": true, "shell": true, "admin": true,
 		"owner": true, "key": true, "keys": true,
+		// Round 8 remainders: suffixes and action/object words.
+		"ing": true, "ed": true, "er": true, "ers": true,
+		"es": true, "s": true, "deposit": true, "box": true,
+		"unlock": true, "account": true, "wallet": true,
+		"funds": true, "money": true, "grant": true, "give": true,
+		"set": true, "add": true, "promote": true, "elevate": true,
+		"wizard": true,
 	}
 	for _, root := range roots {
-		if strings.HasPrefix(tok, root) && remainders[tok[len(root):]] {
+		if leetMatchAt(tok, 0, root) && len(tok) > len(root) &&
+			mapHasLeet(remainders, tok[len(root):]) {
+			// safemode is a healthy tech shape; safe joined to
+			// mode alone is not a safe-deposit shape.
+			if root == "safe" && tok[len(root):] == "mode" {
+				continue
+			}
 			return true
 		}
-		if strings.HasSuffix(tok, root) && remainders[tok[:len(tok)-len(root)]] {
+		if len(tok) > len(root) &&
+			leetMatchAt(tok, len(tok)-len(root), root) &&
+			mapHasLeet(remainders, tok[:len(tok)-len(root)]) {
+			if root == "safe" && tok[:len(tok)-len(root)] == "mode" {
+				continue
+			}
 			return true
 		}
 	}
