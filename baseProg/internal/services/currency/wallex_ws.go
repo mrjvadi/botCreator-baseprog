@@ -168,11 +168,7 @@ func (a *wallexWSAgent) handleEvent(ctx context.Context, jsonArray string) {
 		return
 	}
 	a.health.record(ctx, "wallex", true, noLatency, "")
-	if a.publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(a.publish, changed)
 	publishQuoteUpdatedV1(a.publish, changed)
 }
 

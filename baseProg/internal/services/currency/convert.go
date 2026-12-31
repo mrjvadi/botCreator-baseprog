@@ -90,7 +90,10 @@ func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Du
 		if currency != "IRT" {
 			continue // only a genuinely Toman-denominated source can serve as a base exchange rate
 		}
-		if maxAge > 0 && !quoteFreshForMoney(src.Source, q, maxAge, now) {
+		if maxAge > 0 && (!quoteFreshForMoney(src.Source, q, maxAge, now) || !c.moneySourceOK(ctx, src.Source)) {
+			continue
+		}
+		if !finiteQuote(q) {
 			continue
 		}
 		sum += q.Price
@@ -122,12 +125,18 @@ func seenInFuture(seen int64, now time.Time) bool {
 }
 
 // quoteFreshForMoney is the money-path gate for one quote
-// (LAW-BASEPROG-CURRENCY-31): the source must have confirmed this price
-// within maxAge, the quote timestamp must exist, parse in its source's
-// zone and not be implausibly future, and quality must not be invalid.
-// Anything unknown fails closed — never treated as fresh.
+// (LAW-BASEPROG-CURRENCY-31/32): the source must have really confirmed
+// this price within maxAge (ReceivedAt is never advanced by internal
+// rewrites), the quote timestamp must exist, parse in its source's
+// zone and not be implausibly future, the numbers must be finite, and
+// quality must be clean — "invalid" and "warning" both fail closed on
+// the money path until the owner decides otherwise (court decision 5).
+// Anything unknown fails closed — never treated as fresh. The source
+// timestamp's own age is not the gate: for poll sources it means "last
+// changed", and a re-confirming poll is the real observation; what must
+// never happen is that confirmation being faked internally.
 func quoteFreshForMoney(source string, q Quote, maxAge time.Duration, now time.Time) bool {
-	if q.Quality == "invalid" || q.ReceivedAt <= 0 || seenInFuture(q.ReceivedAt, now) {
+	if q.Quality != "" || !finiteQuote(q) || q.ReceivedAt <= 0 || seenInFuture(q.ReceivedAt, now) {
 		return false
 	}
 	if now.Sub(time.Unix(q.ReceivedAt, 0)) > maxAge {
@@ -138,6 +147,37 @@ func quoteFreshForMoney(source string, q Quote, maxAge time.Duration, now time.T
 		return false
 	}
 	return true
+}
+
+// moneySourceOK is the provider-state half of the money gate: a
+// registry-tracked source that is disabled, stale, offline, or whose
+// health cannot be read does not price money (fail closed, court
+// decision 5 / B2-P1-01). An untracked source (a derived quote with no
+// registry entry) is judged by its inherited confirmation age alone —
+// that is exactly the age quoteFreshForMoney already checked.
+func (c *converter) moneySourceOK(ctx context.Context, source string) bool {
+	providerID := strings.ToLower(strings.TrimSpace(source))
+	if c.providers == nil {
+		return true
+	}
+	if _, tracked := c.providers.find(providerID); !tracked {
+		return true
+	}
+	if !c.providers.isEnabled(providerID) {
+		return false
+	}
+	if c.health == nil {
+		return false // tracked but unverifiable: fail closed
+	}
+	snap, err := c.health.Snapshot(ctx, providerID)
+	if err != nil {
+		return false
+	}
+	switch c.health.Status(providerID, snap) {
+	case "healthy", "degraded":
+		return true
+	}
+	return false
 }
 
 // convert converts amount from currency "from" into "to" via the IRT
@@ -196,6 +236,13 @@ type sourceValue struct {
 	value     float64
 	updatedAt string // the quote's own timestamp, as the source reported it — see quoteAge for why it can't just be parsed as UTC
 	seen      int64  // Unix second the source last confirmed this price (Quote.ReceivedAt); 0 = unknown
+	// convSeen/convUnknown describe the conversion rate actually used
+	// for THIS source's value, so the aggregate age can count only
+	// contributing sources' conversion rates (B2-P1-08): a stale or
+	// unknown-age rate behind a source that did not price the result
+	// must not make the result look stale or unknown.
+	convSeen    int64
+	convUnknown bool
 }
 
 // prioritySourceMaxAge is how long a source may go without delivering
@@ -231,17 +278,15 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 	}
 
 	var sourceValues []sourceValue
-	conversionSeen := targetSeen
-	conversionUnknown := targetSeen < 0
 	for _, src := range sym.Sources {
 		q, ok, err := c.store.Get(ctx, src.Key)
 		if err != nil {
 			return aggregateResult{}, err
 		}
-		if !ok {
+		if !ok || !finiteQuote(q) {
 			continue
 		}
-		if maxAge > 0 && !quoteFreshForMoney(src.Source, q, maxAge, now) {
+		if maxAge > 0 && (!quoteFreshForMoney(src.Source, q, maxAge, now) || !c.moneySourceOK(ctx, src.Source)) {
 			continue
 		}
 		srcCurrency := src.Currency
@@ -252,13 +297,14 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		if err != nil {
 			continue // this one source's own native currency isn't resolvable right now; the rest still count
 		}
-		if fromSeen < 0 {
-			conversionUnknown = true
+		value := q.Price * fromRate / targetRate
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			continue
 		}
-		if fromSeen > 0 && (conversionSeen <= 0 || fromSeen < conversionSeen) {
-			conversionSeen = fromSeen
-		}
-		sourceValues = append(sourceValues, sourceValue{source: src.Source, value: q.Price * fromRate / targetRate, updatedAt: q.UpdatedAt, seen: q.ReceivedAt})
+		sourceValues = append(sourceValues, sourceValue{
+			source: src.Source, value: value, updatedAt: q.UpdatedAt, seen: q.ReceivedAt,
+			convSeen: fromSeen, convUnknown: fromSeen < 0,
+		})
 	}
 	if len(sourceValues) == 0 {
 		if maxAge > 0 {
@@ -292,6 +338,22 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 	default: // "average"
 		price = average(values)
 		contributing = sourceValues
+	}
+
+	// Conversion age counts only rates that actually priced the result:
+	// the target rate (always used) plus each contributing source's own
+	// rate. SampleSize/Min/Max/Median/StdDev deliberately describe the
+	// spread across ALL converted sources (a divergence signal), while
+	// Price/age/updated_at describe the contributing ones.
+	conversionSeen := targetSeen
+	conversionUnknown := targetSeen < 0
+	for _, sv := range contributing {
+		if sv.convUnknown {
+			conversionUnknown = true
+		}
+		if sv.convSeen > 0 && (conversionSeen <= 0 || sv.convSeen < conversionSeen) {
+			conversionSeen = sv.convSeen
+		}
 	}
 
 	min, max, med, dev := minOf(values), maxOf(values), median(values), stdDev(values)
@@ -423,19 +485,24 @@ func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceVa
 		// restamped on every underlying tick.
 		_, tracked := c.providers.find(providerID)
 		if !tracked {
-			if age, known := quoteAge(src.Source, sv.updatedAt, now); known && age > prioritySourceMaxAge {
+			// Unknown age is not fresh: a derived source whose
+			// timestamp cannot be read is not preferred over a known
+			// one (it remains the last-resort fallback below).
+			if age, known := quoteAge(src.Source, sv.updatedAt, now); !known || age > prioritySourceMaxAge {
 				continue
 			}
 			return v
 		}
 		if c.health != nil {
-			if snap, err := c.health.Snapshot(ctx, providerID); err == nil {
-				switch c.health.Status(providerID, snap) {
-				case "healthy", "degraded":
-					return v
-				default:
-					continue
-				}
+			snap, err := c.health.Snapshot(ctx, providerID)
+			if err != nil {
+				continue // health unreadable is not health proven
+			}
+			switch c.health.Status(providerID, snap) {
+			case "healthy", "degraded":
+				return v
+			default:
+				continue
 			}
 		}
 		return v

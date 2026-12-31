@@ -64,8 +64,8 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			writeJSON(w, map[string]any{"symbols": list})
 		case http.MethodPost:
 			var rec SymbolRecord
-			if err := json.NewDecoder(r.Body).Decode(&rec); err != nil || rec.Symbol == "" {
-				writeJSONError(w, http.StatusBadRequest, "invalid symbol record")
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&rec); err != nil || rec.Symbol == "" || rec.Reason == "" || !rec.Confirm {
+				writeJSONError(w, http.StatusBadRequest, "invalid symbol record: reason and confirm are required")
 				return
 			}
 			if err := client.CreateSymbol(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), rec); err != nil {
@@ -96,8 +96,8 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			writeJSON(w, rec)
 		case http.MethodPost, http.MethodPut:
 			var rec SymbolRecord
-			if err := json.NewDecoder(r.Body).Decode(&rec); err != nil || rec.Symbol == "" {
-				writeJSONError(w, http.StatusBadRequest, "invalid symbol record")
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&rec); err != nil || rec.Symbol == "" || rec.Reason == "" || !rec.Confirm {
+				writeJSONError(w, http.StatusBadRequest, "invalid symbol record: reason and confirm are required")
 				return
 			}
 			if err := client.UpdateSymbol(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), rec); err != nil {

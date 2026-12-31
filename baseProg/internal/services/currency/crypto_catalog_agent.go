@@ -63,6 +63,38 @@ func (a *cryptoCatalogAgent) Interval() time.Duration {
 	return a.interval
 }
 
+// maxCryptoSymbolsPerPass bounds how many symbols one sync pass may
+// create from upstream data: a poisoned or suddenly-huge upstream list
+// cannot flood the catalog in one pass; the rest arrive on later
+// passes (B2-P1-10). Quarantined slugs below never auto-create at all.
+const maxCryptoSymbolsPerPass = 500
+
+// quarantinedCryptoSlug reports whether an upstream slug must not claim
+// a catalog id automatically: fiat currency codes (a token called
+// "usd" is not the dollar), the curated gram/TON id, and commodity
+// names the market catalog owns. Creating those is a curated/admin
+// decision, never an upstream side effect.
+func quarantinedCryptoSlug(slug string) bool {
+	switch slug {
+	case "gram", "ton", "toncoin", "gold", "silver", "oil", "brent", "wti",
+		"copper", "aluminium", "aluminum", "zinc", "nickel", "natural-gas",
+		"tether", "bitcoin", "ethereum", "tron":
+		return true
+	}
+	if len(slug) == 3 {
+		upper := strings.ToUpper(slug)
+		for _, code := range countryCurrency {
+			if code == upper {
+				return true
+			}
+		}
+		if upper == "IRT" || upper == "IRR" || upper == "XAU" || upper == "XAG" {
+			return true
+		}
+	}
+	return false
+}
+
 // coinmarketcapKeyPrefix is how that provider namespaces its raw keys.
 const coinmarketcapKeyPrefix = "coinmarketcap_"
 
@@ -107,12 +139,19 @@ func (a *cryptoCatalogAgent) Run(ctx context.Context) error {
 
 	existing := a.svc.symbolIndexSnapshot()
 	carry := make(map[string]Quote)
-	var created, skipped int
+	var created, skipped, quarantined int
 	for key, quote := range quotes {
+		if created >= maxCryptoSymbolsPerPass {
+			break // bounded pass; the remainder is next pass's work
+		}
 		if !strings.HasPrefix(key, coinmarketcapKeyPrefix) {
 			continue
 		}
 		slug := strings.TrimPrefix(key, coinmarketcapKeyPrefix)
+		if quarantinedCryptoSlug(strings.ToLower(slug)) {
+			quarantined++
+			continue
+		}
 		rec, ok := newCryptoSymbol(slug, key)
 		if !ok {
 			skipped++
@@ -155,11 +194,11 @@ func (a *cryptoCatalogAgent) Run(ctx context.Context) error {
 		log.Printf("currency: crypto-catalog-sync: created %d symbols but refreshing the index failed: %v", created, err)
 		return nil
 	}
-	if _, err := a.store.UpsertAll(ctx, carry); err != nil {
+	if _, err := a.store.UpsertPreserving(ctx, carry); err != nil {
 		log.Printf("currency: crypto-catalog-sync: created %d symbols but carrying their prices over failed (%v) — they will fill in at the next provider poll", created, err)
 		return nil
 	}
-	log.Printf("currency: crypto-catalog-sync: added %d crypto symbols with prices (%d unusable slugs skipped)", created, skipped)
+	log.Printf("currency: crypto-catalog-sync: added %d crypto symbols with prices (%d unusable slugs skipped, %d quarantined)", created, skipped, quarantined)
 	return nil
 }
 

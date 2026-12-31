@@ -2,13 +2,14 @@ package currency
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"time"
 )
 
-// Publisher lets the agent announce updates (e.g. on NATS). Nil disables events.
-type Publisher func(subject string, data []byte)
+// Publisher lets the agent announce updates (e.g. on NATS) and reports
+// failure: a lost publish must be visible, never silently swallowed
+// (B2-P1-13). Nil disables events.
+type Publisher func(subject string, data []byte) error
 
 // fetchFunc pulls a full snapshot of quotes from one source.
 type fetchFunc func(ctx context.Context) (map[string]Quote, error)
@@ -57,11 +58,7 @@ func (a *snapshotAgent) Run(ctx context.Context) error {
 	if a.noPublish {
 		return nil
 	}
-	if a.publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(a.publish, changed)
 	publishQuoteUpdatedV1(a.publish, changed)
 	return nil
 }

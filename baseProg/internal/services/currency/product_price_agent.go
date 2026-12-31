@@ -2,7 +2,6 @@ package currency
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"os"
 	"strings"
@@ -78,8 +77,8 @@ type productConfig struct {
 // "this product cannot be priced" rather than as a free service.
 func (c productConfig) tonQuantity(p serviceProduct) float64 {
 	tonIRT := c.Anchor.TONUSD * c.Anchor.USDIRT
-	if tonIRT <= 0 || p.PriceIRT <= 0 {
-		return 0
+	if !(tonIRT > 0) || !(p.PriceIRT > 0) {
+		return 0 // also rejects NaN anchors (B2-P1-07)
 	}
 	return p.PriceIRT / tonIRT
 }
@@ -127,7 +126,16 @@ func (a *productPriceAgent) Run(ctx context.Context) error {
 		return nil
 	}
 
-	now := time.Now().Format("2006-01-02 15:04:05")
+	// The product price is derived from the TON observation behind res,
+	// so it inherits that observation's effective time — repricing
+	// every minute must not make an ageing TON rate look fresh
+	// (LAW-BASEPROG-CURRENCY-32). AgeSeconds is set on the gated path;
+	// if it ever were not, the age stays unknown and money reads of
+	// the product fail closed.
+	var seen int64
+	if res.AgeSeconds != nil {
+		seen = time.Now().Unix() - *res.AgeSeconds
+	}
 	quotes := make(map[string]Quote, len(cfg.Products))
 	for _, p := range cfg.Products {
 		symbol := strings.ToLower(strings.TrimSpace(p.Symbol))
@@ -137,17 +145,18 @@ func (a *productPriceAgent) Run(ctx context.Context) error {
 		}
 		key := productKeyPrefix + symbol
 		quotes[key] = Quote{
-			Key:       key,
-			Price:     qty * res.Price,
-			UpdatedAt: now,
-			Currency:  "IRT",
+			Key:        key,
+			Price:      qty * res.Price,
+			UpdatedAt:  derivedUpdatedAt(seen),
+			Currency:   "IRT",
+			ReceivedAt: seen,
 		}
 	}
 	if len(quotes) == 0 {
 		return nil
 	}
 
-	changed, err := a.store.UpsertAll(ctx, quotes)
+	changed, err := a.store.UpsertPreserving(ctx, quotes)
 	if err != nil {
 		log.Printf("currency: service-product-pricing: store: %v", err)
 		return nil
@@ -163,11 +172,7 @@ func (a *productPriceAgent) Run(ctx context.Context) error {
 	// but historyless: their charts drew nothing because nothing was ever
 	// recorded for them, and the chart service never heard their prices on
 	// the stream at all.
-	if a.publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(a.publish, changed)
 	publishQuoteUpdatedV1(a.publish, changed)
 	return nil
 }

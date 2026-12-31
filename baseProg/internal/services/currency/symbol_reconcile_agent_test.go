@@ -66,7 +66,7 @@ func TestSymbolReconcileAgent(t *testing.T) {
 			t.Fatalf("seeding last price: %v", err)
 		}
 		var published int
-		notifier.publish = func(subject string, data []byte) { published++ }
+		notifier.publish = func(subject string, data []byte) error { published++; return nil }
 
 		if err := (&symbolReconcileAgent{svc: svc, emit: notifier}).Run(ctx); err != nil {
 			t.Fatalf("Run: %v", err)
@@ -136,8 +136,9 @@ func TestSymbolReconcileIgnoresConversionOnlyMovement(t *testing.T) {
 	}
 
 	var publishedFor []string
-	notifier.publish = func(subject string, data []byte) {
+	notifier.publish = func(subject string, data []byte) error {
 		publishedFor = append(publishedFor, subject)
+		return nil
 	}
 	if err := agent.Run(ctx); err != nil {
 		t.Fatalf("Run: %v", err)

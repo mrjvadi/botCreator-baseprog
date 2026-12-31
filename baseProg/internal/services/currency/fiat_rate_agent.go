@@ -78,29 +78,28 @@ func (a *fiatRateAgent) handleUpdate(ctx context.Context, data []byte) {
 			log.Printf("fiat-rate-adjuster: read %s: %v", key, err)
 			continue
 		}
-		if !ok || q.Price <= 0 {
-			continue // never derive from a missing or non-positive rate
+		if !ok || !finiteQuote(q) {
+			continue // never derive from a missing or non-finite rate
 		}
 		derivedKey := fiatRateDerivedKey(fiat)
+		// Inverted, not re-observed: inherit the input's confirmation
+		// (LAW-BASEPROG-CURRENCY-32).
 		derived[derivedKey] = Quote{
-			Key:       derivedKey,
-			Price:     1 / q.Price,
-			Currency:  "USD",
-			UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
-			Source:    "binance-fiat-rate",
+			Key:        derivedKey,
+			Price:      1 / q.Price,
+			Currency:   "USD",
+			UpdatedAt:  derivedUpdatedAt(q.ReceivedAt),
+			Source:     "binance-fiat-rate",
+			ReceivedAt: q.ReceivedAt,
 		}
 	}
 	if len(derived) == 0 {
 		return
 	}
-	changedOut, err := a.store.UpsertAll(ctx, derived)
+	changedOut, err := a.store.UpsertPreserving(ctx, derived)
 	if err != nil {
 		log.Printf("fiat-rate-adjuster: store: %v", err)
 		return
 	}
-	if a.publish != nil && len(changedOut) > 0 {
-		if data, err := json.Marshal(changedOut); err == nil {
-			a.publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(a.publish, changedOut)
 }

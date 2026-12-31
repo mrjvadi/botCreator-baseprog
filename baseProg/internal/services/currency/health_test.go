@@ -97,8 +97,9 @@ func TestRecordPublishesOnlyOnStatusTransition(t *testing.T) {
 	ctx := context.Background()
 	rdb := newTestRedis(t)
 	var published []string
-	h := newHealthTracker(rdb, testProviderIndex(time.Minute), func(subject string, data []byte) {
+	h := newHealthTracker(rdb, testProviderIndex(time.Minute), func(subject string, data []byte) error {
 		published = append(published, subject)
+		return nil
 	})
 
 	// First observation: no previous status seen, must not publish

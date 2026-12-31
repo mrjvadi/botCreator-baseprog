@@ -927,6 +927,8 @@ func (h *historyRoller) existingRollups(ctx context.Context, ids []string) (map[
 
 const (
 	historyRollupInterval = 24 * time.Hour
+	// historyRollupRunTimeout caps one operator-triggered rollup run.
+	historyRollupRunTimeout = 30 * time.Minute
 	// The scheduler runs every agent once at start-up. A restart must not
 	// re-trigger a full pass, so a successful run within this window is
 	// remembered in Redis and the next start skips.
@@ -982,6 +984,7 @@ func (s *Service) historyRollup(ctx context.Context, req []byte) ([]byte, error)
 		Status     bool        `json:"status"`
 		MaxBuckets flexibleInt `json:"max_buckets"`
 		Reason     string      `json:"reason"`
+		Confirm    bool        `json:"confirm"`
 	}
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
@@ -999,8 +1002,8 @@ func (s *Service) historyRollup(ctx context.Context, req []byte) ([]byte, error)
 	if body.MaxBuckets == 0 {
 		body.MaxBuckets = defaultMaxBuckets
 	}
-	if body.DryRun != nil && !*body.DryRun && body.Reason == "" {
-		return nil, fmt.Errorf("%w: a real rollup requires \"reason\"", core.ErrBadRequest)
+	if body.DryRun != nil && !*body.DryRun && (body.Reason == "" || !body.Confirm) {
+		return nil, fmt.Errorf("%w: a real rollup requires \"reason\" and \"confirm\":true", core.ErrBadRequest)
 	}
 	if body.Status {
 		return json.Marshal(map[string]any{"report": s.rollup.snapshot()})
@@ -1010,8 +1013,12 @@ func (s *Service) historyRollup(ctx context.Context, req []byte) ([]byte, error)
 		return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, errRollupBusy)
 	}
 	go func() {
-		// Detached from the request: it is answered long before this ends.
-		if _, err := s.rollup.Run(context.Background(), dry, int(body.MaxBuckets)); err != nil && !errors.Is(err, errRollupBusy) {
+		// Detached from the request (it is answered long before this
+		// ends) but not unbounded: a hard timeout caps the run, and
+		// max_buckets caps its work.
+		ctx, cancel := context.WithTimeout(context.Background(), historyRollupRunTimeout)
+		defer cancel()
+		if _, err := s.rollup.Run(ctx, dry, int(body.MaxBuckets)); err != nil && !errors.Is(err, errRollupBusy) {
 			log.Printf("history-rollup: %v", err)
 		}
 	}()

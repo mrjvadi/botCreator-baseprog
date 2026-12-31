@@ -117,9 +117,10 @@ func TestEmitIfChanged(t *testing.T) {
 	a := &symbolChangeAgent{
 		svc:   svc,
 		redis: rdb,
-		publish: func(subject string, data []byte) {
+		publish: func(subject string, data []byte) error {
 			subjects = append(subjects, subject)
 			payloads = append(payloads, data)
+			return nil
 		},
 	}
 
@@ -196,7 +197,7 @@ func TestEmitIfChangedIncludesHistory(t *testing.T) {
 	var payloads [][]byte
 	a := &symbolChangeAgent{
 		svc: svc, redis: rdb,
-		publish: func(subject string, data []byte) { payloads = append(payloads, data) },
+		publish: func(subject string, data []byte) error { payloads = append(payloads, data); return nil },
 	}
 
 	if _, err := svc.store.UpsertAll(ctx, map[string]Quote{
@@ -241,8 +242,9 @@ func TestHandleUpdate(t *testing.T) {
 	a := &symbolChangeAgent{
 		svc:   svc,
 		redis: rdb,
-		publish: func(subject string, data []byte) {
+		publish: func(subject string, data []byte) error {
 			subjects = append(subjects, subject)
+			return nil
 		},
 	}
 

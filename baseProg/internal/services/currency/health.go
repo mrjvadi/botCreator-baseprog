@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"baseprog/internal/platform/env"
@@ -48,6 +50,7 @@ local ok = ARGV[1]
 local now = ARGV[2]
 local latency = ARGV[3]
 local errMsg = ARGV[4]
+local ttl = ARGV[5]
 if ok == "1" then
 	redis.call('HINCRBY', key, 'success_count', 1)
 	redis.call('HSET', key, 'last_activity', now)
@@ -58,6 +61,7 @@ else
 	redis.call('HINCRBY', key, 'error_count', 1)
 	redis.call('HSET', key, 'last_failure', now, 'last_error', errMsg)
 end
+redis.call('EXPIRE', key, ttl)
 return redis.call('HGETALL', key)
 `)
 
@@ -99,6 +103,31 @@ func parseHealthFields(fields []any) healthSnapshot {
 	return s
 }
 
+// sanitizeErrorText makes an upstream error safe to store and show:
+// credential-shaped query/header values are masked and the text is
+// capped. A dial error can embed the full socket URL — biquote's
+// connection token rides in its query — and last_error is served back
+// on the providers endpoint, so the raw error must never land there
+// (B2-P1-09).
+var (
+	errorAuthPattern   = regexp.MustCompile(`(?i)authorization\s*[:=]\s*(bearer\s+)?[^\s"'\\]+`)
+	errorSecretPattern = regexp.MustCompile(`(?i)(token|api[_-]?key|secret|password|passwd|id)=[^&\s"'\\]+`)
+	errorBearerPattern = regexp.MustCompile(`(?i)bearer\s+[^\s"'\\]+`)
+)
+
+const maxStoredErrorLen = 512
+
+func sanitizeErrorText(msg string) string {
+	msg = errorAuthPattern.ReplaceAllString(msg, "Authorization=[redacted]")
+	msg = errorSecretPattern.ReplaceAllString(msg, "$1=[redacted]")
+	msg = errorBearerPattern.ReplaceAllString(msg, "Bearer [redacted]")
+	msg = strings.TrimSpace(msg)
+	if len(msg) > maxStoredErrorLen {
+		msg = msg[:maxStoredErrorLen] + "…"
+	}
+	return msg
+}
+
 // record logs one activity/failure event for providerID, then, if the
 // derived status changed since the last write, publishes
 // currency.provider.status_changed.v1. The previous status is read back
@@ -124,7 +153,7 @@ func (h *healthTracker) record(ctx context.Context, providerID string, ok bool, 
 		latencyArg = strconv.FormatInt(latency.Milliseconds(), 10)
 	}
 	res, err := recordScript.Run(ctx, h.rdb, []string{healthKey(providerID)},
-		okArg, time.Now().Unix(), latencyArg, errMsg).Result()
+		okArg, time.Now().Unix(), latencyArg, sanitizeErrorText(errMsg), int64(quoteHashTTL/time.Second)).Result()
 	if err != nil {
 		log.Printf("currency: health record %q: %v", providerID, err)
 		return
@@ -218,5 +247,7 @@ func (h *healthTracker) publishStatusChanged(providerID, from, to string) {
 	if err != nil {
 		return
 	}
-	h.publish("currency.provider.status_changed.v1", data)
+	if err := h.publish("currency.provider.status_changed.v1", data); err != nil {
+		log.Printf("currency: publish provider status %s: %v", providerID, err)
+	}
 }

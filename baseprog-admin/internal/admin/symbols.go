@@ -33,6 +33,11 @@ type SymbolRecord struct {
 	Sources         []SymbolSource `json:"sources"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
+	// Write guard fields for symbol-create/-update: currency requires
+	// a reason and explicit confirm on every catalog write; they are
+	// not part of the stored record.
+	Reason  string `json:"reason,omitempty"`
+	Confirm bool   `json:"confirm,omitempty"`
 }
 
 type SymbolSummary struct {
@@ -103,7 +108,7 @@ func (c *Client) UpdateSymbol(operator, role string, rec SymbolRecord) error {
 }
 
 func (c *Client) DeleteSymbol(operator, role, symbol, reason string) error {
-	payload, err := json.Marshal(map[string]string{"symbol": symbol, "reason": reason})
+	payload, err := json.Marshal(map[string]any{"symbol": symbol, "reason": reason, "confirm": true})
 	if err != nil {
 		return err
 	}

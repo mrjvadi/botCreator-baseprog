@@ -247,7 +247,7 @@ func TestBiquoteRemembersAndReasserts(t *testing.T) {
 	a.mu.Lock()
 	quotes := map[string]Quote{"biquote_ukoil": a.latest["biquote_ukoil"]}
 	a.mu.Unlock()
-	a.write(ctx, quotes)
+	a.write(ctx, quotes, false)
 
 	q, found, err := a.store.Get(ctx, "biquote_ukoil")
 	if err != nil {

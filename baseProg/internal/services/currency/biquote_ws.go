@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -257,14 +258,16 @@ func (a *biquoteWSAgent) negotiate(ctx context.Context) (string, error) {
 // biquoteSocketURL turns the hub's HTTP address into the WebSocket one the
 // negotiated token belongs to.
 func biquoteSocketURL(hubURL, token string) string {
-	url := strings.TrimSuffix(hubURL, "/")
+	socket := strings.TrimSuffix(hubURL, "/")
 	switch {
-	case strings.HasPrefix(url, "https://"):
-		url = "wss://" + strings.TrimPrefix(url, "https://")
-	case strings.HasPrefix(url, "http://"):
-		url = "ws://" + strings.TrimPrefix(url, "http://")
+	case strings.HasPrefix(socket, "https://"):
+		socket = "wss://" + strings.TrimPrefix(socket, "https://")
+	case strings.HasPrefix(socket, "http://"):
+		socket = "ws://" + strings.TrimPrefix(socket, "http://")
 	}
-	return url + "?id=" + token
+	// Escaped: the token is a credential-shaped value in a URL, and an
+	// unescaped one could also break out of the id parameter.
+	return socket + "?id=" + url.QueryEscape(token)
 }
 
 // biquoteHandshakeError reports the reason a handshake was rejected, or ""
@@ -358,7 +361,8 @@ type biquoteInvocation struct {
 
 func (a *biquoteWSAgent) handleMessage(ctx context.Context, raw []byte) {
 	next := make(map[string]Quote)
-	now := time.Now().Format("2006-01-02 15:04:05")
+	nowTime := time.Now()
+	now := nowTime.Format("2006-01-02 15:04:05")
 	for _, frame := range biquoteFrames(raw) {
 		var msg biquoteInvocation
 		// Type 1 is an invocation; 3 (completion), 6 (ping) and 7 (close)
@@ -395,6 +399,13 @@ func (a *biquoteWSAgent) handleMessage(ctx context.Context, raw []byte) {
 					// aggregation decides on.
 					UpdatedAt: now,
 					Currency:  biquoteCurrencyForSymbol(tick.Symbol),
+					// The tick's real arrival confirmation. The
+					// reassert loop rewrites this quote with this
+					// same marker (UpsertPreserving), so a closed
+					// market's last tick ages honestly instead of
+					// looking freshly confirmed every minute
+					// (LAW-BASEPROG-CURRENCY-32).
+					ReceivedAt: nowTime.Unix(),
 				}
 			}
 		}
@@ -403,7 +414,7 @@ func (a *biquoteWSAgent) handleMessage(ctx context.Context, raw []byte) {
 		return
 	}
 	a.remember(next)
-	a.write(ctx, next)
+	a.write(ctx, next, false)
 }
 
 // remember keeps the newest quote per key for the reassert loop.
@@ -436,29 +447,34 @@ func (a *biquoteWSAgent) reassert(ctx context.Context, stop <-chan struct{}) {
 				quotes[key] = q
 			}
 			a.mu.Unlock()
-			a.write(ctx, quotes)
+			a.write(ctx, quotes, true) // reassert: preserve, never refresh
 		}
 	}
 }
 
-// write stores a batch and announces whatever actually moved.
-func (a *biquoteWSAgent) write(ctx context.Context, quotes map[string]Quote) {
+// write stores a batch and announces whatever actually moved. A real
+// tick batch (preserve=false) advances the confirmation marker; the
+// reassert loop (preserve=true) rewrites the remembered quotes with
+// their original marker so location repair never fakes freshness.
+func (a *biquoteWSAgent) write(ctx context.Context, quotes map[string]Quote, preserve bool) {
 	if len(quotes) == 0 {
 		return
 	}
 	quotes = applyQuality(ctx, a.store, "biquote", quotes, a.quality)
-	changed, err := a.store.UpsertAll(ctx, quotes)
+	var changed map[string]Quote
+	var err error
+	if preserve {
+		changed, err = a.store.UpsertPreserving(ctx, quotes)
+	} else {
+		changed, err = a.store.UpsertAll(ctx, quotes)
+	}
 	if err != nil {
 		a.health.record(ctx, "biquote", false, noLatency, err.Error())
 		log.Printf("biquote-ws: store: %v", err)
 		return
 	}
 	a.health.record(ctx, "biquote", true, noLatency, "")
-	if a.publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(a.publish, changed)
 	publishQuoteUpdatedV1(a.publish, changed)
 }
 

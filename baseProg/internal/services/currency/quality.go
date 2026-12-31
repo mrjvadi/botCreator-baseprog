@@ -47,10 +47,9 @@ type qualityConfig struct {
 
 // applyQuality validates and annotates a batch of freshly-parsed quotes
 // before they reach Store.UpsertAll:
-//   - zero/negative price is dropped outright — never a legitimate price
-//     for anything this service tracks (closes a real gap: tgju's
-//     existing parseNumber accepts "0", unlike wallex/tabdeal which
-//     already skip a zero price at the message-parsing step).
+//   - zero/negative or non-finite (NaN/Inf) price — and non-finite
+//     high/low/change — is dropped outright, never a legitimate price
+//     for anything this service tracks.
 //   - an unparseable/missing/too-far-future UpdatedAt is flagged
 //     Quality="invalid" but the price is kept — the timestamp and price
 //     are independently-sourced fields (see tgju.go's fetchAll), so a
@@ -75,7 +74,11 @@ func applyQuality(ctx context.Context, store *Store, source string, quotes map[s
 	survivors := make(map[string]Quote, len(quotes))
 	keys := make([]string, 0, len(quotes))
 	for key, q := range quotes {
-		if q.Price <= 0 {
+		// NaN/Inf in any numeric field is dropped like a non-positive
+		// price: comparisons against NaN are all false, so it would
+		// otherwise sail through every check below and poison
+		// aggregates and the money gate (B2-P1-07).
+		if !finiteQuote(q) {
 			continue
 		}
 		q.Source = source

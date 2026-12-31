@@ -39,7 +39,7 @@ func Defaults() Config {
 				TabdealWSURL:        "wss://api1.tabdeal.org/stream/",
 				TabdealSymbols:      []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT", "PAXGIRT", "BTCUSDT", "ETHUSDT"},
 				BinanceWSURL:        "wss://data-stream.binance.vision",
-				BinanceSymbols:      []string{"btcusdt", "ethusdt", "trxusdt", "paxgusdt", "usdtaed", "usdtars", "usdtbrl", "usdtcop", "usdtidr", "usdtkzt", "usdtmxn", "usdttry", "usdtuah", "usdtzar"},
+				BinanceSymbols:      []string{"btcusdt", "ethusdt", "trxusdt", "paxgusdt", "gramusdt", "usdtaed", "usdtars", "usdtbrl", "usdtcop", "usdtidr", "usdtkzt", "usdtmxn", "usdttry", "usdtuah", "usdtzar"},
 				BinanceAllMarket:    true,
 				KrakenWSURL:         "wss://ws.kraken.com/v2",
 				KrakenSymbols:       []string{"BTC/USD", "ETH/USD", "USDT/USD"},

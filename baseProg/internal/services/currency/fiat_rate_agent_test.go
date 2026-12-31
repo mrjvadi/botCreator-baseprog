@@ -18,7 +18,7 @@ func TestFiatRateAgentInvertsEveryChangedPair(t *testing.T) {
 	}
 
 	var published [][]byte
-	a := &fiatRateAgent{store: store, publish: func(subject string, data []byte) { published = append(published, data) }}
+	a := &fiatRateAgent{store: store, publish: func(subject string, data []byte) error { published = append(published, data); return nil }}
 	batch, _ := json.Marshal(map[string]Quote{
 		"binance_usdttry": {Price: 48.62},
 		"binance_usdtbrl": {Price: 5.16},
@@ -74,7 +74,7 @@ func TestFiatRateAgentIgnoresUnrelatedChanges(t *testing.T) {
 	store := newTestStore(t)
 	ctx := context.Background()
 	var published [][]byte
-	a := &fiatRateAgent{store: store, publish: func(subject string, data []byte) { published = append(published, data) }}
+	a := &fiatRateAgent{store: store, publish: func(subject string, data []byte) error { published = append(published, data); return nil }}
 
 	batch, _ := json.Marshal(map[string]Quote{"some_other_key": {Price: 1}})
 	a.handleUpdate(ctx, batch)
@@ -87,7 +87,7 @@ func TestFiatRateAgentSkipsAMissingOrZeroRate(t *testing.T) {
 	store := newTestStore(t)
 	ctx := context.Background()
 	var published [][]byte
-	a := &fiatRateAgent{store: store, publish: func(subject string, data []byte) { published = append(published, data) }}
+	a := &fiatRateAgent{store: store, publish: func(subject string, data []byte) error { published = append(published, data); return nil }}
 
 	// Mentioned in the batch but never actually stored — Get returns
 	// ok=false, must not derive from it.

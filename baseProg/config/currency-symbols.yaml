@@ -134,6 +134,17 @@ symbols:
         - source: tabdeal
           key: tabdeal_btcirt
           currency: IRT
+    - symbol: gram
+      label: گرم (تون‌کوین)
+      aggregate: priority
+      default_currency: IRT
+      sources:
+        - source: binance
+          key: binance_gramusdt
+          currency: USD
+        - source: coinmarketcap
+          key: coinmarketcap_gram
+          currency: USD
     - symbol: BTN
       label: نگولتروم بوتان
       sources:

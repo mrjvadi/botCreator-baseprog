@@ -551,6 +551,7 @@
             <button class="btn small" id="symAddAlias">+ زبان</button>
 
             <div class="sym-editor-actions">
+              <input id="symWriteReason" placeholder="دلیل این تغییر (اجباری)">
               <button class="btn primary" id="symSave">ذخیره</button>
               <input id="symDeleteReason" placeholder="دلیل حذف (اجباری)" hidden>
               <button class="btn small danger" id="symDeleteBtn" hidden>حذفِ این نماد</button>
@@ -973,6 +974,11 @@
     if (!rec.symbol) { showToast('symbol id را وارد کنید', 'error'); return; }
     if (rec.sources.length === 0) { showToast('حداقل یک source لازمه', 'error'); return; }
     if (rec.aliases.length === 0) { showToast('حداقل یک زبان/برچسب لازمه', 'error'); return; }
+    const reason = $('symWriteReason').value.trim();
+    if (!reason) { showToast('دلیل تغییر اجباری است', 'error'); return; }
+    if (!confirm(`نمادِ «${rec.symbol}» با این نگاشت ذخیره بشه؟`)) return;
+    rec.reason = reason;
+    rec.confirm = true;
     try {
       if (editingSymbol) {
         await api('/api/currency/symbol', { method: 'PUT', body: JSON.stringify(rec) });

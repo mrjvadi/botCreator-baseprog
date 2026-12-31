@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"sort"
 	"strconv"
 	"sync/atomic"
@@ -160,8 +161,8 @@ func seenField(priceField string) string {
 const quoteHashTTL = 30 * 24 * time.Hour
 
 // upsertScript atomically, for each (key, price, json, name, priceField,
-// jsonField, seenField, seen) tuple in the batch plus one trailing TTL
-// argument (quoteHashTTL seconds, passed in — never a second hardcoded
+// jsonField, seenField, seen, preserve, ttl) tuple in the batch (ttl in
+// seconds, derived from quoteHashTTL in Go — never a second hardcoded
 // copy in Lua that can drift from the Go constant): reads the hash's
 // current price field, writes the new price/json fields only on a real
 // change (an unchanged price with unchanged metadata refreshes just the
@@ -180,57 +181,115 @@ const quoteHashTTL = 30 * 24 * time.Hour
 const upsertScriptSrc = `
 local keysSet = KEYS[#KEYS]
 local n = #KEYS - 1
-local ttl = ARGV[n*7 + 1]
 local changed = {}
 for i = 0, n - 1 do
 	local key        = KEYS[i + 1]
-	local price      = ARGV[i*7 + 1]
-	local blob       = ARGV[i*7 + 2]
-	local name       = ARGV[i*7 + 3]
-	local priceField = ARGV[i*7 + 4]
-	local jsonField  = ARGV[i*7 + 5]
-	local seenField  = ARGV[i*7 + 6]
-	local seen       = ARGV[i*7 + 7]
-	local old = redis.call('HGET', key, priceField)
-	local oldBlob = redis.call('HGET', key, jsonField)
-	if old == false or old ~= price then
-		redis.call('HSET', key, priceField, price, jsonField, blob, seenField, seen)
-		table.insert(changed, name)
-	elseif oldBlob ~= blob then
-		-- Same price, changed metadata (quality verdict, timestamp):
-		-- the blob must still land, or a quote turning invalid would
-		-- keep reading as valid. Not a price change, so no history or
-		-- event — just the stored quote catching up.
-		redis.call('HSET', key, jsonField, blob, seenField, seen)
+	local price      = ARGV[i*9 + 1]
+	local blob       = ARGV[i*9 + 2]
+	local name       = ARGV[i*9 + 3]
+	local priceField = ARGV[i*9 + 4]
+	local jsonField  = ARGV[i*9 + 5]
+	local seenField  = ARGV[i*9 + 6]
+	local seen       = ARGV[i*9 + 7]
+	local preserve   = ARGV[i*9 + 8]
+	local ttl        = ARGV[i*9 + 9]
+	local oldSeen = redis.call('HGET', key, seenField)
+	-- A preserving rewrite (carry-over, reassert, derived) must never
+	-- regress a quote a fresher real delivery already landed here:
+	-- apparent freshness must not overwrite real freshness either
+	-- (LAW-BASEPROG-CURRENCY-32).
+	if preserve == '1' and oldSeen ~= false and tonumber(oldSeen) > tonumber(seen) then
+		-- skip: the stored quote is confirmed newer than this rewrite
 	else
-		-- Fully unchanged: refresh only the received-at marker. Rewriting
-		-- the full JSON blob for every unchanged tick (the all-market
-		-- stream pushes thousands a second) was pure write amplification.
-		redis.call('HSET', key, seenField, seen)
+		local old = redis.call('HGET', key, priceField)
+		local oldBlob = redis.call('HGET', key, jsonField)
+		if old == false or old ~= price then
+			redis.call('HSET', key, priceField, price, jsonField, blob, seenField, seen)
+			table.insert(changed, name)
+		elseif oldBlob ~= blob then
+			redis.call('HSET', key, jsonField, blob, seenField, seen)
+		else
+			redis.call('HSET', key, seenField, seen)
+		end
+		redis.call('SADD', keysSet, name)
+		redis.call('EXPIRE', key, ttl)
 	end
-	redis.call('SADD', keysSet, name)
-	redis.call('EXPIRE', key, ttl)
 end
 return changed
 `
 
 var upsertScript = redis.NewScript(upsertScriptSrc)
 
+// finiteQuote is the store-boundary numeric guard: NaN/Inf in any
+// numeric field (or a non-positive price) is never a legitimate quote,
+// and one such quote must not poison its whole batch at JSON marshal
+// time (B2-P1-07). It is dropped, the rest of the batch lands.
+func finiteQuote(q Quote) bool {
+	for _, v := range []float64{q.Price, q.High, q.Low, q.Change, q.ChangePct} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+	}
+	return q.Price > 0
+}
+
 // UpsertAll atomically merges q into the store and returns only the
-// entries that are new or whose price changed — replacing the old
-// diff()-then-SetAll() two-call pattern (see the package doc comment on
-// why that's required, not stylistic). A nil/empty q is a no-op.
+// entries that are new or whose price changed. It is the REAL-DELIVERY
+// path: every quote in q was just confirmed by its source, so the seen
+// marker advances to now (LAW-BASEPROG-CURRENCY-31/32). Internal
+// rewrites that are not a source confirmation — carry-over, reassert,
+// derived quotes — must use UpsertPreserving instead, or they would
+// make stale data look fresh and bypass the money gate.
 func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Quote, error) {
+	return s.upsert(ctx, q, false)
+}
+
+// UpsertPreserving is UpsertAll for internal rewrites: each quote keeps
+// the ReceivedAt confirmation it already carries (0 = unknown age,
+// never upgraded to now), the hash TTL is the remainder of the 30-day
+// bound counted from that confirmation, and a rewrite older than what
+// is already stored is skipped rather than regressing it
+// (LAW-BASEPROG-CURRENCY-32, apparent freshness).
+func (s *Store) UpsertPreserving(ctx context.Context, q map[string]Quote) (map[string]Quote, error) {
+	return s.upsert(ctx, q, true)
+}
+
+func (s *Store) upsert(ctx context.Context, q map[string]Quote, preserve bool) (map[string]Quote, error) {
 	if len(q) == 0 {
 		return nil, nil
 	}
 	now := time.Now().UTC()
-	seen := strconv.FormatInt(now.Unix(), 10)
 	keys := make([]string, 0, len(q)+1)
-	argv := make([]any, 0, len(q)*7+1)
+	argv := make([]any, 0, len(q)*9)
+	kept := make(map[string]Quote, len(q))
+	dropped := 0
 	for name, quote := range q {
-		quote.ReceivedAt = now.Unix()
-		q[name] = quote
+		if !finiteQuote(quote) {
+			dropped++
+			continue
+		}
+		seen := now.Unix()
+		ttl := quoteHashTTL
+		preserveArg := "0"
+		if preserve {
+			preserveArg = "1"
+			seen = quote.ReceivedAt
+			if seen < 0 {
+				seen = 0 // unknown age stays unknown, never fresh
+			}
+			if seen > 0 {
+				age := now.Unix() - seen
+				if age >= int64(quoteHashTTL/time.Second) {
+					dropped++ // beyond the storage bound: do not resurrect
+					continue
+				}
+				if age > 0 {
+					ttl = quoteHashTTL - time.Duration(age)*time.Second
+				}
+			}
+		}
+		quote.ReceivedAt = seen
+		kept[name] = quote
 		// The stored blob carries no received_at: the seen marker is
 		// that signal, and keeping it out of the blob is what lets the
 		// Lua script tell a truly unchanged quote from a metadata
@@ -243,10 +302,15 @@ func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Q
 		}
 		key, priceField, jsonField := s.redisLocation(name)
 		keys = append(keys, key)
-		argv = append(argv, strconv.FormatFloat(quote.Price, 'f', -1, 64), string(blob), name, priceField, jsonField, seenField(priceField), seen)
+		argv = append(argv, strconv.FormatFloat(quote.Price, 'f', -1, 64), string(blob), name, priceField, jsonField, seenField(priceField), strconv.FormatInt(seen, 10), preserveArg, int64(ttl/time.Second))
+	}
+	if dropped > 0 {
+		log.Printf("currency store: dropped %d non-finite/non-positive/expired quote(s) from a batch of %d", dropped, len(q))
+	}
+	if len(kept) == 0 {
+		return nil, nil
 	}
 	keys = append(keys, keysSetKey)
-	argv = append(argv, int64(quoteHashTTL/time.Second))
 
 	res, err := upsertScript.Run(ctx, s.rdb, keys, argv...).Result()
 	if err != nil {
@@ -259,12 +323,14 @@ func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Q
 	changed := make(map[string]Quote, len(names))
 	for _, n := range names {
 		name, _ := n.(string)
-		changed[name] = q[name]
+		changed[name] = kept[name]
 	}
-	// Best-effort freshness marker — not part of the atomic step, a stale
-	// read of this one field isn't a correctness issue the way the price
-	// comparison above is.
-	s.rdb.Set(ctx, "currency:fetched_at", time.Now().Format(time.RFC3339), 0)
+	if !preserve {
+		// Best-effort freshness marker, bounded by the same TTL as the
+		// quotes themselves. A preserving rewrite is not a fetch and
+		// must not move it (apparent freshness).
+		s.rdb.Set(ctx, "currency:fetched_at", now.Format(time.RFC3339), quoteHashTTL)
+	}
 
 	s.recordHistory(ctx, changed)
 	return changed, nil
@@ -575,13 +641,41 @@ func (s *Store) All(ctx context.Context) (map[string]Quote, time.Time, error) {
 	return out, fetchedAt, err
 }
 
+// Keys lists the raw keys with a live quote, pruning set members whose
+// hash field has expired (the set itself has no TTL, the hashes do —
+// without pruning it would grow forever and report dead keys,
+// B2-P1-11). Existence is one pipelined round trip for the whole set.
 func (s *Store) Keys(ctx context.Context) ([]string, error) {
 	names, err := s.rdb.SMembers(ctx, keysSetKey).Result()
 	if err != nil {
 		return nil, fmt.Errorf("currency store: keys: %w", err)
 	}
-	sort.Strings(names)
-	return names, nil
+	if len(names) == 0 {
+		return names, nil
+	}
+	pipe := s.rdb.Pipeline()
+	cmds := make([]*redis.BoolCmd, len(names))
+	for i, name := range names {
+		redisKey, _, jsonField := s.redisLocation(name)
+		cmds[i] = pipe.HExists(ctx, redisKey, jsonField)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+		return nil, fmt.Errorf("currency store: keys prune check: %w", err)
+	}
+	live := names[:0]
+	var stale []any
+	for i, name := range names {
+		if ok, err := cmds[i].Result(); err == nil && ok {
+			live = append(live, name)
+		} else {
+			stale = append(stale, name)
+		}
+	}
+	if len(stale) > 0 {
+		s.rdb.SRem(ctx, keysSetKey, stale...)
+	}
+	sort.Strings(live)
+	return live, nil
 }
 
 func (s *Store) fetchedAt(ctx context.Context) (time.Time, error) {

@@ -98,17 +98,21 @@ func (a *usdtPegAdjustAgent) handleUpdate(ctx context.Context, data []byte) {
 		log.Printf("usdt-peg-adjuster: read %s: %v", usdtUSDPegKey, err)
 		return
 	}
-	if !ok || peg.Price <= 0 {
+	if !ok || !finiteQuote(peg) {
 		return // no live peg rate yet — never assume 1.0
 	}
 
 	derived := make(map[string]Quote, len(keys))
 	for _, k := range keys {
 		q, ok, err := a.store.Get(ctx, k)
-		if err != nil || !ok || q.Price <= 0 {
+		if err != nil || !ok || !finiteQuote(q) {
 			continue
 		}
 		derivedKey := k + "_usdadj"
+		// Apparent freshness (LAW-BASEPROG-CURRENCY-32): the derived
+		// quote inherits the oldest confirmation of its two inputs —
+		// recomputing it now does not make either input newer.
+		seen := oldestConfirmation(q, peg)
 		derived[derivedKey] = Quote{
 			Key: derivedKey,
 			// Toman is always a whole number in practice — see
@@ -116,25 +120,22 @@ func (a *usdtPegAdjustAgent) handleUpdate(ctx context.Context, data []byte) {
 			// peg rate like 0.9997 otherwise produces a long,
 			// never-otherwise-seen fractional result even from a
 			// clean integer input.
-			Price:     math.Round(q.Price / peg.Price),
-			Currency:  "IRT",
-			UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
-			Source:    "usdt-peg-adjust",
+			Price:      math.Round(q.Price / peg.Price),
+			Currency:   "IRT",
+			UpdatedAt:  derivedUpdatedAt(seen),
+			Source:     "usdt-peg-adjust",
+			ReceivedAt: seen,
 		}
 	}
 	if len(derived) == 0 {
 		return
 	}
-	changedOut, err := a.store.UpsertAll(ctx, derived)
+	changedOut, err := a.store.UpsertPreserving(ctx, derived)
 	if err != nil {
 		log.Printf("usdt-peg-adjuster: store: %v", err)
 		return
 	}
-	if a.publish != nil && len(changedOut) > 0 {
-		if data, err := json.Marshal(changedOut); err == nil {
-			a.publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(a.publish, changedOut)
 }
 
 // tetherTomanKeys returns every raw key currently cataloged as a

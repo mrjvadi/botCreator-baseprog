@@ -133,6 +133,9 @@ var validAggregates = map[string]bool{"average": true, "max": true, "min": true,
 // uppercase-ticker rule.
 var slugPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
+// currencyCodePattern is an ISO-4217-shaped unit code (IRT, USD, ...).
+var currencyCodePattern = regexp.MustCompile(`^[A-Z]{3}$`)
+
 // validateSymbol applies the same per-entry checks every write path
 // needs (a well-formed slug id; at least one source; each source has a
 // key; at least one alias; a recognized aggregate) — factored out so
@@ -146,32 +149,62 @@ func validateSymbol(sym SymbolRecord) (SymbolRecord, error) {
 	if slug == "" {
 		return sym, errors.New("missing \"symbol\"")
 	}
-	if !slugPattern.MatchString(slug) {
-		return sym, fmt.Errorf("%q: symbol must be lowercase letters, digits, \"-\" or \"_\" only", slug)
+	if len(slug) > 64 || !slugPattern.MatchString(slug) {
+		return sym, fmt.Errorf("%q: symbol must be at most 64 lowercase letters, digits, \"-\" or \"_\" only", slug)
 	}
-	if len(sym.Sources) == 0 {
-		return sym, fmt.Errorf("%q: no sources", slug)
+	// Bounded catalog writes (B2-P1-05): a record is a small curated
+	// mapping, never an unbounded upstream dump.
+	if len(sym.Sources) == 0 || len(sym.Sources) > 16 {
+		return sym, fmt.Errorf("%q: sources must number 1..16", slug)
 	}
-	if len(sym.Aliases) == 0 {
-		return sym, fmt.Errorf("%q: no aliases (need at least one label)", slug)
+	if len(sym.Aliases) == 0 || len(sym.Aliases) > 8 {
+		return sym, fmt.Errorf("%q: aliases must number 1..8 (need at least one label)", slug)
 	}
 	if agg := sym.EffectiveAggregate(); !validAggregates[agg] {
 		return sym, fmt.Errorf("%q: invalid aggregate %q (want average, max, min, or priority)", slug, agg)
 	}
+	if dc := strings.ToUpper(strings.TrimSpace(sym.DefaultCurrency)); dc != "" && !currencyCodePattern.MatchString(dc) {
+		return sym, fmt.Errorf("%q: invalid default_currency %q", slug, sym.DefaultCurrency)
+	}
+	seenKeys := make(map[string]bool, len(sym.Sources))
+	seenSources := make(map[string]bool, len(sym.Sources))
 	for j, src := range sym.Sources {
-		if src.Key == "" {
-			return sym, fmt.Errorf("%q: source %d: missing \"key\"", slug, j)
+		name := strings.ToLower(strings.TrimSpace(src.Source))
+		if name == "" || len(name) > 64 {
+			return sym, fmt.Errorf("%q: source %d: missing or oversized \"source\"", slug, j)
 		}
+		if src.Key == "" || len(src.Key) > 128 {
+			return sym, fmt.Errorf("%q: source %d: missing or oversized \"key\"", slug, j)
+		}
+		if cur := strings.ToUpper(strings.TrimSpace(src.Currency)); cur != "" && !currencyCodePattern.MatchString(cur) {
+			return sym, fmt.Errorf("%q: source %d: invalid currency %q", slug, j, src.Currency)
+		}
+		if seenKeys[src.Key] {
+			return sym, fmt.Errorf("%q: duplicate source key %q", slug, src.Key)
+		}
+		if seenSources[name] {
+			return sym, fmt.Errorf("%q: duplicate source %q", slug, name)
+		}
+		seenKeys[src.Key] = true
+		seenSources[name] = true
+		sym.Sources[j].Source = name
+		sym.Sources[j].Currency = strings.ToUpper(strings.TrimSpace(src.Currency))
 	}
 	for j, a := range sym.Aliases {
-		if strings.TrimSpace(a.Language) == "" {
-			return sym, fmt.Errorf("%q: alias %d: missing \"language\"", slug, j)
+		if strings.TrimSpace(a.Language) == "" || len(a.Language) > 16 {
+			return sym, fmt.Errorf("%q: alias %d: missing or oversized \"language\"", slug, j)
 		}
-		if len(a.Labels) == 0 {
-			return sym, fmt.Errorf("%q: alias %d (%s): no labels", slug, j, a.Language)
+		if len(a.Labels) == 0 || len(a.Labels) > 8 {
+			return sym, fmt.Errorf("%q: alias %d (%s): labels must number 1..8", slug, j, a.Language)
+		}
+		for _, label := range a.Labels {
+			if strings.TrimSpace(label) == "" || len(label) > 256 {
+				return sym, fmt.Errorf("%q: alias %d (%s): empty or oversized label", slug, j, a.Language)
+			}
 		}
 	}
 	sym.Symbol = slug
+	sym.DefaultCurrency = strings.ToUpper(strings.TrimSpace(sym.DefaultCurrency))
 	return sym, nil
 }
 

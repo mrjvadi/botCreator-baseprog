@@ -35,7 +35,7 @@ func TestQuoteJSONNeverCarriesSource(t *testing.T) {
 
 func TestQuoteUpdatedV1NeverCarriesSource(t *testing.T) {
 	var published [][]byte
-	publish := func(subject string, data []byte) { published = append(published, data) }
+	publish := func(subject string, data []byte) error { published = append(published, data); return nil }
 
 	publishQuoteUpdatedV1(publish, map[string]Quote{
 		"tabdeal_btcirt": {Key: "tabdeal_btcirt", Price: 100, Source: "tabdeal"},
@@ -53,7 +53,7 @@ func TestQuoteUpdatedV1NeverCarriesSource(t *testing.T) {
 
 func TestSymbolPriceChangedV1NeverCarriesSource(t *testing.T) {
 	var published [][]byte
-	publish := func(subject string, data []byte) { published = append(published, data) }
+	publish := func(subject string, data []byte) error { published = append(published, data); return nil }
 
 	sym := SymbolRecord{
 		Symbol:  "usd",

@@ -52,6 +52,26 @@ type coinmarketcapResponse struct {
 	} `json:"data"`
 }
 
+// httpClient returns the configured client with a redirect policy that
+// never carries the API key to another host: Go's default redirect
+// handling copies custom headers (only Authorization/Cookie are
+// stripped), so a redirect off the API host would leak
+// X-CMC_PRO_API_KEY (B2-P1-09). Same-host redirects keep working,
+// capped at 5.
+func (c *coinmarketcapClient) httpClient() *http.Client {
+	client := *c.http
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("coinmarketcap: too many redirects")
+		}
+		if req.URL.Host != via[0].URL.Host {
+			req.Header.Del("X-CMC_PRO_API_KEY")
+		}
+		return nil
+	}
+	return &client
+}
+
 func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
@@ -59,7 +79,7 @@ func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, e
 	}
 	req.Header.Set("X-CMC_PRO_API_KEY", c.apiKey)
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

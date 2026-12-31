@@ -29,9 +29,20 @@ func testServiceWithCatalog(t *testing.T, seed ...SymbolRecord) *Service {
 	return svc
 }
 
+// catalogWriteJSON marshals a record with the mandatory write guard
+// (reason + confirm) every catalog write now requires.
+func catalogWriteJSON(t *testing.T, rec SymbolRecord) []byte {
+	t.Helper()
+	body, err := json.Marshal(catalogWriteBody{SymbolRecord: rec, Reason: "test write", Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
 func TestSymbolCreateAddsLiveNoRestartNeeded(t *testing.T) {
 	svc := testServiceWithCatalog(t)
-	body, _ := json.Marshal(SymbolRecord{
+	body := catalogWriteJSON(t, SymbolRecord{
 		Symbol:  "bitcoin",
 		Aliases: []SymbolAlias{{Language: "fa", Labels: []string{"بیت‌کوین"}}},
 		Sources: []SymbolSource{{Source: "tgju", Key: "crypto-bitcoin", Currency: "USD"}},
@@ -69,7 +80,7 @@ func TestSymbolCreateAddsLiveNoRestartNeeded(t *testing.T) {
 
 func TestSymbolCreateRejectsDuplicate(t *testing.T) {
 	svc := testServiceWithCatalog(t, testBTCRecord())
-	body, _ := json.Marshal(testBTCRecord())
+	body := catalogWriteJSON(t, testBTCRecord())
 	_, err := svc.symbolCreate(context.Background(), body)
 	if !errors.Is(err, core.ErrBadRequest) {
 		t.Fatalf("err = %v, want core.ErrBadRequest for an already-existing symbol", err)
@@ -78,7 +89,7 @@ func TestSymbolCreateRejectsDuplicate(t *testing.T) {
 
 func TestSymbolCreateRejectsInvalidRecord(t *testing.T) {
 	svc := testServiceWithCatalog(t)
-	body, _ := json.Marshal(SymbolRecord{Symbol: "nope"}) // no sources, no aliases
+	body := catalogWriteJSON(t, SymbolRecord{Symbol: "nope"}) // no sources, no aliases
 	_, err := svc.symbolCreate(context.Background(), body)
 	if !errors.Is(err, core.ErrBadRequest) {
 		t.Fatalf("err = %v, want core.ErrBadRequest", err)
@@ -89,7 +100,7 @@ func TestSymbolUpdateChangesLiveAndPersisted(t *testing.T) {
 	svc := testServiceWithCatalog(t, testBTCRecord())
 	updated := testBTCRecord()
 	updated.Aggregate = "max"
-	body, _ := json.Marshal(updated)
+	body := catalogWriteJSON(t, updated)
 
 	if _, err := svc.symbolUpdate(context.Background(), body); err != nil {
 		t.Fatalf("symbolUpdate: %v", err)
@@ -105,7 +116,7 @@ func TestSymbolUpdateChangesLiveAndPersisted(t *testing.T) {
 
 func TestSymbolUpdateRejectsUnknown(t *testing.T) {
 	svc := testServiceWithCatalog(t)
-	body, _ := json.Marshal(testBTCRecord())
+	body := catalogWriteJSON(t, testBTCRecord())
 	_, err := svc.symbolUpdate(context.Background(), body)
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("err = %v, want core.ErrNotFound for a symbol that doesn't exist yet", err)
@@ -114,7 +125,7 @@ func TestSymbolUpdateRejectsUnknown(t *testing.T) {
 
 func TestSymbolDeleteRemovesLiveAndPersisted(t *testing.T) {
 	svc := testServiceWithCatalog(t, testBTCRecord())
-	body, _ := json.Marshal(map[string]string{"symbol": "btc", "reason": "test cleanup"})
+	body, _ := json.Marshal(map[string]any{"symbol": "btc", "reason": "test cleanup", "confirm": true})
 	if _, err := svc.symbolDelete(context.Background(), body); err != nil {
 		t.Fatalf("symbolDelete: %v", err)
 	}
@@ -139,7 +150,7 @@ func TestSymbolDeleteRequiresReason(t *testing.T) {
 
 func TestSymbolDeleteRejectsUnknown(t *testing.T) {
 	svc := testServiceWithCatalog(t)
-	body, _ := json.Marshal(map[string]string{"symbol": "nope", "reason": "test cleanup"})
+	body, _ := json.Marshal(map[string]any{"symbol": "nope", "reason": "test cleanup", "confirm": true})
 	_, err := svc.symbolDelete(context.Background(), body)
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("err = %v, want core.ErrNotFound", err)

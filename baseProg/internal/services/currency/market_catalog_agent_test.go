@@ -1,7 +1,6 @@
 package currency
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,18 +210,15 @@ func TestMarketSymbol_CuratedNamesCarryTheirUnit(t *testing.T) {
 func TestProductPriceAgent_PublishesOnBothSubjects(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[string]int{}
-	publish := func(subject string, data []byte) {
+	publish := func(subject string, data []byte) error {
 		mu.Lock()
 		seen[subject]++
 		mu.Unlock()
+		return nil
 	}
 
 	changed := map[string]Quote{"internal_vpn_direct": {Key: "internal_vpn_direct", Price: 8710, Currency: "IRT"}}
-	if publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			publish(subjectRawUpdated, data)
-		}
-	}
+	publishChanged(publish, changed)
 	publishQuoteUpdatedV1(publish, changed)
 
 	mu.Lock()

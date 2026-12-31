@@ -90,24 +90,39 @@ func (b *busWiring) drain() {
 	}
 }
 
-// publishFor returns service's signed event publisher. A subject
-// outside the service's edges is dropped and logged, never sent.
-func (b *busWiring) publishFor(service string) func(subject string, data []byte) {
+// publishForErr returns service's signed event publisher with the
+// failure reported to the caller: a lost publish is visible, never
+// silently swallowed (currency's Publisher contract, B2-P1-13). A
+// subject outside the service's edges is an error, never sent.
+func (b *busWiring) publishForErr(service string) func(subject string, data []byte) error {
 	if b == nil {
 		return nil
 	}
-	return func(subject string, data []byte) {
+	return func(subject string, data []byte) error {
 		if !busid.CanPublish(service, subject) {
-			log.Printf("publish %s as %s: no registered edge, dropped", subject, service)
-			return
+			return fmt.Errorf("publish %s as %s: no registered edge", subject, service)
 		}
 		msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
 		if err := b.signers[service].Sign(msg, subject, busid.Claims{}, 2*time.Minute); err != nil {
-			log.Printf("publish %s as %s: sign: %v", subject, service, err)
-			return
+			return fmt.Errorf("publish %s as %s: sign: %w", subject, service, err)
 		}
 		if err := b.conns[service].PublishMsg(msg); err != nil {
-			log.Printf("publish %s as %s: %v", subject, service, err)
+			return fmt.Errorf("publish %s as %s: %w", subject, service, err)
+		}
+		return nil
+	}
+}
+
+// publishFor is publishForErr for services whose Publisher shape does
+// not yet return an error: failures are logged here instead.
+func (b *busWiring) publishFor(service string) func(subject string, data []byte) {
+	publish := b.publishForErr(service)
+	if publish == nil {
+		return nil
+	}
+	return func(subject string, data []byte) {
+		if err := publish(subject, data); err != nil {
+			log.Printf("%v", err)
 		}
 	}
 }

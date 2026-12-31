@@ -92,6 +92,45 @@ func newHistoryCollection(ctx context.Context, db *mongo.Database) *mongo.Collec
 	return coll
 }
 
+// gramSymbolRecord is the curated TON symbol (LAW-BASEPROG-CURRENCY-26):
+// live Binance first, hourly CoinMarketCap as fallback, priority
+// aggregate so the hourly source never ages the live one. It is seeded
+// by code when absent — product pricing and the money path depend on
+// gram existing, and the auto catalog must never claim the id first
+// with a single coarse source (see quarantinedCryptoSlug). An existing
+// record is never overwritten: correcting a wrong one is an admin
+// catalog edit with actor/reason/confirm, not a silent boot rewrite.
+func gramSymbolRecord() SymbolRecord {
+	return SymbolRecord{
+		Symbol:          "gram",
+		Aggregate:       "priority",
+		DefaultCurrency: "IRT",
+		Aliases: []SymbolAlias{
+			{Language: "fa", Labels: []string{"گرم (تون‌کوین)"}},
+			{Language: "en", Labels: []string{"Gram (Toncoin)"}},
+		},
+		Sources: []SymbolSource{
+			{Source: "binance", Key: "binance_gramusdt", Currency: "USD"},
+			{Source: "coinmarketcap", Key: "coinmarketcap_gram", Currency: "USD"},
+		},
+	}
+}
+
+func ensureGramSymbol(catalog *SymbolStore, records []SymbolRecord) []SymbolRecord {
+	for _, rec := range records {
+		if rec.Symbol == "gram" {
+			return records
+		}
+	}
+	rec := gramSymbolRecord()
+	if err := catalog.Create(context.Background(), rec); err != nil {
+		log.Printf("currency: seeding gram symbol failed (%v) — TON rate stays unavailable until an admin creates it", err)
+		return records
+	}
+	log.Printf("currency: seeded curated gram symbol (binance_gramusdt priority, coinmarketcap_gram fallback)")
+	return append(records, rec)
+}
+
 func New(cfg Config) *Service {
 	// The store depends on Redis entirely, so a nil injected client
 	// (main.go's shared connect/ping already failed non-fatally) is
@@ -108,6 +147,7 @@ func New(cfg Config) *Service {
 		log.Printf("currency: catalog unavailable (%v); /symbol and /symbols will report no symbols until this is fixed", err)
 	} else {
 		log.Printf("currency: loaded %d symbols from Redis catalog", len(records))
+		records = ensureGramSymbol(catalog, records)
 	}
 	store := NewStore(cfg.Redis, newHistoryCollection(context.Background(), cfg.Mongo), records)
 
@@ -627,7 +667,7 @@ func (s *Service) providers(ctx context.Context, req []byte) ([]byte, error) {
 		out = append(out, entry{
 			ID: p.ID, Name: p.Name, Kind: p.Kind, Enabled: p.Enabled,
 			Status:       s.health.Status(id, snap),
-			LastActivity: snap.LastActivity, LastFailure: snap.LastFailure, LastError: snap.LastError,
+			LastActivity: snap.LastActivity, LastFailure: snap.LastFailure, LastError: sanitizeErrorText(snap.LastError),
 			LatencyMS: snap.LatencyMS, SuccessCount: snap.SuccessCount, ErrorCount: snap.ErrorCount,
 		})
 	}

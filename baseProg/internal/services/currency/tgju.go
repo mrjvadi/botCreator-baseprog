@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -53,12 +54,14 @@ type Quote struct {
 	Quality       string `json:"quality,omitempty"`
 	QualityReason string `json:"quality_reason,omitempty"`
 
-	// ReceivedAt is the Unix second this service last received (and
-	// thereby had confirmed) this price from its source, stamped by
-	// Store.UpsertAll on every delivery — including an unchanged price.
-	// It is the real-age signal LAW-BASEPROG-CURRENCY-31 gates the money
-	// path on; UpdatedAt alone cannot serve, since its meaning and zone
-	// differ per source. 0 means unknown (stored before this field).
+	// ReceivedAt is the Unix second the source last really confirmed
+	// this price: stamped by Store.UpsertAll on a real delivery
+	// (including an unchanged price), preserved — never advanced — by
+	// internal rewrites (carry-over, reassert, derived quotes inherit
+	// their oldest effective input) via Store.UpsertPreserving. It is
+	// the real-age signal LAW-BASEPROG-CURRENCY-31/32 gates the money
+	// path on; UpdatedAt alone cannot serve, since its meaning and
+	// zone differ per source. 0 means unknown age, never fresh.
 	ReceivedAt int64 `json:"received_at,omitempty"`
 }
 
@@ -224,8 +227,8 @@ func parseNumber(s string) (float64, bool) {
 		return 0, false
 	}
 	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, false
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false // ParseFloat accepts "NaN"/"+Inf" — never a price
 	}
 	return f, true
 }

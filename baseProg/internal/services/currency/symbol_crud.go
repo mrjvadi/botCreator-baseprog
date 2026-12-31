@@ -13,9 +13,11 @@ import (
 // endpoints (svc.v1.currency.symbol-create/-update/-delete/-get) — the
 // admin panel's full CRUD over the catalog, replacing the old add-only
 // symbol-define. They are internal endpoints: natsapi admits only a
-// signed admin-panel delegation with a non-readonly operator and
-// durable audit before/after (LAW-BASEPROG-INTERNAL-12), and delete
-// additionally requires a reason.
+// signed admin-panel delegation with a non-readonly operator (the
+// actor) and durable audit before/after (LAW-BASEPROG-INTERNAL-12).
+// Every catalog write additionally requires an explicit reason and
+// confirm=true in the body, and the record itself is size-capped by
+// validateSymbol — no actor, no reason, no confirm, no write.
 //
 // Every write here does the same three things: validate, tell
 // s.catalog (Redis) to do it, then synchronously refresh the in-memory
@@ -24,14 +26,33 @@ import (
 // needed. catalog_refresh_agent.go does the same refresh on a timer, for
 // changes made by another process.
 
-func (s *Service) symbolCreate(ctx context.Context, req []byte) ([]byte, error) {
-	var body SymbolRecord
+// catalogWriteBody is a catalog record plus the write guard fields.
+// Reason/Confirm are not part of the stored record.
+type catalogWriteBody struct {
+	SymbolRecord
+	Reason  string `json:"reason"`
+	Confirm bool   `json:"confirm"`
+}
+
+func decodeCatalogWrite(req []byte) (SymbolRecord, error) {
+	var body catalogWriteBody
 	if err := json.Unmarshal(req, &body); err != nil {
-		return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
+		return SymbolRecord{}, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 	}
-	rec, err := validateSymbol(body)
+	if body.Reason == "" || !body.Confirm {
+		return SymbolRecord{}, fmt.Errorf("%w: catalog write requires \"reason\" and \"confirm\":true", core.ErrBadRequest)
+	}
+	rec, err := validateSymbol(body.SymbolRecord)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+		return SymbolRecord{}, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+	}
+	return rec, nil
+}
+
+func (s *Service) symbolCreate(ctx context.Context, req []byte) ([]byte, error) {
+	rec, err := decodeCatalogWrite(req)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.catalog.Create(ctx, rec); err != nil {
 		if errors.Is(err, ErrSymbolAlreadyExists) {
@@ -46,13 +67,9 @@ func (s *Service) symbolCreate(ctx context.Context, req []byte) ([]byte, error) 
 }
 
 func (s *Service) symbolUpdate(ctx context.Context, req []byte) ([]byte, error) {
-	var body SymbolRecord
-	if err := json.Unmarshal(req, &body); err != nil {
-		return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
-	}
-	rec, err := validateSymbol(body)
+	rec, err := decodeCatalogWrite(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+		return nil, err
 	}
 	if err := s.catalog.Update(ctx, rec); err != nil {
 		if errors.Is(err, ErrSymbolNotFound) {
@@ -68,22 +85,24 @@ func (s *Service) symbolUpdate(ctx context.Context, req []byte) ([]byte, error) 
 
 func (s *Service) symbolDelete(ctx context.Context, req []byte) ([]byte, error) {
 	var body struct {
-		Symbol string `json:"symbol"`
-		Reason string `json:"reason"`
+		Symbol  string `json:"symbol"`
+		Reason  string `json:"reason"`
+		Confirm bool   `json:"confirm"`
 	}
-	if err := json.Unmarshal(req, &body); err != nil || body.Symbol == "" || body.Reason == "" {
-		return nil, fmt.Errorf("%w: body must be {\"symbol\":\"..\",\"reason\":\"..\"}", core.ErrBadRequest)
+	if err := json.Unmarshal(req, &body); err != nil || body.Symbol == "" || body.Reason == "" || !body.Confirm {
+		return nil, fmt.Errorf("%w: body must be {\"symbol\":\"..\",\"reason\":\"..\",\"confirm\":true}", core.ErrBadRequest)
 	}
-	if _, ok := s.symbolIndexSnapshot().find(body.Symbol); !ok {
+	rec, ok := s.symbolIndexSnapshot().find(body.Symbol)
+	if !ok {
 		return nil, fmt.Errorf("%w: symbol %q not found", core.ErrNotFound, body.Symbol)
 	}
-	if err := s.catalog.Delete(ctx, body.Symbol); err != nil {
+	if err := s.catalog.Delete(ctx, rec.Symbol); err != nil {
 		return nil, fmt.Errorf("delete: %w", err)
 	}
 	if err := s.refreshCatalog(ctx); err != nil {
 		return nil, fmt.Errorf("deleted, but refreshing the live index failed: %w", err)
 	}
-	return json.Marshal(map[string]any{"deleted": true, "symbol": body.Symbol})
+	return json.Marshal(map[string]any{"deleted": true, "symbol": rec.Symbol})
 }
 
 // symbolGet returns one full record (sources + aliases) — the admin

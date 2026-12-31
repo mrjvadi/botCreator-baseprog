@@ -90,8 +90,9 @@ func TestHandleEvent(t *testing.T) {
 		var subjects []string
 		a := &wallexWSAgent{
 			store: newTestStore(t),
-			publish: func(subject string, data []byte) {
+			publish: func(subject string, data []byte) error {
 				subjects = append(subjects, subject)
+				return nil
 			},
 		}
 		a.handleEvent(ctx, `["Broadcaster","all@price",{"symbol":"BTCUSDT","price":"64405.25","24h_ch":0.44}]`)

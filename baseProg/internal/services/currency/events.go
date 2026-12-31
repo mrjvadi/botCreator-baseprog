@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log"
+	"sort"
 	"strconv"
 	"time"
 )
@@ -72,25 +74,77 @@ type providerStatusChangedV1 struct {
 	To       string `json:"to"`
 }
 
+// maxQuotesPerPublish bounds one raw-updated message. An all-market
+// batch can change thousands of keys at once; one giant message blows
+// past NATS max payload and the whole batch is lost (B2-P1-13), so
+// changed quotes publish in bounded chunks and every failure is logged
+// with its subject instead of vanishing.
+const maxQuotesPerPublish = 200
+
+func chunkQuotes(changed map[string]Quote) []map[string]Quote {
+	if len(changed) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(changed))
+	for k := range changed {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var chunks []map[string]Quote
+	for start := 0; start < len(keys); start += maxQuotesPerPublish {
+		end := start + maxQuotesPerPublish
+		if end > len(keys) {
+			end = len(keys)
+		}
+		chunk := make(map[string]Quote, end-start)
+		for _, k := range keys[start:end] {
+			chunk[k] = changed[k]
+		}
+		chunks = append(chunks, chunk)
+	}
+	return chunks
+}
+
+// publishChanged publishes changed on the internal raw subject in
+// bounded chunks, logging (never swallowing) marshal/publish failures.
+func publishChanged(publish Publisher, changed map[string]Quote) {
+	if publish == nil || len(changed) == 0 {
+		return
+	}
+	for _, chunk := range chunkQuotes(changed) {
+		data, err := json.Marshal(chunk)
+		if err != nil {
+			log.Printf("currency: publish %s: marshal %d quotes: %v", subjectRawUpdated, len(chunk), err)
+			continue
+		}
+		if err := publish(subjectRawUpdated, data); err != nil {
+			log.Printf("currency: publish %s (%d quotes): %v", subjectRawUpdated, len(chunk), err)
+		}
+	}
+}
+
 // publishQuoteUpdatedV1 wraps changed and publishes it to
-// subjectRawQuoteV1, alongside (never instead of) the caller's existing
-// subjectRawUpdated publish. Mirrors the existing agents' "nil publish /
-// empty batch is a no-op, marshal errors are swallowed rather than
-// breaking ingestion" pattern exactly.
+// subjectRawQuoteV1 in the same bounded chunks, alongside (never
+// instead of) the caller's subjectRawUpdated publish.
 func publishQuoteUpdatedV1(publish Publisher, changed map[string]Quote) {
 	if publish == nil || len(changed) == 0 {
 		return
 	}
-	data, err := json.Marshal(quoteUpdatedV1{
-		EventID:       newEventID(),
-		SchemaVersion: eventSchemaVersion,
-		OccurredAt:    time.Now().UTC(),
-		Quotes:        changed,
-	})
-	if err != nil {
-		return
+	for _, chunk := range chunkQuotes(changed) {
+		data, err := json.Marshal(quoteUpdatedV1{
+			EventID:       newEventID(),
+			SchemaVersion: eventSchemaVersion,
+			OccurredAt:    time.Now().UTC(),
+			Quotes:        chunk,
+		})
+		if err != nil {
+			log.Printf("currency: publish %s: marshal %d quotes: %v", subjectRawQuoteV1, len(chunk), err)
+			continue
+		}
+		if err := publish(subjectRawQuoteV1, data); err != nil {
+			log.Printf("currency: publish %s (%d quotes): %v", subjectRawQuoteV1, len(chunk), err)
+		}
 	}
-	publish(subjectRawQuoteV1, data)
 }
 
 // symbolPriceChangedV1 is currency.symbol.price_changed.v1's payload —
@@ -163,7 +217,9 @@ func publishSymbolPriceChangedV1(publish Publisher, sym SymbolRecord, res aggreg
 	if err != nil {
 		return
 	}
-	publish(subjectSymbolPriceChangedV1, data)
+	if err := publish(subjectSymbolPriceChangedV1, data); err != nil {
+		log.Printf("currency: publish %s: %v", subjectSymbolPriceChangedV1, err)
+	}
 }
 
 // marshalEventV1 is the shared envelope-marshal step for events that

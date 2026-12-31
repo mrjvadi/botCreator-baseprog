@@ -23,7 +23,7 @@ func TestSnapshotAgentNoPublishSuppressesEvents(t *testing.T) {
 	a := &snapshotAgent{
 		name: "test-fetcher", providerID: "test", fetch: fetch, store: store,
 		interval: time.Minute, noPublish: true,
-		publish: func(subject string, data []byte) { published = append(published, subject) },
+		publish: func(subject string, data []byte) error { published = append(published, subject); return nil },
 		health:  health,
 	}
 	if err := a.Run(context.Background()); err != nil {
@@ -57,7 +57,7 @@ func TestSnapshotAgentPublishesByDefault(t *testing.T) {
 	a := &snapshotAgent{
 		name: "test-fetcher", providerID: "test", fetch: fetch, store: store,
 		interval: time.Minute,
-		publish:  func(subject string, data []byte) { published = append(published, subject) },
+		publish:  func(subject string, data []byte) error { published = append(published, subject); return nil },
 		health:   health,
 	}
 	if err := a.Run(context.Background()); err != nil {

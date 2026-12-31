@@ -259,7 +259,7 @@ func (a *marketCatalogAgent) Run(ctx context.Context) error {
 		log.Printf("currency: market-catalog-sync: created %d symbols but refreshing the index failed: %v", created, err)
 		return nil
 	}
-	if _, err := a.store.UpsertAll(ctx, carry); err != nil {
+	if _, err := a.store.UpsertPreserving(ctx, carry); err != nil {
 		log.Printf("currency: market-catalog-sync: created %d symbols but carrying their prices over failed: %v", created, err)
 		return nil
 	}

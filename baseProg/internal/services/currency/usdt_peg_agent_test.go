@@ -49,11 +49,12 @@ func TestUSDTPegAdjustHandleUpdate(t *testing.T) {
 	a := &usdtPegAdjustAgent{
 		svc:   svc,
 		store: svc.store,
-		publish: func(subject string, data []byte) {
+		publish: func(subject string, data []byte) error {
 			var m map[string]Quote
 			if err := json.Unmarshal(data, &m); err == nil {
 				published = append(published, m)
 			}
+			return nil
 		},
 	}
 	_ = rdb
