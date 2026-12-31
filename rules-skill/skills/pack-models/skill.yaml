@@ -1,0 +1,5 @@
+name: "pack_models"
+title: "pack-models — مدل‌های استفاده بسته"
+description: "مدل ربات تلگرام، مدل برنامه وب و پنل، مدل سرویس بک‌اند و مدل پروژه کامل چندبخشی و ترتیب خواندن اسکیل‌ها."
+category: "Creation"
+include_in_prompt: true

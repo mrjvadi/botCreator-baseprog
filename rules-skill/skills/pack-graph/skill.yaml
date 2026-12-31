@@ -1,0 +1,5 @@
+name: "pack_graph"
+title: "pack-graph — گراف مرکزی و برنامه گراف"
+description: "گراف مرکزی قوانین و اسکیل‌ها و پروژه‌ها: جست‌وجوی fa/en، افزودن گره و یال، بازسازی و اجرای برنامه گراف."
+category: "Creation"
+include_in_prompt: true

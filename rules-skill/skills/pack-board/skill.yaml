@@ -1,0 +1,5 @@
+name: "pack_board"
+title: "pack-board — هیئت مدیره بخش‌ها"
+description: "هیئت مدیره هر بخش: مدیر کل و مدیر بک‌اند و فرانت‌اند و ربات‌ها و پول و امنیت و محصول و پشتیبانی، با حدود اختیار."
+category: "Creation"
+include_in_prompt: true

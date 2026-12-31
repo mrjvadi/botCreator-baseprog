@@ -1,0 +1,307 @@
+# گراف پروژه
+
+- گره: 299
+- قانون: 287
+- اسکیل: 9
+- یال: 872
+
+## گره‌ها
+- `LAW-BASEPROG-CORE-01` (law) — قرارداد سرویس و endpoint یکسان برای هر دو transport
+- `LAW-BASEPROG-CORE-02` (law) — endpoint داخلی فقط NATS است و روی HTTP اصلاً route ندارد
+- `LAW-BASEPROG-CORE-03` (law) — خطای sentinel تنها قرارداد نگاشت وضعیت است
+- `LAW-BASEPROG-CORE-04` (law) — نقش پروسه: all/worker/api
+- `LAW-BASEPROG-CORE-07` (law) — corpus جوک فارسی با مجوز و provenance صریح
+- `LAW-BASEPROG-AGENT-01` (law) — ایجنت بلافاصله یک بار، بعد روی interval خودش
+- `LAW-BASEPROG-AGENT-02` (law) — trigger دستی غیرمسدودکننده و حداکثر یک اجرای معلق
+- `LAW-BASEPROG-AGENT-03` (law) — pause فقط اجرای بعدی را رد می‌کند، اجرای جاری را قطع نمی‌کند
+- `LAW-BASEPROG-HTTP-01` (law) — الگوی مسیر و healthz عمومی
+- `LAW-BASEPROG-HTTP-02` (law) — بدنه بر query مقدم است و سقف بدنه 1 مگابایت است
+- `LAW-BASEPROG-HTTP-03` (law) — شکل پاسخ و خطای HTTP
+- `LAW-BASEPROG-HTTP-04` (law) — ترتیب middleware: auth، بعد ratelimit، بعد metering
+- `LAW-BASEPROG-NATS-01` (law) — الگوی subject و نسخه
+- `LAW-BASEPROG-NATS-02` (law) — دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود
+- `LAW-BASEPROG-NATS-03` (law) — اتصال NATS اختیاری و هویت آن از فایل creds
+- `LAW-BASEPROG-NATS-04` (law) — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی
+- `LAW-BASEPROG-AUTH-01` (law) — credential فقط در هدر و پاسخ 401 یکسان
+- `LAW-BASEPROG-AUTH-02` (law) — scope کلید باید پیش از فروش بیرونی وجود داشته باشد؛ فعلاً فقط plan هست
+- `LAW-BASEPROG-AUTH-03` (law) — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است
+- `LAW-BASEPROG-AUTH-04` (law) — ترتیب حل کلید: Redis، بعد fallback استاتیک، با fail-closed روی خطا و revoke
+- `LAW-BASEPROG-AUTH-05` (law) — ساخت و لغو کلید runtime و اتمیک با Lua
+- `LAW-BASEPROG-QUOTA-01` (law) — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه
+- `LAW-BASEPROG-QUOTA-02` (law) — سه رفتار متفاوت هنگام نبود Redis یا plan ناشناخته
+- `LAW-BASEPROG-QUOTA-03` (law) — metering روزانه به‌ازای کلید و endpoint، بدون TTL و بدون اثر بر پاسخ
+- `LAW-BASEPROG-ADMIN-01` (law) — مرز پنل با baseProg فقط NATS است
+- `LAW-BASEPROG-ADMIN-02` (law) — دو فضای کلید جدا؛ کلید پنل با کلید مشتری قاطی نمی‌شود
+- `LAW-BASEPROG-ADMIN-03` (law) — احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد
+- `LAW-BASEPROG-ADMIN-04` (law) — probe وضعیت باید سلامت واقعی را از پاسخ خطا جدا کند
+- `LAW-BASEPROG-ADMIN-05` (law) — تاریخچه وضعیت فقط در حافظه و سقف‌دار است
+- `LAW-BASEPROG-ADMIN-06` (law) — فید رویداد فهرست ثابت subjectها با preview بریده است
+- `LAW-BASEPROG-ADMIN-07` (law) — trigger و pause و resume انتشار آتش‌وفراموش‌اند، نه تأیید اجرا
+- `LAW-BASEPROG-ADMIN-08` (law) — ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است
+- `LAW-BASEPROG-ADMIN-09` (law) — کلید خام مشتری فقط هنگام ساخت دیده می‌شود؛ فهرست فقط شناسه هش‌شده دارد
+- `LAW-BASEPROG-ADMIN-10` (law) — تنظیمات سرویس فقط‌خواندنی و عکس لحظه استارت است
+- `LAW-BASEPROG-ADMIN-11` (law) — کاتالوگ نماد currency از پنل زنده و بدون restart عوض می‌شود
+- `LAW-BASEPROG-ADMIN-12` (law) — دو شکل خطای NATS از هم جداست و قاطی نمی‌شود
+- `LAW-BASEPROG-ADMIN-13` (law) — subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد
+- `LAW-BASEPROG-ADMIN-14` (law) — عملیات ادمین باید audit log با هویت اپراتور داشته باشد
+- `LAW-BASEPROG-ADMIN-15` (law) — فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا
+- `LAW-BASEPROG-ADMIN-16` (law) — استقرار پنل secret را هرگز جابه‌جا نمی‌کند
+- `LAW-BASEPROG-ADMIN-17` (law) — صفحه پنل فارسی RTL و تک‌فایل embed شده است
+- `LAW-BASEPROG-ADMIN-18` (law) — قرارداد ریشه مخزن: دو ماژول، env جدا، secret بیرون از گیت
+- `LAW-BASEPROG-SAFEHTTP-01` (law) — تنها فچر مجاز URL کاربر، با سیاست ثابت
+- `LAW-BASEPROG-SAFEHTTP-02` (law) — آدرس خصوصی/رزروشده هم هنگام validate هم هنگام dial بسته است
+- `LAW-BASEPROG-SAFEHTTP-03` (law) — سقف حجم و وضعیت پاسخ فچر
+- `LAW-BASEPROG-SAFEHTTP-04` (law) — پرچم تست AllowPrivate و AllowAnyPort نباید در تولید قابل فعال‌سازی باشد
+- `LAW-BASEPROG-CONFIG-01` (law) — لایه‌بندی کانفیگ و اولویت env
+- `LAW-BASEPROG-CONFIG-02` (law) — خطای پارس کانفیگ باید بلند و مانع شروع گمراه‌کننده باشد
+- `LAW-BASEPROG-CONFIG-03` (law) — اعتبارسنجی مرکزی فقط 4 URL است؛ بقیه مال خود سرویس
+- `LAW-BASEPROG-CONFIG-04` (law) — کلاینت‌های مشترک یک بار ساخته می‌شوند و fatal یا degrade تصمیم هر سرویس است
+- `LAW-BASEPROG-CONFIG-05` (law) — secret در کانفیگ با ارجاع *_Env است، با یک استثنای مقدار مستقیم
+- `LAW-BASEPROG-CONFIG-06` (law) — پیش‌فرض‌های زیرساخت و سرویس‌ها در یک جا و enabled بودن پیش‌فرض
+- `LAW-BASEPROG-CONFIG-07` (law) — مقدار نامعتبر env نباید بی‌صدا پیش‌فرض شود
+- `LAW-BASEPROG-CONFIG-08` (law) — شکل کانفیگ سرویس و provider با composition
+- `LAW-BASEPROG-CONFIG-09` (law) — فایل‌های داده کانفیگ هرکدام قرارداد خودشان را دارند و با ری‌استارت اعمال می‌شوند
+- `LAW-BASEPROG-DEPLOY-01` (law) — ایمیج دو مرحله‌ای، باینری استاتیک، کاربر nonroot
+- `LAW-BASEPROG-DEPLOY-02` (law) — همه پورت‌های compose فقط روی localhost و سقف منابع هر سرویس
+- `LAW-BASEPROG-DEPLOY-03` (law) — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند
+- `LAW-BASEPROG-DEPLOY-04` (law) — دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند
+- `LAW-BASEPROG-DEPLOY-05` (law) — secret از git و docker و tar بیرون است
+- `LAW-BASEPROG-CURRENCY-01` (law) — دو سطح مجزا: مصرف‌کننده فقط نماد کانونیک
+- `LAW-BASEPROG-CURRENCY-02` (law) — هویت منبع هرگز به مصرف‌کننده نمی‌رسد
+- `LAW-BASEPROG-CURRENCY-03` (law) — کاتالوگ نمادها در Redis است، نه فایل YAML
+- `LAW-BASEPROG-CURRENCY-04` (law) — شکل نماد کانونیک و ترتیب منابع
+- `LAW-BASEPROG-CURRENCY-05` (law) — تجمیع: اول تبدیل واحد، بعد ترکیب
+- `LAW-BASEPROG-CURRENCY-06` (law) — حالت priority و بازگشت fail-open
+- `LAW-BASEPROG-CURRENCY-07` (law) — تبدیل واحد از هاب IRT با نرخ زنده خود پلتفرم
+- `LAW-BASEPROG-CURRENCY-08` (law) — واحد نامعلوم حدس زده نمی‌شود
+- `LAW-BASEPROG-CURRENCY-09` (law) — قیمت تومان/ریال در خروجی تجمیعی عدد صحیح است
+- `LAW-BASEPROG-CURRENCY-10` (law) — رجیستری منابع و خاموش/روشن کردن با config
+- `LAW-BASEPROG-CURRENCY-11` (law) — ایجنت‌های دریافت: snapshot دوره‌ای و WebSocket زنده
+- `LAW-BASEPROG-CURRENCY-12` (law) — نرمال‌سازی واحد در لحظه ورود، per-source
+- `LAW-BASEPROG-CURRENCY-13` (law) — کیفیت داده: حذف صفر/منفی، پرچم بقیه
+- `LAW-BASEPROG-CURRENCY-14` (law) — زمان quote باید منطقه زمانی و معنای یکسان داشته باشد
+- `LAW-BASEPROG-CURRENCY-15` (law) — سلامت منبع از فعالیت واقعی، با آستانه ضریبی
+- `LAW-BASEPROG-CURRENCY-16` (law) — store ردیس: نوشتن اتمیک، بدون TTL، کلیدها برای همیشه
+- `LAW-BASEPROG-CURRENCY-17` (law) — تاریخچه Mongo بهترین‌تلاش است و فقط تغییر ثبت می‌شود
+- `LAW-BASEPROG-CURRENCY-18` (law) — کندل‌ها: شکاف، شکاف می‌ماند
+- `LAW-BASEPROG-CURRENCY-19` (law) — نگهداری تاریخچه پلکانی و rollup ضدکرش
+- `LAW-BASEPROG-CURRENCY-20` (law) — رویداد price_changed فقط روی تغییر واقعی قیمت تجمیعی
+- `LAW-BASEPROG-CURRENCY-21` (law) — رویدادهای خام فقط داخلی‌اند و فقط تغییر را حمل می‌کنند
+- `LAW-BASEPROG-CURRENCY-22` (law) — نرخ‌های مشتق‌شده: peg تتر و وارون‌سازی فیات، بدون حدس
+- `LAW-BASEPROG-CURRENCY-23` (law) — کاتالوگ خودکار کریپتو و بازار: فقط ساختن، دست‌نزدن به curated
+- `LAW-BASEPROG-CURRENCY-24` (law) — قیمت محصول‌های خودمان از لنگر TON مشتق می‌شود
+- `LAW-BASEPROG-CURRENCY-25` (law) — خواندن عمومی گیت تازگی ندارد؛ مسیر پولی تابع USE-07 است
+- `LAW-BASEPROG-CURRENCY-26` (law) — نماد gram: منبع، واحد و تازگی
+- `LAW-BASEPROG-CURRENCY-27` (law) — خطاها صریح‌اند و جایگزین حدسی ندارند
+- `LAW-BASEPROG-CURRENCY-28` (law) — کلید منبع بیرونی فقط از env و نبودش تنزل آرام است
+- `LAW-BASEPROG-CURRENCY-29` (law) — نوشتن کاتالوگ فقط داخلی است و بلافاصله اثر می‌کند
+- `LAW-BASEPROG-CDN-01` (law) — دو مسیر جدا: metadata روی JSON، بایت روی listener خام
+- `LAW-BASEPROG-CDN-02` (law) — آپلود فقط با کلید مجاز، سرو عمومی با شناسه غیرقابل‌حدس
+- `LAW-BASEPROG-CDN-03` (law) — سقف حجم و رد فایل خالی در آپلود و fetch
+- `LAW-BASEPROG-CDN-04` (law) — Content-Type آپلود از بایت واقعی، نه ادعای کلاینت
+- `LAW-BASEPROG-CDN-05` (law) — سرو امن عمومی: nosniff و CSP sandbox و attachment و کش immutable
+- `LAW-BASEPROG-CDN-06` (law) — ضد traversal: فقط شناسه 32 hex به فایل‌سیستم می‌رسد
+- `LAW-BASEPROG-CDN-07` (law) — کش pull-through با کلید URL دقیق و بدون دانلود تکراری
+- `LAW-BASEPROG-CDN-08` (law) — fetch خارجی فقط از کلاینت SSRF-safe مشترک
+- `LAW-BASEPROG-CDN-09` (law) — مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد
+- `LAW-BASEPROG-CDN-10` (law) — ذخیره محلی دیسکی و fatal بودن نبود ذخیره
+- `LAW-BASEPROG-CHART-01` (law) — مصرف‌کننده فقط نماد می‌دهد، قیمت کار خود سرویس است
+- `LAW-BASEPROG-CHART-02` (law) — کش کوتاه و تک‌رندری هم‌زمان (singleflight)
+- `LAW-BASEPROG-CHART-03` (law) — variant جدا برای ارز/زبان/عنوان؛ فقط پیش‌فرض گرم نگه داشته می‌شود
+- `LAW-BASEPROG-CHART-04` (law) — اولویت درخواست زنده بر گرم‌کردن پس‌زمینه و سقف worker
+- `LAW-BASEPROG-CHART-05` (law) — قیمت ثابت یعنی بدون رستر، بدون رویداد
+- `LAW-BASEPROG-CHART-06` (law) — تصویر روی CDN مشترک، نه ذخیره خودش؛ نام فایل یکتا
+- `LAW-BASEPROG-CHART-07` (law) — مهلت حذف فایل جایگزین و بی‌کار و سقف صف حذف
+- `LAW-BASEPROG-CHART-08` (law) — مجموعه داغ بر اساس تقاضای اخیر
+- `LAW-BASEPROG-CHART-09` (law) — رندر SVG به PNG با resvg، بدون جا ماندن فایل، متن escape‌شده
+- `LAW-BASEPROG-CHART-10` (law) — آیکون best-effort، یک بار fetch، سقف 256KB، داخل SVG
+- `LAW-BASEPROG-CHART-11` (law) — گرم‌کردن پیش‌نمایش تلگرام قبل از تحویل، best-effort
+- `LAW-BASEPROG-CHART-12` (law) — سطح عملیاتی داخلی و تاریخ/عدد بومی کارت
+- `LAW-BASEPROG-TELEGRAM-02` (law) — نوتیفایر قیمت تک‌چت، بدون API خودش
+- `LAW-BASEPROG-TELEGRAM-03` (law) — خاموشی بی‌خطا در نبود پیکربندی
+- `LAW-BASEPROG-TELEGRAM-04` (law) — فقط نماد زیر نظر، رویداد خراب اشتراک را نمی‌کشد
+- `LAW-BASEPROG-TELEGRAM-05` (law) — ارسال فقط sendMessage با توکن در URL و پاسخ محدود
+- `LAW-BASEPROG-TELEGRAM-06` (law) — قالب پیام: برچسب و واحد و بازه روزانه و وقت تهران
+- `LAW-BASEPROG-TELEGRAM-07` (law) — اشتراک ماندگار رویدادی، نه poll
+- `LAW-BASEPROG-TELEGRAM-08` (law) — بدون ذخیره‌سازی و بدون وضعیت بین رویدادها
+- `LAW-BASEPROG-NEWS-01` (law) — کشف فقط در پس‌زمینه، خواندن فقط محلی
+- `LAW-BASEPROG-NEWS-02` (law) — انتخاب منبع و بازگشت به Hacker News
+- `LAW-BASEPROG-NEWS-03` (law) — فید فقط با enabled و انتخاب provider
+- `LAW-BASEPROG-NEWS-04` (law) — provider مجوزدار بدون کلید رد می‌شود
+- `LAW-BASEPROG-NEWS-05` (law) — سقف هر فید و شکل candidate
+- `LAW-BASEPROG-NEWS-06` (law) — Google News همان RSS است
+- `LAW-BASEPROG-NEWS-07` (law) — هویت مقاله از URL نرمال‌شده
+- `LAW-BASEPROG-NEWS-08` (law) — شکست جزئی provider چرخه را نمی‌کشد
+- `LAW-BASEPROG-NEWS-09` (law) — استخراج متن کامل با robots و ادب میزبان
+- `LAW-BASEPROG-NEWS-10` (law) — آستانه متن و دیوار پرداخت
+- `LAW-BASEPROG-NEWS-11` (law) — HTML ذخیره‌شده allowlist است
+- `LAW-BASEPROG-NEWS-12` (law) — همه گرفتن‌های خارجی از safehttp مشترک
+- `LAW-BASEPROG-NEWS-13` (law) — عکس فقط og:image و فقط برای extracted
+- `LAW-BASEPROG-NEWS-14` (law) — عکس با هش محتوا یکی می‌شود و کوچک می‌شود
+- `LAW-BASEPROG-NEWS-15` (law) — نگهداری عکس روزانه و جدا از متن
+- `LAW-BASEPROG-NEWS-16` (law) — ذخیره اتمیک و تشخیص تغییر
+- `LAW-BASEPROG-NEWS-17` (law) — فیلتر زبان و کشور و ناشر و وضعیت و تاریخ
+- `LAW-BASEPROG-NEWS-18` (law) — کش خواندن 10 ثانیه‌ای
+- `LAW-BASEPROG-NEWS-19` (law) — رویداد فقط summary تغییرکرده
+- `LAW-BASEPROG-NEWS-20` (law) — Hacker News فقط metadata
+- `LAW-BASEPROG-NEWS-21` (law) — خطای استخراج به مشتری نمی‌رسد
+- `LAW-BASEPROG-TRANSLATION-01` (law) — یک provider در هر استقرار، پیش‌فرض LibreTranslate
+- `LAW-BASEPROG-TRANSLATION-02` (law) — بدون تنظیم صریح، fail-closed
+- `LAW-BASEPROG-TRANSLATION-03` (law) — هیچ ذخیره پیش‌فرض و هیچ رویداد
+- `LAW-BASEPROG-TRANSLATION-04` (law) — متن و کلید در log و خطا و رویداد ممنوع
+- `LAW-BASEPROG-TRANSLATION-05` (law) — کش متن فقط با override صریح
+- `LAW-BASEPROG-TRANSLATION-06` (law) — شکل درخواست: دقیقاً یکی از text و texts
+- `LAW-BASEPROG-TRANSLATION-07` (law) — سقف اندازه و قطعه و UTF-8 قبل از provider
+- `LAW-BASEPROG-TRANSLATION-08` (law) — زبان مبدأ و مقصد
+- `LAW-BASEPROG-TRANSLATION-09` (law) — تشخیص زبان فقط از provider
+- `LAW-BASEPROG-TRANSLATION-10` (law) — DeepL تشخیص را با ترجمه به EN می‌گیرد
+- `LAW-BASEPROG-TRANSLATION-11` (law) — کلید google در query و دفاع در خطا
+- `LAW-BASEPROG-TRANSLATION-12` (law) — تلاش دوباره محدود و سقف پاسخ
+- `LAW-BASEPROG-TRANSLATION-13` (law) — فهرست زبان‌ها در حافظه کش می‌شود
+- `LAW-BASEPROG-TRANSLATION-14` (law) — پاسخ خالی provider یعنی پاسخ بد، جز LibreTranslate
+- `LAW-BASEPROG-DICTIONARY-01` (law) — منبع اصلی MediaWiki، fallback فقط انگلیسی
+- `LAW-BASEPROG-DICTIONARY-02` (law) — هرگز جایگزینی زبان دیگر
+- `LAW-BASEPROG-DICTIONARY-03` (law) — زبان‌ها از ثبت ثابت و فهرست استقرار
+- `LAW-BASEPROG-DICTIONARY-04` (law) — نرمال‌سازی واژه NFC و سقف 64
+- `LAW-BASEPROG-DICTIONARY-05` (law) — هویت entry از منبع و زبان و واژه و نقش
+- `LAW-BASEPROG-DICTIONARY-06` (law) — فقط متن ساده، بدون هیچ markup
+- `LAW-BASEPROG-DICTIONARY-07` (law) — مجوز و انتساب همراه مدخل
+- `LAW-BASEPROG-DICTIONARY-08` (law) — اول کش، بعد انبار، بعد provider زنده
+- `LAW-BASEPROG-DICTIONARY-09` (law) — کلید کش جدا برای نوع و زبان و provider
+- `LAW-BASEPROG-DICTIONARY-10` (law) — پیش‌گرم‌سازی فقط واژه‌های تنظیم‌شده
+- `LAW-BASEPROG-DICTIONARY-11` (law) — رویداد مدخل کاملِ تغییرکرده
+- `LAW-BASEPROG-DICTIONARY-12` (law) — جست‌وجو فقط عنوان و فقط mediawiki
+- `LAW-BASEPROG-DICTIONARY-13` (law) — related خالی خطا نیست، واژه ناشناخته 404 است
+- `LAW-BASEPROG-DICTIONARY-14` (law) — گرفتن provider محدود و تلاش دوباره
+- `LAW-BASEPROG-DICTIONARY-15` (law) — انبار Mongo با ایندکس واژه و زبان
+- `LAW-BASEPROG-MOVIES-01` (law) — منبع و شکل ingestion از TMDB
+- `LAW-BASEPROG-MOVIES-02` (law) — کلید TMDB و نبودنش
+- `LAW-BASEPROG-MOVIES-03` (law) — چرخه ایجنت، cursor و overlap
+- `LAW-BASEPROG-MOVIES-04` (law) — endpointها و شکل پاسخ
+- `LAW-BASEPROG-MOVIES-05` (law) — فیلتر و صفحه‌بندی list
+- `LAW-BASEPROG-MOVIES-06` (law) — جست‌وجو فقط محلی
+- `LAW-BASEPROG-MOVIES-07` (law) — کش لیست
+- `LAW-BASEPROG-MOVIES-08` (law) — تشخیص تغییر و رویداد
+- `LAW-BASEPROG-MOVIES-09` (law) — نرمال‌سازی و attribution
+- `LAW-BASEPROG-MOVIES-10` (law) — retry و سقف پاسخ TMDB
+- `LAW-BASEPROG-MUSIC-01` (law) — منبع و پنجره افزایشی
+- `LAW-BASEPROG-MUSIC-02` (law) — فعال‌سازی و User-Agent الزامی
+- `LAW-BASEPROG-MUSIC-03` (law) — cursor و overlap
+- `LAW-BASEPROG-MUSIC-04` (law) — endpointها و شکل پاسخ
+- `LAW-BASEPROG-MUSIC-05` (law) — شناسه MBID
+- `LAW-BASEPROG-MUSIC-06` (law) — فیلتر list
+- `LAW-BASEPROG-MUSIC-07` (law) — کاور فقط URL
+- `LAW-BASEPROG-MUSIC-08` (law) — کش و رویداد
+- `LAW-BASEPROG-MUSIC-09` (law) — نرمال‌سازی رکوردها
+- `LAW-BASEPROG-MUSIC-10` (law) — retry و سقف پاسخ MusicBrainz
+- `LAW-BASEPROG-JOKES-01` (law) — سه منبع، بدون کلید
+- `LAW-BASEPROG-JOKES-02` (law) — داده محلی corpus
+- `LAW-BASEPROG-JOKES-03` (law) — JokeAPI
+- `LAW-BASEPROG-JOKES-04` (law) — icanhazdadjoke
+- `LAW-BASEPROG-JOKES-05` (law) — شناسه محتوایی و دیدوپ
+- `LAW-BASEPROG-JOKES-06` (law) — دروازه ایمنی و پذیرش
+- `LAW-BASEPROG-JOKES-07` (law) — endpointها و شکل پاسخ
+- `LAW-BASEPROG-JOKES-08` (law) — search روی Elasticsearch، بقیه روی Mongo
+- `LAW-BASEPROG-JOKES-09` (law) — چرخه sync و رویداد
+- `LAW-BASEPROG-JOKES-10` (law) — کش random/search
+- `LAW-BASEPROG-FORTUNE-01` (law) — منبع گنجور، بدون کلید و بدون داده محلی
+- `LAW-BASEPROG-FORTUNE-02` (law) — فقط متن اصیل، بدون تفسیر
+- `LAW-BASEPROG-FORTUNE-03` (law) — disclaimer اجباری
+- `LAW-BASEPROG-FORTUNE-04` (law) — endpointها و شکل پاسخ
+- `LAW-BASEPROG-FORTUNE-05` (law) — انتخاب تصادفی بی‌طرف
+- `LAW-BASEPROG-FORTUNE-06` (law) — انتخاب روزانه دترمینیستیک تهران
+- `LAW-BASEPROG-FORTUNE-07` (law) — چرخه sync و بودجه زمانی جدا
+- `LAW-BASEPROG-FORTUNE-08` (law) — تشخیص تغییر، کش و رویداد
+- `LAW-BASEPROG-FORTUNE-09` (law) — یکتایی order و poem_id
+- `LAW-BASEPROG-WEATHER-01` (law) — درخواست‌محور، بدون ایجنت و رویداد و Mongo
+- `LAW-BASEPROG-WEATHER-02` (law) — منبع بدون کلید
+- `LAW-BASEPROG-WEATHER-03` (law) — endpointها و ثبت مشروط air-quality
+- `LAW-BASEPROG-WEATHER-04` (law) — geocode
+- `LAW-BASEPROG-WEATHER-05` (law) — تعیین مکان
+- `LAW-BASEPROG-WEATHER-06` (law) — واحدها و timezone صریح
+- `LAW-BASEPROG-WEATHER-07` (law) — شکل پاسخ current/forecast/air-quality و disclaimer
+- `LAW-BASEPROG-WEATHER-08` (law) — سقف forecast و allow-list فیلدها
+- `LAW-BASEPROG-WEATHER-09` (law) — کش fail-open با TTL ثابت
+- `LAW-BASEPROG-WEATHER-10` (law) — retry و نگاشت خطای provider
+- `LAW-BASEPROG-USE-01` (law) — baseprog خانه مشترک همه پروژه‌های مالک است؛ نیاز مشترک یک بار آنجا ساخته می‌شود
+- `LAW-BASEPROG-USE-02` (law) — استفاده فقط طبق قرارداد مصوب: هر سرویس و پروژه از baseprog فقط از مسیر مجاز استفاده می‌کند
+- `LAW-BASEPROG-USE-03` (law) — قرارداد مصرف‌کننده نسخه‌دار است و این چرخه روی نسخه 1 قفل است
+- `LAW-BASEPROG-USE-04` (law) — هویت مصرف‌کننده فقط از credential خودش می‌آید، هرگز از بدنه درخواست
+- `LAW-BASEPROG-USE-05` (law) — سهمیه و scope هر مصرف‌کننده جدا، صریح و پیش‌فرض بسته است
+- `LAW-BASEPROG-USE-06` (law) — کلید API مصرف‌کننده: فقط هدر، فقط هش در ذخیره، ساخت و لغو حسابرسی‌پذیر
+- `LAW-BASEPROG-USE-07` (law) — نرخ TON در مسیر پولی با کهنگی بیش از 5 دقیقه fail-closed است
+- `LAW-BASEPROG-USE-08` (law) — دور زدن baseprog ممنوع: نه Redis و Mongo و منبع بیرونی مستقیم، نه کپی قانون در مصرف‌کننده
+- `LAW-BASEPROG-USE-09` (law) — مصرف‌کننده تازه اول سند استفاده و قوانین نسخه و رجیستری انتشار را می‌خواند
+- `LAW-BASEPROG-USE-10` (law) — انتشار قانون: هر قانون مصوب به همه پروژه‌های استفاده‌کننده داده و در آن‌ها اعمال می‌شود
+- `LAW-BASEPROG-USE-11` (law) — قوانین نسخه 1 جدا نگه داشته می‌شوند و تاریخچه هیچ نسخه‌ای پاک نمی‌شود
+- `LAW-BASEPROG-TELEGRAM-09` (law) — بخش اکانت‌های تلگرامی داخل baseprog است و مصرف‌کننده فقط نتیجه مجاز می‌گیرد
+- `LAW-BASEPROG-TELEGRAM-10` (law) — credential و session اکانت هرگز متن ساده و هرگز بیرون مسیر مجاز baseprog نمی‌رود
+- `LAW-BASEPROG-TELEGRAM-11` (law) — اجاره اختصاصی اکانت: یک سرویس تا آزادسازی مالک یا همان سرویس مالک اجاره است
+- `LAW-BASEPROG-TELEGRAM-12` (law) — اجاره مدت‌دار اکانت شروع و پایان دارد و در پایان خودکار آزاد می‌شود
+- `LAW-BASEPROG-TELEGRAM-13` (law) — واگذاری هم‌زمان یک اکانت ممنوع است؛ درخواست دوم رد یا صف می‌شود
+- `LAW-BASEPROG-TELEGRAM-14` (law) — چرخه اجاره: رزرو، تحویل، تمدید پیش از انقضا، لغو، انقضا و قطع گیرنده قبلی
+- `LAW-BASEPROG-TELEGRAM-15` (law) — تحویل امن اکانت: امن‌سازی نشست پیش از واگذاری بعدی و هویت گیرنده از credential خودش
+- `LAW-BASEPROG-TELEGRAM-16` (law) — سابقه حسابرسی اکانت و اجاره کامل و دست‌نخورده می‌ماند
+- `LAW-BASEPROG-TRAFFIC-01` (law) — مصرف ترافیک هر پروژه جدا، دانلود و آپلود جدا
+- `LAW-BASEPROG-TRAFFIC-02` (law) — بایت شمرده‌شده payload واقعی هر leg است؛ سربار پروتکل شمرده نمی‌شود
+- `LAW-BASEPROG-TRAFFIC-03` (law) — دانلود بیرونی و تحویل به پروژه دو leg جدا هستند و هر leg فقط یک بار شمرده می‌شود
+- `LAW-BASEPROG-TRAFFIC-04` (law) — نسبت دادن فقط از هویت credential است، نه ادعای بدنه
+- `LAW-BASEPROG-TRAFFIC-05` (law) — هویت پروژه و instance در credential و context هر دو transport و مالک فایل CDN
+- `LAW-BASEPROG-TRAFFIC-06` (law) — اندازه‌گیری بایت در همه مسیرها: HTTP و NATS و CDN خام و فچ و آپلود بیرونی
+- `LAW-BASEPROG-TRAFFIC-07` (law) — سابقه حسابرسی هر عملیات و گزارش تجمیعی با شناسه یکتا
+- `LAW-BASEPROG-TRAFFIC-08` (law) — پروژه فقط مصرف خودش را می‌بیند و گزارش مصرف حق اوست
+- `LAW-BASEPROG-TRAFFIC-09` (law) — قرارداد رسمی خواندن مصرف و گزارش دوره‌ای
+- `LAW-BASEPROG-TRAFFIC-10` (law) — یک مصرف، یک بار و یک جا کسر می‌شود: موجودی مشترک CreatorBot
+- `LAW-BASEPROG-TRAFFIC-11` (law) — ارسال گزارش با outbox ماندگار، تأیید و تطبیق
+- `LAW-BASEPROG-TRAFFIC-12` (law) — موجودی ناکافی fail-closed است: رزرو پیش از مصرف و قطع در سقف
+- `LAW-BASEPROG-TRAFFIC-13` (law) — قانون ترافیک در نسخه جاری قرارداد استفاده و تابع انتشار است
+- `LAW-BASEPROG-STT-01` (law) — تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است
+- `LAW-BASEPROG-STT-02` (law) — موتور پیش‌فرض فارسی TinyASR مدل fa است؛ faster-whisper-small پیش‌فرض فارسی نیست
+- `LAW-BASEPROG-STT-03` (law) — مجوز GPL بایندینگ پایتون: فقط سرویس مرکزی، هرگز کانتینر مشتری
+- `LAW-BASEPROG-STT-04` (law) — حریم خصوصی ویس: فقط همان درخواست، بعد حذف؛ روی سرور مشتری نمی‌نشیند
+- `LAW-BASEPROG-STT-05` (law) — موازی‌سازی با worker جدا: threads=1 و تعداد worker برابر هسته واقعی
+- `LAW-BASEPROG-STT-06` (law) — سهمیه و هویت و کسر اتمیک پیش از تبدیل، fail-closed
+- `LAW-BASEPROG-STT-07` (law) — قرارداد رسمی NATS و شکل پاسخ و خطا و timeout
+- `LAW-BASEPROG-STT-08` (law) — فرایند worker و صف محدود و حذف اثبات‌پذیر ویس
+- `LAW-BASEPROG-STT-09` (law) — مدل با هش pinشده و نسخه و سند مجوز هر جزء
+- `LAW-BASEPROG-STT-10` (law) — سازوکار سهمیه و رزرو و گزارش ترافیک تبدیل
+- `LAW-BASEPROG-STT-11` (law) — تست فارسی و معیار پذیرش و بازرس پیش از روشن‌شدن
+- `LAW-BASEPROG-STT-12` (law) — ورود به گراف و سند استفاده و نسخه جاری و انتشار به مصرف‌کننده‌ها
+- `LAW-BASEPROG-INTERNAL-01` (law) — ارتباط داخلی سرویس‌ها مجاز و لازم است؛ فقط روی نقشه یال‌های مجاز (internal service communication, music to stt)
+- `LAW-BASEPROG-INTERNAL-02` (law) — مسیر داخلی از مصرف‌کننده بیرونی جداست؛ subject و endpoint داخلی برای بیرونی باز نیست
+- `LAW-BASEPROG-INTERNAL-03` (law) — هویت داخلی واقعی با creds هر سرویس و ACL سمت سرور؛ پرچم Internal و ادعای بدنه هویت نیست
+- `LAW-BASEPROG-INTERNAL-04` (law) — کمترین اجازه روی هر یال: جهت و عمل مشخص، پیش‌فرض بسته
+- `LAW-BASEPROG-INTERNAL-05` (law) — زنجیره داخلی راه دور زدن مجوز و سهمیه و ترافیک نیست؛ مصرف نهایی یک بار به آغازگر نسبت داده می‌شود
+- `LAW-BASEPROG-INTERNAL-06` (law) — هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه
+- `LAW-BASEPROG-INTERNAL-07` (law) — خطا و تازگی در زنجیره: عدد حدسی ممنوع، خطا طبق قرارداد، مسیر پولی fail-closed
+- `LAW-BASEPROG-INTERNAL-08` (law) — یال داخل‌پروسه‌ای هم یال است: closure مستقیم جای قرارداد و چک را نمی‌گیرد
+- `LAW-BASEPROG-INTERNAL-09` (law) — یال تازه اول قانون و گراف، بعد کد؛ نقشه و ACL و تست منفی با هم حرکت می‌کنند
+- `LAW-BASEPROG-INTERNAL-10` (law) — یال موزیک به تبدیل صدا از حالا قانون دارد و تا ساخته‌شدن سرویس، زنده فرض نمی‌شود
+- `LAW-BASEPROG-API-01` (law) — ارکستر OTP با کلید مشتری و جایگزینی کانال
+- `LAW-BASEPROG-API-02` (law) — ایمیل تراکنشی مشترک با دامنه تأییدشده و سرکوب آدرس بد
+- `LAW-BASEPROG-API-03` (law) — درگاه هوش مصنوعی متنی با مدل پیش‌فرض ارزان و سقف سخت هزینه
+- `LAW-BASEPROG-API-04` (law) — متن به گفتار فارسی با صدای مجاز و سهمیه نویسه
+- `LAW-BASEPROG-API-05` (law) — OCR متصل به فایل cdn با سهمیه واحد و حذف روشن
+- `LAW-BASEPROG-API-06` (law) — امتیاز ریسک ثبت‌نام از ایمیل و شماره و IP، بدون مسدودسازی تک‌نشانه
+- `LAW-BASEPROG-API-07` (law) — جعبه‌ابزار قطعی ایرانی و تقویم شمسی داخل اشتراک پایه
+- `LAW-BASEPROG-API-08` (law) — لینک کوتاه و QR پویا روی دامنه خود مالک با ضد فیشینگ
+- `LAW-BASEPROG-API-09` (law) — تبدیل فایل و رسانه و PDF و اسکرین‌شات با موتور خود baseprog
+- `LAW-BASEPROG-API-10` (law) — داده ورزشی زنده با کش مشترک و بدون odds
+- `LAW-BASEPROG-API-11` (law) — API امتیاز آنتی‌اسپم گروه تلگرام با دلیل و راه اعتراض
+- `LAW-BASEPROG-API-12` (law) — نقشه و آدرس خودمیزبان و ایرانی با کلید مشتری، در باندل داده محلی
+- `LAW-BASEPROG-API-13` (law) — ارتقای currency و chart: تاریخچه تمیز و هشدار و وب‌هوک با زمان و منبع هر قیمت
+- `LAW-BASEPROG-API-14` (law) — ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع
+- `LAW-BASEPROG-API-15` (law) — ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather
+- `LAW-BASEPROG-API-16` (law) — صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره
+- `registry` (registry) — laws
+- `usage-contract` (doc) — سند رسمی قرارداد استفاده از baseprog
+- `version-1` (version) — قوانین نسخه 1
+- `pack-board` (skill) — pack-board
+- `pack-court` (skill) — pack-court
+- `pack-graph` (skill) — pack-graph
+- `pack-inspector` (skill) — pack-inspector
+- `pack-models` (skill) — pack-models
+- `pack-project-onboarding` (skill) — pack-project-onboarding
+- `pack-rules` (skill) — pack-rules
+- `pack-secretaries` (skill) — pack-secretaries
+- `pack-specialists` (skill) — pack-specialists

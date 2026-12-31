@@ -1,0 +1,5 @@
+name: "pack_court"
+title: "pack-court — دادگاه پروژه"
+description: "دادگاه کامل: قاضی ارشد قوانین، قاضی بک‌اند و فرانت‌اند و ربات، هیئت 24 نفره، رای و dissent، اعمال در همان چرخه."
+category: "Creation"
+include_in_prompt: true

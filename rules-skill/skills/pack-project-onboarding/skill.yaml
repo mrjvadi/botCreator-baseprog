@@ -1,0 +1,5 @@
+name: "pack_project_onboarding"
+title: "pack-project-onboarding — دادن بسته به پروژه تازه"
+description: "چطور پروژه یا ربات تازه این بسته را می‌گیرد: بیس مشترک، بخش خاص پروژه، ثبت در گراف، چک‌لیست شروع و پایان."
+category: "Creation"
+include_in_prompt: true

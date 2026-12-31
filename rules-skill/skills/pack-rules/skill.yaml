@@ -1,0 +1,5 @@
+name: "pack_rules"
+title: "pack-rules — قوانین مشترک همه پروژه‌ها"
+description: "قوانین مشترک و خاص پروژه: خواندن گراف و قوانین قبل از هر کار، ثبت قانون تازه، no-gap و هماهنگی وب و بک‌اند و ربات."
+category: "Creation"
+include_in_prompt: true

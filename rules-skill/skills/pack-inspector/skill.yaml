@@ -1,0 +1,5 @@
+name: "pack_inspector"
+title: "pack-inspector — دروازه بازرس"
+description: "بازرس با 10 تا 15 متخصص بعد از هر بخش: کل پروژه، تست، دیتابیس، اتصال بیرونی، تکرار و بهینه بودن، تا تایید."
+category: "Creation"
+include_in_prompt: true

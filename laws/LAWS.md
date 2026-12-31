@@ -1,0 +1,3521 @@
+# رجیستری قوانین baseprog — نسخه 1
+
+## پروفایل پروژه
+- نام پروژه: baseprog (botCreator-baseprog) — خانه مشترک سرویس‌های همه پروژه‌های مالک
+- مدل: پروژه کامل چندبخشی؛ 13 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده) و پنل عملیات جدا baseprog-admin
+- زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
+- مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
+- شمار قوانین این رجیستری: 287 قانون؛ 245 approved و 42 draft. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
+
+## ترتیب خواندن
+1. laws/PROJECT.md — برگه پروژه و وضعیت واقعی 13 سرویس
+2. laws/USAGE.md — سند رسمی قرارداد استفاده و قوانین نسخه 1
+3. همین رجیستری laws/LAWS.md — متن حاکم هر قانون
+4. laws/PROPAGATION.md — وضعیت اعمال نسخه 1 در هر گیرنده
+5. laws/reports/ — گزارش منشی‌ها و دادگاه‌ها و تصمیم‌های مالک و نقص‌ها
+6. گراف laws/GRAPH.md و laws/GRAPH.json — پرس‌وجوی fa/en پیش از هر کار
+
+## فهرست قوانین
+- LAW-BASEPROG-CORE-01 — قرارداد سرویس و endpoint یکسان برای هر دو transport — approved
+- LAW-BASEPROG-CORE-02 — endpoint داخلی فقط NATS است و روی HTTP اصلاً route ندارد — approved
+- LAW-BASEPROG-CORE-03 — خطای sentinel تنها قرارداد نگاشت وضعیت است — approved
+- LAW-BASEPROG-CORE-04 — نقش پروسه: all/worker/api — approved
+- LAW-BASEPROG-CORE-07 — corpus جوک فارسی با مجوز و provenance صریح — approved
+- LAW-BASEPROG-AGENT-01 — ایجنت بلافاصله یک بار، بعد روی interval خودش — approved
+- LAW-BASEPROG-AGENT-02 — trigger دستی غیرمسدودکننده و حداکثر یک اجرای معلق — approved
+- LAW-BASEPROG-AGENT-03 — pause فقط اجرای بعدی را رد می‌کند، اجرای جاری را قطع نمی‌کند — approved
+- LAW-BASEPROG-HTTP-01 — الگوی مسیر و healthz عمومی — approved
+- LAW-BASEPROG-HTTP-02 — بدنه بر query مقدم است و سقف بدنه 1 مگابایت است — approved
+- LAW-BASEPROG-HTTP-03 — شکل پاسخ و خطای HTTP — approved
+- LAW-BASEPROG-HTTP-04 — ترتیب middleware: auth، بعد ratelimit، بعد metering — approved
+- LAW-BASEPROG-NATS-01 — الگوی subject و نسخه — approved
+- LAW-BASEPROG-NATS-02 — دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود — approved
+- LAW-BASEPROG-NATS-03 — اتصال NATS اختیاری و هویت آن از فایل creds — approved
+- LAW-BASEPROG-NATS-04 — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی — draft
+- LAW-BASEPROG-AUTH-01 — credential فقط در هدر و پاسخ 401 یکسان — approved
+- LAW-BASEPROG-AUTH-02 — scope کلید باید پیش از فروش بیرونی وجود داشته باشد؛ فعلاً فقط plan هست — draft
+- LAW-BASEPROG-AUTH-03 — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است — approved
+- LAW-BASEPROG-AUTH-04 — ترتیب حل کلید: Redis، بعد fallback استاتیک، با fail-closed روی خطا و revoke — approved
+- LAW-BASEPROG-AUTH-05 — ساخت و لغو کلید runtime و اتمیک با Lua — approved
+- LAW-BASEPROG-QUOTA-01 — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه — approved
+- LAW-BASEPROG-QUOTA-02 — سه رفتار متفاوت هنگام نبود Redis یا plan ناشناخته — draft
+- LAW-BASEPROG-QUOTA-03 — metering روزانه به‌ازای کلید و endpoint، بدون TTL و بدون اثر بر پاسخ — approved
+- LAW-BASEPROG-ADMIN-01 — مرز پنل با baseProg فقط NATS است — approved
+- LAW-BASEPROG-ADMIN-02 — دو فضای کلید جدا؛ کلید پنل با کلید مشتری قاطی نمی‌شود — approved
+- LAW-BASEPROG-ADMIN-03 — احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد — approved
+- LAW-BASEPROG-ADMIN-04 — probe وضعیت باید سلامت واقعی را از پاسخ خطا جدا کند — draft
+- LAW-BASEPROG-ADMIN-05 — تاریخچه وضعیت فقط در حافظه و سقف‌دار است — approved
+- LAW-BASEPROG-ADMIN-06 — فید رویداد فهرست ثابت subjectها با preview بریده است — approved
+- LAW-BASEPROG-ADMIN-07 — trigger و pause و resume انتشار آتش‌وفراموش‌اند، نه تأیید اجرا — approved
+- LAW-BASEPROG-ADMIN-08 — ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است — approved
+- LAW-BASEPROG-ADMIN-09 — کلید خام مشتری فقط هنگام ساخت دیده می‌شود؛ فهرست فقط شناسه هش‌شده دارد — approved
+- LAW-BASEPROG-ADMIN-10 — تنظیمات سرویس فقط‌خواندنی و عکس لحظه استارت است — approved
+- LAW-BASEPROG-ADMIN-11 — کاتالوگ نماد currency از پنل زنده و بدون restart عوض می‌شود — approved
+- LAW-BASEPROG-ADMIN-12 — دو شکل خطای NATS از هم جداست و قاطی نمی‌شود — approved
+- LAW-BASEPROG-ADMIN-13 — subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد — approved
+- LAW-BASEPROG-ADMIN-14 — عملیات ادمین باید audit log با هویت اپراتور داشته باشد — draft
+- LAW-BASEPROG-ADMIN-15 — فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا — approved
+- LAW-BASEPROG-ADMIN-16 — استقرار پنل secret را هرگز جابه‌جا نمی‌کند — approved
+- LAW-BASEPROG-ADMIN-17 — صفحه پنل فارسی RTL و تک‌فایل embed شده است — approved
+- LAW-BASEPROG-ADMIN-18 — قرارداد ریشه مخزن: دو ماژول، env جدا، secret بیرون از گیت — approved
+- LAW-BASEPROG-SAFEHTTP-01 — تنها فچر مجاز URL کاربر، با سیاست ثابت — approved
+- LAW-BASEPROG-SAFEHTTP-02 — آدرس خصوصی/رزروشده هم هنگام validate هم هنگام dial بسته است — approved
+- LAW-BASEPROG-SAFEHTTP-03 — سقف حجم و وضعیت پاسخ فچر — approved
+- LAW-BASEPROG-SAFEHTTP-04 — پرچم تست AllowPrivate و AllowAnyPort نباید در تولید قابل فعال‌سازی باشد — approved
+- LAW-BASEPROG-CONFIG-01 — لایه‌بندی کانفیگ و اولویت env — approved
+- LAW-BASEPROG-CONFIG-02 — خطای پارس کانفیگ باید بلند و مانع شروع گمراه‌کننده باشد — approved
+- LAW-BASEPROG-CONFIG-03 — اعتبارسنجی مرکزی فقط 4 URL است؛ بقیه مال خود سرویس — approved
+- LAW-BASEPROG-CONFIG-04 — کلاینت‌های مشترک یک بار ساخته می‌شوند و fatal یا degrade تصمیم هر سرویس است — approved
+- LAW-BASEPROG-CONFIG-05 — secret در کانفیگ با ارجاع *_Env است، با یک استثنای مقدار مستقیم — approved
+- LAW-BASEPROG-CONFIG-06 — پیش‌فرض‌های زیرساخت و سرویس‌ها در یک جا و enabled بودن پیش‌فرض — approved
+- LAW-BASEPROG-CONFIG-07 — مقدار نامعتبر env نباید بی‌صدا پیش‌فرض شود — approved
+- LAW-BASEPROG-CONFIG-08 — شکل کانفیگ سرویس و provider با composition — approved
+- LAW-BASEPROG-CONFIG-09 — فایل‌های داده کانفیگ هرکدام قرارداد خودشان را دارند و با ری‌استارت اعمال می‌شوند — approved
+- LAW-BASEPROG-DEPLOY-01 — ایمیج دو مرحله‌ای، باینری استاتیک، کاربر nonroot — approved
+- LAW-BASEPROG-DEPLOY-02 — همه پورت‌های compose فقط روی localhost و سقف منابع هر سرویس — approved
+- LAW-BASEPROG-DEPLOY-03 — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند — approved
+- LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند — approved
+- LAW-BASEPROG-DEPLOY-05 — secret از git و docker و tar بیرون است — approved
+- LAW-BASEPROG-CURRENCY-01 — دو سطح مجزا: مصرف‌کننده فقط نماد کانونیک — approved
+- LAW-BASEPROG-CURRENCY-02 — هویت منبع هرگز به مصرف‌کننده نمی‌رسد — approved
+- LAW-BASEPROG-CURRENCY-03 — کاتالوگ نمادها در Redis است، نه فایل YAML — approved
+- LAW-BASEPROG-CURRENCY-04 — شکل نماد کانونیک و ترتیب منابع — approved
+- LAW-BASEPROG-CURRENCY-05 — تجمیع: اول تبدیل واحد، بعد ترکیب — approved
+- LAW-BASEPROG-CURRENCY-06 — حالت priority و بازگشت fail-open — approved
+- LAW-BASEPROG-CURRENCY-07 — تبدیل واحد از هاب IRT با نرخ زنده خود پلتفرم — approved
+- LAW-BASEPROG-CURRENCY-08 — واحد نامعلوم حدس زده نمی‌شود — approved
+- LAW-BASEPROG-CURRENCY-09 — قیمت تومان/ریال در خروجی تجمیعی عدد صحیح است — approved
+- LAW-BASEPROG-CURRENCY-10 — رجیستری منابع و خاموش/روشن کردن با config — approved
+- LAW-BASEPROG-CURRENCY-11 — ایجنت‌های دریافت: snapshot دوره‌ای و WebSocket زنده — approved
+- LAW-BASEPROG-CURRENCY-12 — نرمال‌سازی واحد در لحظه ورود، per-source — approved
+- LAW-BASEPROG-CURRENCY-13 — کیفیت داده: حذف صفر/منفی، پرچم بقیه — approved
+- LAW-BASEPROG-CURRENCY-14 — زمان quote باید منطقه زمانی و معنای یکسان داشته باشد — draft
+- LAW-BASEPROG-CURRENCY-15 — سلامت منبع از فعالیت واقعی، با آستانه ضریبی — approved
+- LAW-BASEPROG-CURRENCY-16 — store ردیس: نوشتن اتمیک، بدون TTL، کلیدها برای همیشه — approved
+- LAW-BASEPROG-CURRENCY-17 — تاریخچه Mongo بهترین‌تلاش است و فقط تغییر ثبت می‌شود — approved
+- LAW-BASEPROG-CURRENCY-18 — کندل‌ها: شکاف، شکاف می‌ماند — approved
+- LAW-BASEPROG-CURRENCY-19 — نگهداری تاریخچه پلکانی و rollup ضدکرش — approved
+- LAW-BASEPROG-CURRENCY-20 — رویداد price_changed فقط روی تغییر واقعی قیمت تجمیعی — approved
+- LAW-BASEPROG-CURRENCY-21 — رویدادهای خام فقط داخلی‌اند و فقط تغییر را حمل می‌کنند — approved
+- LAW-BASEPROG-CURRENCY-22 — نرخ‌های مشتق‌شده: peg تتر و وارون‌سازی فیات، بدون حدس — approved
+- LAW-BASEPROG-CURRENCY-23 — کاتالوگ خودکار کریپتو و بازار: فقط ساختن، دست‌نزدن به curated — approved
+- LAW-BASEPROG-CURRENCY-24 — قیمت محصول‌های خودمان از لنگر TON مشتق می‌شود — approved
+- LAW-BASEPROG-CURRENCY-25 — خواندن عمومی گیت تازگی ندارد؛ مسیر پولی تابع USE-07 است — approved
+- LAW-BASEPROG-CURRENCY-26 — نماد gram: منبع، واحد و تازگی — draft
+- LAW-BASEPROG-CURRENCY-27 — خطاها صریح‌اند و جایگزین حدسی ندارند — approved
+- LAW-BASEPROG-CURRENCY-28 — کلید منبع بیرونی فقط از env و نبودش تنزل آرام است — approved
+- LAW-BASEPROG-CURRENCY-29 — نوشتن کاتالوگ فقط داخلی است و بلافاصله اثر می‌کند — approved
+- LAW-BASEPROG-CDN-01 — دو مسیر جدا: metadata روی JSON، بایت روی listener خام — approved
+- LAW-BASEPROG-CDN-02 — آپلود فقط با کلید مجاز، سرو عمومی با شناسه غیرقابل‌حدس — approved
+- LAW-BASEPROG-CDN-03 — سقف حجم و رد فایل خالی در آپلود و fetch — approved
+- LAW-BASEPROG-CDN-04 — Content-Type آپلود از بایت واقعی، نه ادعای کلاینت — approved
+- LAW-BASEPROG-CDN-05 — سرو امن عمومی: nosniff و CSP sandbox و attachment و کش immutable — approved
+- LAW-BASEPROG-CDN-06 — ضد traversal: فقط شناسه 32 hex به فایل‌سیستم می‌رسد — approved
+- LAW-BASEPROG-CDN-07 — کش pull-through با کلید URL دقیق و بدون دانلود تکراری — approved
+- LAW-BASEPROG-CDN-08 — fetch خارجی فقط از کلاینت SSRF-safe مشترک — approved
+- LAW-BASEPROG-CDN-09 — مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد — draft
+- LAW-BASEPROG-CDN-10 — ذخیره محلی دیسکی و fatal بودن نبود ذخیره — approved
+- LAW-BASEPROG-CHART-01 — مصرف‌کننده فقط نماد می‌دهد، قیمت کار خود سرویس است — approved
+- LAW-BASEPROG-CHART-02 — کش کوتاه و تک‌رندری هم‌زمان (singleflight) — approved
+- LAW-BASEPROG-CHART-03 — variant جدا برای ارز/زبان/عنوان؛ فقط پیش‌فرض گرم نگه داشته می‌شود — approved
+- LAW-BASEPROG-CHART-04 — اولویت درخواست زنده بر گرم‌کردن پس‌زمینه و سقف worker — approved
+- LAW-BASEPROG-CHART-05 — قیمت ثابت یعنی بدون رستر، بدون رویداد — approved
+- LAW-BASEPROG-CHART-06 — تصویر روی CDN مشترک، نه ذخیره خودش؛ نام فایل یکتا — approved
+- LAW-BASEPROG-CHART-07 — مهلت حذف فایل جایگزین و بی‌کار و سقف صف حذف — approved
+- LAW-BASEPROG-CHART-08 — مجموعه داغ بر اساس تقاضای اخیر — approved
+- LAW-BASEPROG-CHART-09 — رندر SVG به PNG با resvg، بدون جا ماندن فایل، متن escape‌شده — approved
+- LAW-BASEPROG-CHART-10 — آیکون best-effort، یک بار fetch، سقف 256KB، داخل SVG — approved
+- LAW-BASEPROG-CHART-11 — گرم‌کردن پیش‌نمایش تلگرام قبل از تحویل، best-effort — approved
+- LAW-BASEPROG-CHART-12 — سطح عملیاتی داخلی و تاریخ/عدد بومی کارت — approved
+- LAW-BASEPROG-TELEGRAM-02 — نوتیفایر قیمت تک‌چت، بدون API خودش — approved
+- LAW-BASEPROG-TELEGRAM-03 — خاموشی بی‌خطا در نبود پیکربندی — approved
+- LAW-BASEPROG-TELEGRAM-04 — فقط نماد زیر نظر، رویداد خراب اشتراک را نمی‌کشد — approved
+- LAW-BASEPROG-TELEGRAM-05 — ارسال فقط sendMessage با توکن در URL و پاسخ محدود — approved
+- LAW-BASEPROG-TELEGRAM-06 — قالب پیام: برچسب و واحد و بازه روزانه و وقت تهران — approved
+- LAW-BASEPROG-TELEGRAM-07 — اشتراک ماندگار رویدادی، نه poll — approved
+- LAW-BASEPROG-TELEGRAM-08 — بدون ذخیره‌سازی و بدون وضعیت بین رویدادها — approved
+- LAW-BASEPROG-NEWS-01 — کشف فقط در پس‌زمینه، خواندن فقط محلی — approved
+- LAW-BASEPROG-NEWS-02 — انتخاب منبع و بازگشت به Hacker News — approved
+- LAW-BASEPROG-NEWS-03 — فید فقط با enabled و انتخاب provider — approved
+- LAW-BASEPROG-NEWS-04 — provider مجوزدار بدون کلید رد می‌شود — approved
+- LAW-BASEPROG-NEWS-05 — سقف هر فید و شکل candidate — approved
+- LAW-BASEPROG-NEWS-06 — Google News همان RSS است — approved
+- LAW-BASEPROG-NEWS-07 — هویت مقاله از URL نرمال‌شده — approved
+- LAW-BASEPROG-NEWS-08 — شکست جزئی provider چرخه را نمی‌کشد — approved
+- LAW-BASEPROG-NEWS-09 — استخراج متن کامل با robots و ادب میزبان — approved
+- LAW-BASEPROG-NEWS-10 — آستانه متن و دیوار پرداخت — approved
+- LAW-BASEPROG-NEWS-11 — HTML ذخیره‌شده allowlist است — approved
+- LAW-BASEPROG-NEWS-12 — همه گرفتن‌های خارجی از safehttp مشترک — approved
+- LAW-BASEPROG-NEWS-13 — عکس فقط og:image و فقط برای extracted — approved
+- LAW-BASEPROG-NEWS-14 — عکس با هش محتوا یکی می‌شود و کوچک می‌شود — approved
+- LAW-BASEPROG-NEWS-15 — نگهداری عکس روزانه و جدا از متن — approved
+- LAW-BASEPROG-NEWS-16 — ذخیره اتمیک و تشخیص تغییر — approved
+- LAW-BASEPROG-NEWS-17 — فیلتر زبان و کشور و ناشر و وضعیت و تاریخ — approved
+- LAW-BASEPROG-NEWS-18 — کش خواندن 10 ثانیه‌ای — approved
+- LAW-BASEPROG-NEWS-19 — رویداد فقط summary تغییرکرده — approved
+- LAW-BASEPROG-NEWS-20 — Hacker News فقط metadata — approved
+- LAW-BASEPROG-NEWS-21 — خطای استخراج به مشتری نمی‌رسد — approved
+- LAW-BASEPROG-TRANSLATION-01 — یک provider در هر استقرار، پیش‌فرض LibreTranslate — approved
+- LAW-BASEPROG-TRANSLATION-02 — بدون تنظیم صریح، fail-closed — approved
+- LAW-BASEPROG-TRANSLATION-03 — هیچ ذخیره پیش‌فرض و هیچ رویداد — approved
+- LAW-BASEPROG-TRANSLATION-04 — متن و کلید در log و خطا و رویداد ممنوع — approved
+- LAW-BASEPROG-TRANSLATION-05 — کش متن فقط با override صریح — approved
+- LAW-BASEPROG-TRANSLATION-06 — شکل درخواست: دقیقاً یکی از text و texts — approved
+- LAW-BASEPROG-TRANSLATION-07 — سقف اندازه و قطعه و UTF-8 قبل از provider — approved
+- LAW-BASEPROG-TRANSLATION-08 — زبان مبدأ و مقصد — approved
+- LAW-BASEPROG-TRANSLATION-09 — تشخیص زبان فقط از provider — approved
+- LAW-BASEPROG-TRANSLATION-10 — DeepL تشخیص را با ترجمه به EN می‌گیرد — approved
+- LAW-BASEPROG-TRANSLATION-11 — کلید google در query و دفاع در خطا — approved
+- LAW-BASEPROG-TRANSLATION-12 — تلاش دوباره محدود و سقف پاسخ — approved
+- LAW-BASEPROG-TRANSLATION-13 — فهرست زبان‌ها در حافظه کش می‌شود — approved
+- LAW-BASEPROG-TRANSLATION-14 — پاسخ خالی provider یعنی پاسخ بد، جز LibreTranslate — approved
+- LAW-BASEPROG-DICTIONARY-01 — منبع اصلی MediaWiki، fallback فقط انگلیسی — approved
+- LAW-BASEPROG-DICTIONARY-02 — هرگز جایگزینی زبان دیگر — approved
+- LAW-BASEPROG-DICTIONARY-03 — زبان‌ها از ثبت ثابت و فهرست استقرار — approved
+- LAW-BASEPROG-DICTIONARY-04 — نرمال‌سازی واژه NFC و سقف 64 — approved
+- LAW-BASEPROG-DICTIONARY-05 — هویت entry از منبع و زبان و واژه و نقش — approved
+- LAW-BASEPROG-DICTIONARY-06 — فقط متن ساده، بدون هیچ markup — approved
+- LAW-BASEPROG-DICTIONARY-07 — مجوز و انتساب همراه مدخل — approved
+- LAW-BASEPROG-DICTIONARY-08 — اول کش، بعد انبار، بعد provider زنده — approved
+- LAW-BASEPROG-DICTIONARY-09 — کلید کش جدا برای نوع و زبان و provider — approved
+- LAW-BASEPROG-DICTIONARY-10 — پیش‌گرم‌سازی فقط واژه‌های تنظیم‌شده — approved
+- LAW-BASEPROG-DICTIONARY-11 — رویداد مدخل کاملِ تغییرکرده — approved
+- LAW-BASEPROG-DICTIONARY-12 — جست‌وجو فقط عنوان و فقط mediawiki — approved
+- LAW-BASEPROG-DICTIONARY-13 — related خالی خطا نیست، واژه ناشناخته 404 است — approved
+- LAW-BASEPROG-DICTIONARY-14 — گرفتن provider محدود و تلاش دوباره — approved
+- LAW-BASEPROG-DICTIONARY-15 — انبار Mongo با ایندکس واژه و زبان — approved
+- LAW-BASEPROG-MOVIES-01 — منبع و شکل ingestion از TMDB — approved
+- LAW-BASEPROG-MOVIES-02 — کلید TMDB و نبودنش — approved
+- LAW-BASEPROG-MOVIES-03 — چرخه ایجنت، cursor و overlap — approved
+- LAW-BASEPROG-MOVIES-04 — endpointها و شکل پاسخ — approved
+- LAW-BASEPROG-MOVIES-05 — فیلتر و صفحه‌بندی list — approved
+- LAW-BASEPROG-MOVIES-06 — جست‌وجو فقط محلی — approved
+- LAW-BASEPROG-MOVIES-07 — کش لیست — approved
+- LAW-BASEPROG-MOVIES-08 — تشخیص تغییر و رویداد — approved
+- LAW-BASEPROG-MOVIES-09 — نرمال‌سازی و attribution — approved
+- LAW-BASEPROG-MOVIES-10 — retry و سقف پاسخ TMDB — approved
+- LAW-BASEPROG-MUSIC-01 — منبع و پنجره افزایشی — approved
+- LAW-BASEPROG-MUSIC-02 — فعال‌سازی و User-Agent الزامی — approved
+- LAW-BASEPROG-MUSIC-03 — cursor و overlap — approved
+- LAW-BASEPROG-MUSIC-04 — endpointها و شکل پاسخ — approved
+- LAW-BASEPROG-MUSIC-05 — شناسه MBID — approved
+- LAW-BASEPROG-MUSIC-06 — فیلتر list — approved
+- LAW-BASEPROG-MUSIC-07 — کاور فقط URL — approved
+- LAW-BASEPROG-MUSIC-08 — کش و رویداد — approved
+- LAW-BASEPROG-MUSIC-09 — نرمال‌سازی رکوردها — approved
+- LAW-BASEPROG-MUSIC-10 — retry و سقف پاسخ MusicBrainz — approved
+- LAW-BASEPROG-JOKES-01 — سه منبع، بدون کلید — approved
+- LAW-BASEPROG-JOKES-02 — داده محلی corpus — approved
+- LAW-BASEPROG-JOKES-03 — JokeAPI — approved
+- LAW-BASEPROG-JOKES-04 — icanhazdadjoke — approved
+- LAW-BASEPROG-JOKES-05 — شناسه محتوایی و دیدوپ — approved
+- LAW-BASEPROG-JOKES-06 — دروازه ایمنی و پذیرش — approved
+- LAW-BASEPROG-JOKES-07 — endpointها و شکل پاسخ — approved
+- LAW-BASEPROG-JOKES-08 — search روی Elasticsearch، بقیه روی Mongo — approved
+- LAW-BASEPROG-JOKES-09 — چرخه sync و رویداد — approved
+- LAW-BASEPROG-JOKES-10 — کش random/search — approved
+- LAW-BASEPROG-FORTUNE-01 — منبع گنجور، بدون کلید و بدون داده محلی — approved
+- LAW-BASEPROG-FORTUNE-02 — فقط متن اصیل، بدون تفسیر — approved
+- LAW-BASEPROG-FORTUNE-03 — disclaimer اجباری — approved
+- LAW-BASEPROG-FORTUNE-04 — endpointها و شکل پاسخ — approved
+- LAW-BASEPROG-FORTUNE-05 — انتخاب تصادفی بی‌طرف — approved
+- LAW-BASEPROG-FORTUNE-06 — انتخاب روزانه دترمینیستیک تهران — approved
+- LAW-BASEPROG-FORTUNE-07 — چرخه sync و بودجه زمانی جدا — approved
+- LAW-BASEPROG-FORTUNE-08 — تشخیص تغییر، کش و رویداد — approved
+- LAW-BASEPROG-FORTUNE-09 — یکتایی order و poem_id — approved
+- LAW-BASEPROG-WEATHER-01 — درخواست‌محور، بدون ایجنت و رویداد و Mongo — approved
+- LAW-BASEPROG-WEATHER-02 — منبع بدون کلید — approved
+- LAW-BASEPROG-WEATHER-03 — endpointها و ثبت مشروط air-quality — approved
+- LAW-BASEPROG-WEATHER-04 — geocode — approved
+- LAW-BASEPROG-WEATHER-05 — تعیین مکان — approved
+- LAW-BASEPROG-WEATHER-06 — واحدها و timezone صریح — approved
+- LAW-BASEPROG-WEATHER-07 — شکل پاسخ current/forecast/air-quality و disclaimer — approved
+- LAW-BASEPROG-WEATHER-08 — سقف forecast و allow-list فیلدها — approved
+- LAW-BASEPROG-WEATHER-09 — کش fail-open با TTL ثابت — approved
+- LAW-BASEPROG-WEATHER-10 — retry و نگاشت خطای provider — approved
+- LAW-BASEPROG-USE-01 — baseprog خانه مشترک همه پروژه‌های مالک است؛ نیاز مشترک یک بار آنجا ساخته می‌شود — approved
+- LAW-BASEPROG-USE-02 — استفاده فقط طبق قرارداد مصوب: هر سرویس و پروژه از baseprog فقط از مسیر مجاز استفاده می‌کند — approved
+- LAW-BASEPROG-USE-03 — قرارداد مصرف‌کننده نسخه‌دار است و این چرخه روی نسخه 1 قفل است — approved
+- LAW-BASEPROG-USE-04 — هویت مصرف‌کننده فقط از credential خودش می‌آید، هرگز از بدنه درخواست — approved
+- LAW-BASEPROG-USE-05 — سهمیه و scope هر مصرف‌کننده جدا، صریح و پیش‌فرض بسته است — draft
+- LAW-BASEPROG-USE-06 — کلید API مصرف‌کننده: فقط هدر، فقط هش در ذخیره، ساخت و لغو حسابرسی‌پذیر — approved
+- LAW-BASEPROG-USE-07 — نرخ TON در مسیر پولی با کهنگی بیش از 5 دقیقه fail-closed است — approved
+- LAW-BASEPROG-USE-08 — دور زدن baseprog ممنوع: نه Redis و Mongo و منبع بیرونی مستقیم، نه کپی قانون در مصرف‌کننده — approved
+- LAW-BASEPROG-USE-09 — مصرف‌کننده تازه اول سند استفاده و قوانین نسخه و رجیستری انتشار را می‌خواند — approved
+- LAW-BASEPROG-USE-10 — انتشار قانون: هر قانون مصوب به همه پروژه‌های استفاده‌کننده داده و در آن‌ها اعمال می‌شود — approved
+- LAW-BASEPROG-USE-11 — قوانین نسخه 1 جدا نگه داشته می‌شوند و تاریخچه هیچ نسخه‌ای پاک نمی‌شود — approved
+- LAW-BASEPROG-TELEGRAM-09 — بخش اکانت‌های تلگرامی داخل baseprog است و مصرف‌کننده فقط نتیجه مجاز می‌گیرد — approved
+- LAW-BASEPROG-TELEGRAM-10 — credential و session اکانت هرگز متن ساده و هرگز بیرون مسیر مجاز baseprog نمی‌رود — approved
+- LAW-BASEPROG-TELEGRAM-11 — اجاره اختصاصی اکانت: یک سرویس تا آزادسازی مالک یا همان سرویس مالک اجاره است — draft
+- LAW-BASEPROG-TELEGRAM-12 — اجاره مدت‌دار اکانت شروع و پایان دارد و در پایان خودکار آزاد می‌شود — draft
+- LAW-BASEPROG-TELEGRAM-13 — واگذاری هم‌زمان یک اکانت ممنوع است؛ درخواست دوم رد یا صف می‌شود — draft
+- LAW-BASEPROG-TELEGRAM-14 — چرخه اجاره: رزرو، تحویل، تمدید پیش از انقضا، لغو، انقضا و قطع گیرنده قبلی — draft
+- LAW-BASEPROG-TELEGRAM-15 — تحویل امن اکانت: امن‌سازی نشست پیش از واگذاری بعدی و هویت گیرنده از credential خودش — draft
+- LAW-BASEPROG-TELEGRAM-16 — سابقه حسابرسی اکانت و اجاره کامل و دست‌نخورده می‌ماند — draft
+- LAW-BASEPROG-TRAFFIC-01 — مصرف ترافیک هر پروژه جدا، دانلود و آپلود جدا — approved
+- LAW-BASEPROG-TRAFFIC-02 — بایت شمرده‌شده payload واقعی هر leg است؛ سربار پروتکل شمرده نمی‌شود — approved
+- LAW-BASEPROG-TRAFFIC-03 — دانلود بیرونی و تحویل به پروژه دو leg جدا هستند و هر leg فقط یک بار شمرده می‌شود — approved
+- LAW-BASEPROG-TRAFFIC-04 — نسبت دادن فقط از هویت credential است، نه ادعای بدنه — approved
+- LAW-BASEPROG-TRAFFIC-05 — هویت پروژه و instance در credential و context هر دو transport و مالک فایل CDN — draft
+- LAW-BASEPROG-TRAFFIC-06 — اندازه‌گیری بایت در همه مسیرها: HTTP و NATS و CDN خام و فچ و آپلود بیرونی — draft
+- LAW-BASEPROG-TRAFFIC-07 — سابقه حسابرسی هر عملیات و گزارش تجمیعی با شناسه یکتا — draft
+- LAW-BASEPROG-TRAFFIC-08 — پروژه فقط مصرف خودش را می‌بیند و گزارش مصرف حق اوست — approved
+- LAW-BASEPROG-TRAFFIC-09 — قرارداد رسمی خواندن مصرف و گزارش دوره‌ای — draft
+- LAW-BASEPROG-TRAFFIC-10 — یک مصرف، یک بار و یک جا کسر می‌شود: موجودی مشترک CreatorBot — approved
+- LAW-BASEPROG-TRAFFIC-11 — ارسال گزارش با outbox ماندگار، تأیید و تطبیق — draft
+- LAW-BASEPROG-TRAFFIC-12 — موجودی ناکافی fail-closed است: رزرو پیش از مصرف و قطع در سقف — approved
+- LAW-BASEPROG-TRAFFIC-13 — قانون ترافیک در نسخه جاری قرارداد استفاده و تابع انتشار است — approved
+- LAW-BASEPROG-STT-01 — تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است — approved
+- LAW-BASEPROG-STT-02 — موتور پیش‌فرض فارسی TinyASR مدل fa است؛ faster-whisper-small پیش‌فرض فارسی نیست — approved
+- LAW-BASEPROG-STT-03 — مجوز GPL بایندینگ پایتون: فقط سرویس مرکزی، هرگز کانتینر مشتری — approved
+- LAW-BASEPROG-STT-04 — حریم خصوصی ویس: فقط همان درخواست، بعد حذف؛ روی سرور مشتری نمی‌نشیند — approved
+- LAW-BASEPROG-STT-05 — موازی‌سازی با worker جدا: threads=1 و تعداد worker برابر هسته واقعی — approved
+- LAW-BASEPROG-STT-06 — سهمیه و هویت و کسر اتمیک پیش از تبدیل، fail-closed — approved
+- LAW-BASEPROG-STT-07 — قرارداد رسمی NATS و شکل پاسخ و خطا و timeout — draft
+- LAW-BASEPROG-STT-08 — فرایند worker و صف محدود و حذف اثبات‌پذیر ویس — draft
+- LAW-BASEPROG-STT-09 — مدل با هش pinشده و نسخه و سند مجوز هر جزء — draft
+- LAW-BASEPROG-STT-10 — سازوکار سهمیه و رزرو و گزارش ترافیک تبدیل — draft
+- LAW-BASEPROG-STT-11 — تست فارسی و معیار پذیرش و بازرس پیش از روشن‌شدن — draft
+- LAW-BASEPROG-STT-12 — ورود به گراف و سند استفاده و نسخه جاری و انتشار به مصرف‌کننده‌ها — approved
+- LAW-BASEPROG-INTERNAL-01 — ارتباط داخلی سرویس‌ها مجاز و لازم است؛ فقط روی نقشه یال‌های مجاز (internal service communication, music to stt) — approved
+- LAW-BASEPROG-INTERNAL-02 — مسیر داخلی از مصرف‌کننده بیرونی جداست؛ subject و endpoint داخلی برای بیرونی باز نیست — approved
+- LAW-BASEPROG-INTERNAL-03 — هویت داخلی واقعی با creds هر سرویس و ACL سمت سرور؛ پرچم Internal و ادعای بدنه هویت نیست — approved
+- LAW-BASEPROG-INTERNAL-04 — کمترین اجازه روی هر یال: جهت و عمل مشخص، پیش‌فرض بسته — approved
+- LAW-BASEPROG-INTERNAL-05 — زنجیره داخلی راه دور زدن مجوز و سهمیه و ترافیک نیست؛ مصرف نهایی یک بار به آغازگر نسبت داده می‌شود — approved
+- LAW-BASEPROG-INTERNAL-06 — هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه — draft
+- LAW-BASEPROG-INTERNAL-07 — خطا و تازگی در زنجیره: عدد حدسی ممنوع، خطا طبق قرارداد، مسیر پولی fail-closed — approved
+- LAW-BASEPROG-INTERNAL-08 — یال داخل‌پروسه‌ای هم یال است: closure مستقیم جای قرارداد و چک را نمی‌گیرد — approved
+- LAW-BASEPROG-INTERNAL-09 — یال تازه اول قانون و گراف، بعد کد؛ نقشه و ACL و تست منفی با هم حرکت می‌کنند — approved
+- LAW-BASEPROG-INTERNAL-10 — یال موزیک به تبدیل صدا از حالا قانون دارد و تا ساخته‌شدن سرویس، زنده فرض نمی‌شود — approved
+- LAW-BASEPROG-API-01 — ارکستر OTP با کلید مشتری و جایگزینی کانال — draft
+- LAW-BASEPROG-API-02 — ایمیل تراکنشی مشترک با دامنه تأییدشده و سرکوب آدرس بد — draft
+- LAW-BASEPROG-API-03 — درگاه هوش مصنوعی متنی با مدل پیش‌فرض ارزان و سقف سخت هزینه — draft
+- LAW-BASEPROG-API-04 — متن به گفتار فارسی با صدای مجاز و سهمیه نویسه — draft
+- LAW-BASEPROG-API-05 — OCR متصل به فایل cdn با سهمیه واحد و حذف روشن — draft
+- LAW-BASEPROG-API-06 — امتیاز ریسک ثبت‌نام از ایمیل و شماره و IP، بدون مسدودسازی تک‌نشانه — draft
+- LAW-BASEPROG-API-07 — جعبه‌ابزار قطعی ایرانی و تقویم شمسی داخل اشتراک پایه — draft
+- LAW-BASEPROG-API-08 — لینک کوتاه و QR پویا روی دامنه خود مالک با ضد فیشینگ — draft
+- LAW-BASEPROG-API-09 — تبدیل فایل و رسانه و PDF و اسکرین‌شات با موتور خود baseprog — draft
+- LAW-BASEPROG-API-10 — داده ورزشی زنده با کش مشترک و بدون odds — draft
+- LAW-BASEPROG-API-11 — API امتیاز آنتی‌اسپم گروه تلگرام با دلیل و راه اعتراض — draft
+- LAW-BASEPROG-API-12 — نقشه و آدرس خودمیزبان و ایرانی با کلید مشتری، در باندل داده محلی — draft
+- LAW-BASEPROG-API-13 — ارتقای currency و chart: تاریخچه تمیز و هشدار و وب‌هوک با زمان و منبع هر قیمت — draft
+- LAW-BASEPROG-API-14 — ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع — draft
+- LAW-BASEPROG-API-15 — ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather — draft
+- LAW-BASEPROG-API-16 — صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره — draft
+
+## مدخل قوانین
+
+## بخش CORE
+
+### LAW-BASEPROG-CORE-01 — قرارداد سرویس و endpoint یکسان برای هر دو transport
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: هسته و ثبت سرویس و transportهای baseProg و همه سرویس‌های ثبت‌شده در آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سرویس `Name/Version/Endpoints/Agents` می‌دهد؛ handler فقط JSON خام می‌گیرد و JSON خام برمی‌گرداند و همان handler هم HTTP هم NATS را سرو می‌کند. افزودن سرویس یک `Register` است و transportها از Registry ساخته می‌شوند؛ در `main` دقیقاً 12 سرویس ثبت می‌شود: currency, news, movies, music, jokes, fortune, weather, dictionary, translation, telegram, cdn, chart.
+- جای زندگی: `baseProg/internal/core/service.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: غیرمستقیم در `baseProg/internal/core/agent_test.go:23-31` و `baseProg/internal/core/transport/httpapi/internal_endpoints_test.go:12-17`؛ تست ثبت 12 سرویس و یکتایی نام/نسخه/endpoint وجود ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ثبت سرویس، رجیستری | service registry, handler, transport-agnostic
+
+### LAW-BASEPROG-CORE-02 — endpoint داخلی فقط NATS است و روی HTTP اصلاً route ندارد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: هسته و ثبت سرویس و transportهای baseProg و همه سرویس‌های ثبت‌شده در آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Endpoint.Internal=true` یعنی روی NATS با subject عمومی ثبت می‌شود ولی هیچ route HTTP نمی‌گیرد؛ دارنده API key تحت هیچ credentialی از HTTP به آن نمی‌رسد. دلیل اعلام‌شده در کد: افشای کلید خام provider و نام منبع قیمت.
+- جای زندگی: `baseProg/internal/core/service.go`، `baseProg/internal/core/transport/httpapi/server.go`، `baseProg/internal/core/transport/natsapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/core/transport/httpapi/internal_endpoints_test.go:26-53` (404 برای داخلی، route برای عمومی).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: داخلی، فقط ناتس | internal endpoint, NATS-only, no HTTP route
+
+### LAW-BASEPROG-CORE-03 — خطای sentinel تنها قرارداد نگاشت وضعیت است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: هسته و ثبت سرویس و transportهای baseProg و همه سرویس‌های ثبت‌شده در آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فقط `ErrNotFound` و `ErrBadRequest` وجود دارد؛ هر خطای دیگر 500 است. هر دو transport همین نگاشت را اعمال می‌کنند (HTTP: 404/400/500؛ NATS: کد رشته‌ای `"404"/"400"/"500"`).
+- جای زندگی: `baseProg/internal/core/service.go`، `baseProg/internal/core/transport/httpapi/server.go`، `baseProg/internal/core/transport/natsapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (نه برای handle و نه برای natsapi؛ پوشه natsapi اصلاً فایل تست ندارد).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کد خطا، نگاشت وضعیت | sentinel error, status mapping
+
+### LAW-BASEPROG-CORE-04 — نقش پروسه: all/worker/api
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: هسته و ثبت سرویس و transportهای baseProg و همه سرویس‌های ثبت‌شده در آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `ROLE=all` ایجنت+transport، `worker` فقط ایجنت، `api` فقط transport؛ مقدار نامعتبر `log.Fatalf`. همه سرویس‌ها در هر نقشی Register می‌شوند و نقش فقط اجرا را کنترل می‌کند. worker-only بعد از شروع ایجنت‌ها روی ctx می‌ایستد و هیچ listenerی ندارد.
+- جای زندگی: `baseProg/internal/platform/config/config.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: جزئی — `baseProg/internal/platform/config/config_test.go:5-16` فقط parseRole معتبرها؛ رفتار نقش و مقدار نامعتبر تست ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نقش، ورکر، ای‌پی‌آی | role, worker, api, all
+
+### LAW-BASEPROG-CORE-07 — corpus جوک فارسی با مجوز و provenance صریح
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: هسته و ثبت سرویس و transportهای baseProg و همه سرویس‌های ثبت‌شده در آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `data/jokes/fa.json` دارای language و license برابر CC0-1.0 و متن attribution و 16 جوک با category است؛ قاعده ثبت‌شده در خود فایل: ورودی جدید یا اصل باشد یا منبع و مجوزش همان‌جا نام برده شود. مسیر پیش‌فرض corpus همین فایل است ولی در ایمیج docker کپی نمی‌شود (DEPLOY-01).
+- جای زندگی: `baseProg/data/jokes/fa.json`، `baseProg/internal/platform/config/defaults.go`، `baseProg/Dockerfile`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد در این بخش.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پیکره جوک، مجوز | jokes corpus, CC0, provenance
+
+## بخش AGENT
+
+### LAW-BASEPROG-AGENT-01 — ایجنت بلافاصله یک بار، بعد روی interval خودش
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: ایجنت‌های پس‌زمینه همه سرویس‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر ایجنت یک goroutine دارد؛ اول فوری اجرا می‌شود، بعد با ticker روی `Interval()`؛ خطای Run فقط لاگ می‌شود و حلقه ادامه دارد؛ لغو ctx حلقه را می‌بندد. اجرای یک ایجنت با خودش هم‌پوشان نمی‌شود چون حلقه ترتیبی است و اجرای طولانی tick بعدی را عقب می‌اندازد.
+- جای زندگی: `baseProg/internal/core/agent.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد برای اجرای فوری — `baseProg/internal/core/agent_test.go:33-49`؛ خطا/لغو/interval صفر تست ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ایجنت پس‌زمینه، فاصله اجرا | agent, scheduler, interval, ticker
+
+### LAW-BASEPROG-AGENT-02 — trigger دستی غیرمسدودکننده و حداکثر یک اجرای معلق
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: ایجنت‌های پس‌زمینه همه سرویس‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Trigger(service, agent)` اجرای فوری می‌خواهد؛ کانال buffered با ظرفیت 1 است، پس trigger وسط اجرا یک بار به یاد می‌ماند و انباشته نمی‌شود؛ trigger دستی تایمر را reset می‌کند تا tick عادی بلافاصله بعدش نیاید؛ نام ناشناخته `false` برمی‌گرداند.
+- جای زندگی: `baseProg/internal/core/agent.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/core/agent_test.go:51-103`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اجرای دستی، تریگر | trigger, run now, non-blocking
+
+### LAW-BASEPROG-AGENT-03 — pause فقط اجرای بعدی را رد می‌کند، اجرای جاری را قطع نمی‌کند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: ایجنت‌های پس‌زمینه همه سرویس‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Pause/Resume` با کلید `service/agent`؛ ایجنت paused همچنان goroutine و ticker دارد ولی `run` را رد می‌کند؛ trigger در حالت pause پذیرفته و بی‌اثر می‌شود؛ نام ناشناخته `false`.
+- جای زندگی: `baseProg/internal/core/agent.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/core/agent_test.go:105-144`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: توقف موقت ایجنت | pause, resume agent
+
+## بخش HTTP
+
+### LAW-BASEPROG-HTTP-01 — الگوی مسیر و healthz عمومی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح HTTP مصرف‌کننده و همه endpointهای عمومی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر endpoint عمومی روی `/{version}/{service}/{endpoint}` است (عملاً `/v1/...` چون نسخه سرویس‌ها v1 است؛ خود هسته نسخه را تحمیل نمی‌کند و از `svc.Version()` می‌خواند). تنها route بدون auth، `GET /healthz` با بدنه `ok` است. برای routeهای سرویس هیچ محدودیت متدی در pattern نیست؛ هر متد HTTP به همان handler می‌رسد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: جزئی — route عمومی/داخلی در internal_endpoints_test؛ healthz و متدها تست ندارند.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مسیر، سلامت | HTTP route, healthz, version v1
+
+### LAW-BASEPROG-HTTP-02 — بدنه بر query مقدم است و سقف بدنه 1 مگابایت است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح HTTP مصرف‌کننده و همه endpointهای عمومی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر بدنه غیرخالی باشد همان JSON خام handler می‌شود و query نادیده گرفته می‌شود؛ اگر بدنه خالی باشد query به شیء JSON تخت رشته‌ای تبدیل می‌شود و از هر کلید فقط مقدار اول می‌ماند؛ نه بدنه نه query یعنی `nil`. بدنه با `MaxBytesReader` سقف `1<<20` بایت دارد و خطای خواندن 400 می‌شود.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: بدنه درخواست، کوئری، سقف حجم | request body, query folding, max bytes
+
+### LAW-BASEPROG-HTTP-03 — شکل پاسخ و خطای HTTP
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح HTTP مصرف‌کننده و همه endpointهای عمومی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پاسخ موفق عین بایت handler با `Content-Type: application/json` و بدون envelope است؛ خطا همیشه `{"error":"..."}` با متن خام خطاست. سرور فقط `ReadHeaderTimeout` برابر 5 ثانیه دارد؛ Read/Write/Idle timeout در این بخش تنظیم نشده.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: شکل پاسخ، پاکت خطا | response shape, error envelope
+
+### LAW-BASEPROG-HTTP-04 — ترتیب middleware: auth، بعد ratelimit، بعد metering
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح HTTP مصرف‌کننده و همه endpointهای عمومی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: زنجیره از بیرون به درون Auth سپس RateLimit سپس Metering سپس handler است؛ پس درخواست بی‌کلید یا ردشده با 429 اصلاً metering نمی‌شود و metering فقط درخواست عبورکرده از auth و ratelimit را می‌شمارد (حتی اگر handler خطا بدهد).
+- جای زندگی: `baseProg/internal/core/transport/httpapi/server.go`، `baseProg/internal/core/transport/httpapi/metering.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (هر middleware جدا تست شده، ترتیب نه).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: میان‌افزار، ترتیب | middleware order
+
+## بخش NATS
+
+### LAW-BASEPROG-NATS-01 — الگوی subject و نسخه
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر endpoint (عمومی و داخلی) روی `svc.{version}.{service}.{endpoint}` با request-reply و micro API ثبت می‌شود؛ عملاً `svc.v1.<service>.<endpoint>`. نام micro service همان نام سرویس و نسخه semverشده است (`v1` به `1.0.0`) و metadata فقط `platform=baseProg` دارد. چند نمونه با queue group بار را پخش می‌کنند.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (پوشه natsapi فایل تست ندارد).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سابجکت ناتس، نسخه یک | NATS subject, svc.v1, micro service
+
+### LAW-BASEPROG-NATS-02 — دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: handler ناتس بدون هیچ چک کلید/plan/scope/sهمیه با `context.Background()` و بدنه خام صدا زده می‌شود؛ یعنی هر کس به bus برسد به همه endpointها از جمله Internal می‌رسد و هیچ هویتی (نه از credential نه از بدنه) به handler نمی‌رسد. timeout هم در این لایه نیست.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/internal/core/service.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: بدون احراز هویت ناتس | NATS no auth, no quota, identity
+
+### LAW-BASEPROG-NATS-03 — اتصال NATS اختیاری و هویت آن از فایل creds
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر اتصال NATS در شروع شکست بخورد پروسه فقط با HTTP ادامه می‌دهد (در نقش api)؛ نام اتصال `baseprog` است و اگر `NATS_CREDS_FILE` ست باشد با `nats.UserCredentials` هویت می‌گیرد؛ مقدار مسیر لاگ نمی‌شود. سرویس‌ها خود `*nats.Conn` را نمی‌بینند؛ فقط closureهای publish/subscribe/request از main می‌گیرند و خطای publish فقط لاگ می‌شود.
+- جای زندگی: `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اتصال ناتس، فایل اعتبار | NATS connection, creds file, optional
+
+### LAW-BASEPROG-NATS-04 — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: قرارداد مرکزی رویداد/بین‌سرویسی هنوز رجیستری ندارد؛ طراحی مصوب، ساخت لازم است.
+- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در این بخش فقط سازوکار دیده می‌شود: publish با subject دلخواه سرویس، subscribe با subject دلخواه، و request بین‌سرویسی (مثال در کامنت: chart از `svc.v1.currency.*` می‌خواند). نام و شکل رویدادها (مثل `currency.symbol.price_changed.v1` و `chart.image.updated.v1`) در کد این بخش تعریف نشده و مال بخش سرویس‌هاست؛ این‌جا فقط ثابت است که هیچ registry/ACL مرکزی برای subjectها وجود ندارد.
+- جای زندگی: `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: قرارداد مرکزی رویداد/بین‌سرویسی هنوز رجیستری ندارد؛ طراحی مصوب، ساخت لازم است.
+- کلیدواژه: رویداد، انتشار | event subject, publish, subscribe
+
+## بخش AUTH
+
+### LAW-BASEPROG-AUTH-01 — credential فقط در هدر و پاسخ 401 یکسان
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هویت HTTP فقط از هدر `X-API-Key` می‌آید، نه از بدنه و نه query؛ کلید خالی یا ناشناخته هر دو 401 با پیام یکسان `missing or invalid API key` می‌گیرند؛ plan حل‌شده در context درخواست برای ratelimit/metering گذاشته می‌شود و به handler نمی‌رسد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/auth.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/core/transport/httpapi/auth_test.go:17-52`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: هدر credential، احراز هویت | credential header, 401, plan context
+
+### LAW-BASEPROG-AUTH-02 — scope کلید باید پیش از فروش بیرونی وجود داشته باشد؛ فعلاً فقط plan هست
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: scope در کد نیست؛ مدل scope تصمیم مالک و ساخت لازم دارد (USE-05).
+- دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: رکورد کلید فقط `plan/enabled/created_at` دارد؛ هیچ scope سرویس/endpoint، مالک، tenant، انقضا یا سقف جدا ندارد. هر کلید معتبر به همه endpointهای عمومی همه سرویس‌ها می‌رسد و plan فقط سقف نرخ را تعیین می‌کند. plan رشته آزاد است و هنگام ساخت اعتبارسنجی نمی‌شود.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (نبود scope تست‌پذیر نیست؛ ساخت با plan دلخواه هم تست نشده).
+- اشتباه نیازمند اصلاح: scope در کد نیست؛ مدل scope تصمیم مالک و ساخت لازم دارد (USE-05).
+- کلیدواژه: دامنه دسترسی، پلن | scope, plan, no tenant
+
+### LAW-BASEPROG-AUTH-03 — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در Redis فقط `apikeys:<sha256-hex>` و ایندکس `apikeys:index` با همان هش هست؛ List فقط `key_id` هش‌شده برمی‌گرداند؛ شمارنده‌های usage و ratelimit هم با `HashID` ساخته می‌شوند. استثنا: fallback استاتیک `API_KEYS` کلید خام را در env و در حافظه پروسه نگه می‌دارد.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/core/transport/httpapi/metering.go`، `baseProg/internal/core/transport/httpapi/ratelimit.go`، `baseProg/internal/core/transport/httpapi/auth.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنا: fallback استاتیک `API_KEYS` کلید خام را در env و در حافظه پروسه نگه می‌دارد.
+- تست و مدرک: دارد — `baseProg/internal/platform/apikeys/store_test.go:115-144`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: هش کلید، کلید خام | hashed key, SHA-256, raw key never stored
+
+### LAW-BASEPROG-AUTH-04 — ترتیب حل کلید: Redis، بعد fallback استاتیک، با fail-closed روی خطا و revoke
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر Redis رکورد دارد همان تصمیم است و `enabled=0` یعنی رد قطعی بدون رفتن سراغ fallback؛ اگر Redis رکورد ندارد fallback `API_KEYS` (`key:plan` کاما-جدا) چک می‌شود؛ اگر Redis خطا بدهد Lookup رد می‌کند و fallback را زنده نمی‌کند؛ اگر Redis از اول nil باشد (در شروع وصل نشده) فقط fallback کار می‌کند. کلید بدون `:plan` در `API_KEYS` بی‌صدا نادیده گرفته می‌شود و `API_KEYS` خالی یعنی همه 401.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/core/transport/httpapi/auth.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/platform/apikeys/store_test.go:36-71`، `baseProg/internal/platform/apikeys/store_test.go:146-171`، `baseProg/internal/core/transport/httpapi/auth_test.go:54-66`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فال‌بک کلید، لغو کلید | fallback, revoke, fail-closed
+
+### LAW-BASEPROG-AUTH-05 — ساخت و لغو کلید runtime و اتمیک با Lua
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: Create کلید را با plan داده‌شده enabled می‌کند و روی کلید موجود همان را بازنویسی و `created_at` را تازه می‌کند؛ Revoke رکورد را پاک نمی‌کند، `enabled=0` می‌کند و در ایندکس نگه می‌دارد (حتی برای کلیدی که فقط در fallback بوده، tombstone می‌سازد)؛ هر دو با اسکریپت Lua یک‌مرحله‌ای‌اند؛ بدون Redis هر سه عمل List/Create/Revoke خطای `redis unavailable` می‌دهند. خود کلید را صدا‌زننده انتخاب می‌کند؛ تولید کلید تصادفی و حداقل طول/آنتروپی در این بخش نیست.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/platform/apikeys/store_test.go:23-34`، `baseProg/internal/platform/apikeys/store_test.go:73-113`، `baseProg/internal/platform/apikeys/store_test.go:161-171`؛ بازنویسی Create و کلید ضعیف تست ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ساخت کلید، لغو | create key, revoke, Lua atomic
+
+## بخش QUOTA
+
+### LAW-BASEPROG-QUOTA-01 — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سهمیه و محدودیت نرخ مصرف‌کننده. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سقف‌ها در کد hardcodeاند و env ندارند؛ پنجره ثابت یک‌دقیقه‌ای به‌ازای هر کلید (هش‌شده) در Redis با کلید `ratelimit:<hash>:<unix/60>` و انقضای 60 ثانیه از اولین درخواست؛ رد شدن از سقف 429 با `Retry-After: 60` است.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/server.go`، `baseProg/internal/core/transport/httpapi/ratelimit.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد برای سازوکار — `baseProg/internal/core/transport/httpapi/ratelimit_test.go:34-59`؛ خود عددهای 30/600 تست ندارند.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سقف نرخ، پلن رایگان و حرفه‌ای | rate limit, free 30, pro 600
+
+### LAW-BASEPROG-QUOTA-02 — سه رفتار متفاوت هنگام نبود Redis یا plan ناشناخته
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: سه رفتار ناهمگون هنگام نبود Redis/plan ناشناخته باید یک رفتار مصوب شود؛ تصمیم و ساخت لازم است.
+- دامنه: سهمیه و محدودیت نرخ مصرف‌کننده. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: (1) Redis در شروع وصل نشده باشد (nil) ratelimit و metering برای همیشه عمر پروسه بی‌اثرند و auth با fallback ادامه دارد؛ (2) plan بدون سقف تعریف‌شده (هر plan غیر از free/pro) نامحدود عبور می‌کند؛ (3) خطای Redis وسط درخواست fail-closed است و 503 با `quota check unavailable` و `Retry-After: 60` می‌دهد. خطای Expire نادیده گرفته می‌شود.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/ratelimit.go`، `baseProg/internal/core/transport/httpapi/server.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد برای (1) و (2) — `baseProg/internal/core/transport/httpapi/ratelimit_test.go:61-85`؛ برای 503 وسط درخواست تست ندارد.
+- اشتباه نیازمند اصلاح: سه رفتار ناهمگون هنگام نبود Redis/plan ناشناخته باید یک رفتار مصوب شود؛ تصمیم و ساخت لازم است.
+- کلیدواژه: سهمیه هنگام قطعی | quota fail-open, fail-closed, unknown plan
+
+### LAW-BASEPROG-QUOTA-03 — metering روزانه به‌ازای کلید و endpoint، بدون TTL و بدون اثر بر پاسخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سهمیه و محدودیت نرخ مصرف‌کننده. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: بعد از پاسخ، شمارنده `usage:<hash>:<service>/<endpoint>:<YYYY-MM-DD>` یک واحد زیاد می‌شود؛ نسخه در کلید نیست؛ نتیجه INCR چک نمی‌شود و هیچ انقضایی روی کلید usage گذاشته نمی‌شود؛ برای صورتحساب آینده است و امروز هیچ خواننده‌ای در این بخش ندارد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/core/transport/httpapi/metering_test.go:12-52`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: متر مصرف، شمارنده روزانه | metering, usage counter
+
+## بخش ADMIN
+
+### LAW-BASEPROG-ADMIN-01 — مرز پنل با baseProg فقط NATS است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `admin.*` فقط وقتی subscribe می‌شود که هم `BASEPROG_ENABLE_ADMIN_NATS=1` باشد هم `NATS_CREDS_FILE` غیرخالی؛ فعال‌کردن بدون creds فقط لاگ هشدار می‌دهد و هیچ subject ادمینی ثبت نمی‌شود. این دروازه فقط سمت سرور است؛ در این بخش هیچ ACL سمت NATS server و هیچ چک هویت فرستنده در handlerها نیست.
+- جای زندگی: `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دروازه ادمین، اعتبار ناتس | admin gate, fail-closed admin
+
+### LAW-BASEPROG-ADMIN-02 — دو فضای کلید جدا؛ کلید پنل با کلید مشتری قاطی نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سه fire-and-forget با بدنه `{"service":..,"agent":..}` (کلیدهای JSON عملاً case-insensitive خوانده می‌شوند چون struct تگ ندارد) و بدون پاسخ؛ فقط در نقش دارای ایجنت ثبت می‌شوند؛ payload خراب یا ایجنت ناشناخته فقط لاگ می‌شود و صدا‌زننده هیچ بازخوردی نمی‌گیرد.
+- جای زندگی: `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (خود Scheduler تست دارد، سیم‌کشی admin نه).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کنترل ایجنت ادمین | admin.trigger, admin.pause, admin.resume
+
+### LAW-BASEPROG-ADMIN-03 — احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سه request-reply با پاسخ JSON و خطای `{"error":...}`؛ create بدنه `{"key":..,"plan":..}` و revoke بدنه `{"key":..}` می‌خواهد و خالی‌بودن هرکدام خطاست؛ list فقط رکوردهای Redis را با key_id هش‌شده می‌دهد و کلیدهای fallback در آن نیستند؛ در هر نقشی (حتی api) با دروازه ADMIN-01 فعال است.
+- جای زندگی: `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مدیریت کلید ادمین | admin.keys
+
+### LAW-BASEPROG-ADMIN-04 — probe وضعیت باید سلامت واقعی را از پاسخ خطا جدا کند
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: معنای probe فعلی (هر پاسخ یعنی بالا) برای عملیات قابل اتکا نیست؛ قرارداد سلامت باید اصلاح و تست شود.
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: snapshot کانفیگ لودشده 10 سرویس (currency, news, movies, music, weather, jokes, fortune, dictionary, translation, telegram) را برمی‌گرداند؛ cdn و chart در map نیستند و `unknown service` می‌گیرند. فیلدهایی که نامشان APIKey/Token/Secret/Password/Seed/PrivateKey دارد و به Env ختم نمی‌شود `[redacted]` می‌شوند؛ ارجاع‌های `*_Env` دیده می‌شوند. Duration به رشته انسانی و structهای embedded تخت می‌شوند.
+- جای زندگی: `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد برای redaction — `baseProg/cmd/server/main_test.go:10-28`؛ نبود cdn/chart و خود subject تست ندارد.
+- اشتباه نیازمند اصلاح: معنای probe فعلی (هر پاسخ یعنی بالا) برای عملیات قابل اتکا نیست؛ قرارداد سلامت باید اصلاح و تست شود.
+- کلیدواژه: کانفیگ ادمین، پنهان‌کردن راز | admin.config.get, redaction
+
+### LAW-BASEPROG-ADMIN-05 — تاریخچه وضعیت فقط در حافظه و سقف‌دار است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پنل مستقل از باز بودن داشبورد هر 30 ثانیه probe می‌گیرد و برای هر سرویس حداکثر 200 نمونه نگه می‌دارد (حدود 100 دقیقه)؛ با restart پاک می‌شود و عمداً Redis ندارد. Snapshot کپی برمی‌گرداند تا encoder بدون قفل کار کند. فقط 9 سرویس probed تاریخچه دارند.
+- جای زندگی: `baseprog-admin/internal/admin/history.go`، `baseprog-admin/cmd/admin/main.go`، `baseprog-admin/internal/admin/handlers.go`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: 250 نمونه ثبت کن و 200 تای آخر بماند؛ Snapshot را تغییر بده و بافر اصلی عوض نشود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تاریخچه وضعیت، حافظه، نمونه | status history in memory
+
+### LAW-BASEPROG-ADMIN-06 — فید رویداد فهرست ثابت subjectها با preview بریده است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پنل دقیقاً به 10 subject گوش می‌دهد: `internal.currency.raw.updated`، `internal.currency.raw.quote.updated.v1`، `currency.symbol.price_changed.v1`، `currency.provider.status_changed.v1` و `events.{news,movies,music,jokes,fortune,dictionary}.updated`. telegram و translation عمداً رویداد ندارند؛ `chart.image.updated.v1` که در کد chart هست در فید نیست (اختلاف D-05). هر رویداد به subject و زمان و اندازه و preview حداکثر 240 بایت تبدیل و با SSE به همه داشبوردها پخش می‌شود؛ صف هر مشتری 32 تایی است و مشتری کند رویداد را بی‌صدا از دست می‌دهد تا پخش‌کننده برای بقیه نایستد. keep-alive هر 25 ثانیه است؛ replay و شناسه رویداد و ازسرگیری وجود ندارد. جریان خام داخلی currency با کلیدهای providerنما در فید اپراتور دیده می‌شود و عمداً بیرون از namespace مصرف‌کننده نگه داشته شده.
+- جای زندگی: `baseprog-admin/internal/admin/events.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: پیام بزرگ‌تر از 240 بایت بریده شود؛ مشتری کند پخش را نبندد؛ قطع SSE اشتراک را پاک کند.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فید رویداد، جریان زنده، پیش‌نمایش | event feed subject list
+
+### LAW-BASEPROG-ADMIN-07 — trigger و pause و resume انتشار آتش‌وفراموش‌اند، نه تأیید اجرا
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سه عملیات با `POST /api/trigger|pause|resume` و بدنه `{service, agent}` روی subjectهای `admin.trigger`، `admin.pause`، `admin.resume` publish می‌شوند؛ پاسخ HTTP فقط یعنی انتشار موفق بوده، نه اینکه ایجنتی شنیده یا اجرا/متوقف شده. نام سرویس و ایجنت در پنل اعتبارسنجی یا allowlist ندارد و فرم آزاد صفحه هم همین را می‌فرستد؛ ایجنت ناشناخته سمت baseProg فقط لاگ می‌شود. «غیرفعال کردن provider» currency همان pause ایجنت متناظرش است و سازوکار دومی وجود ندارد. وضعیت paused هیچ‌جا در پنل خوانده یا نشان داده نمی‌شود؛ تأیید فرود عملیات فقط از فید رویداد و poll بعدی حدس زده می‌شود.
+- جای زندگی: `baseprog-admin/internal/admin/status.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: publish موفق بدون هیچ subscriber پاسخ موفق بدهد و تست این معنا را قفل کند؛ بدنه ناقص 400 و متد غیر POST پاسخ 405 بدهد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اجرا توقف ازسرگیری ایجنت، آتش و فراموش | agent trigger pause resume
+
+### LAW-BASEPROG-ADMIN-08 — ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: برخلاف کنترل ایجنت، فهرست/ساخت/لغو کلید مشتری روی `admin.keys.list`، `admin.keys.create`، `admin.keys.revoke` با request-reply و timeout 4 ثانیه انجام می‌شود چون اپراتور باید بداند موفق شد یا نه. خطای سمت مقابل در بدنه به شکل `{"error":"..."}` برمی‌گردد و به خطای Go و بعد HTTP 502 تبدیل می‌شود. ساخت در پنل فقط غیرخالی بودن key و plan را چک می‌کند؛ plan در صفحه فقط free/pro است ولی API هر رشته‌ای می‌پذیرد؛ قدرت و یکتایی کلید را اپراتور دستی تأمین می‌کند و تولید خودکار کلید وجود ندارد. لغو از راه `DELETE /api/keys?key=` است.
+- جای زندگی: `baseprog-admin/internal/admin/keys.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: پاسخ `{"error":...}` به 502 برسد؛ timeout به خطا برسد؛ ساخت بدون plan پاسخ 400 بدهد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ساخت کلید مشتری، لغو کلید، پاسخ واقعی | create customer key revoke
+
+### LAW-BASEPROG-ADMIN-09 — کلید خام مشتری فقط هنگام ساخت دیده می‌شود؛ فهرست فقط شناسه هش‌شده دارد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: این قانون از مقابله با کد baseProg به دست آمد و پنل فعلی آن را نقض می‌کند: سمت baseProg کلید مشتری را فقط به شکل هش SHA-256 نگه می‌دارد و `List` رکوردی با `key_id` (هش) برمی‌گرداند؛ کلید خام نه ذخیره، نه فهرست، نه لاگ می‌شود. پنل اما `KeyRecord` را با فیلد `key` تعریف کرده و صفحه همان را ماسک و برای لغو می‌فرستد؛ پس در وضعیت فعلی ستون کلید خالی و دکمه لغو صفحه عملاً بی‌اثر است (نقص F-P1-01). قانون درست برای ادامه کار: پنل باید `key_id` را نشان دهد و لغو با شناسه هش‌شده یا با کلید خامِ واردشده توسط اپراتور انجام شود، نه با مقدار برگشتی از فهرست.
+- جای زندگی: `baseprog-admin/internal/admin/keys.go`، `baseprog-admin/internal/admin/static/index.html`، `baseProg/internal/platform/apikeys/store.go`، `baseProg/docs/README.md`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: تست قرارداد JSON بین پاسخ `admin.keys.list` و تایپ پنل؛ لغو از صفحه یک کلید ساخته‌شده را واقعاً غیرفعال کند.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: هش کلید، شناسه کلید، نمایش یک‌باره | raw customer key shown once
+
+### LAW-BASEPROG-ADMIN-10 — تنظیمات سرویس فقط‌خواندنی و عکس لحظه استارت است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `GET /api/config?service=` از راه `admin.config.get` همان config بارگذاری‌شده هنگام استارت سرویس را برمی‌گرداند؛ SetConfig وجود ندارد و تغییر تنظیم نیازمند ویرایش env/YAML و restart است. نام سرویس در پنل اعتبارسنجی نمی‌شود و سمت مقابل برای نام ناشناخته خطا می‌دهد. فهرست سرویس‌های صفحه (`AllServices`) 10 تاست و cdn و chart در آن نیستند؛ نقشه config سمت baseProg هم همان 10 تاست.
+- جای زندگی: `baseprog-admin/internal/admin/status.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: سرویس ناشناخته خطای 502 بدهد؛ نبود پارامتر service پاسخ 400 بدهد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تنظیمات فقط خواندنی، عکس لحظه استارت | read-only settings snapshot
+
+### LAW-BASEPROG-ADMIN-11 — کاتالوگ نماد currency از پنل زنده و بدون restart عوض می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: CRUD نمادها روی subjectهای داخلی خود currency است (`svc.v1.currency.symbols`، `symbol-get`، `symbol-create`، `symbol-update`، `symbol-delete`)، نه `admin.*`، چون endpoint نوشتنی یک سرویس مشخص است. خطای این مسیر از هدر `Nats-Service-Error` خوانده می‌شود، نه بدنه JSON. در صفحه شناسه نماد بعد از ساخت قفل است، حذف تأیید می‌خواهد، و تغییر بلافاصله فعال و در Redis ذخیره می‌شود. اعتبارسنجی پنل فقط غیرخالی بودن symbol است؛ الزام حداقل یک source و یک alias فقط در صفحه است و از API مستقیم دور زده می‌شود.
+- جای زندگی: `baseprog-admin/internal/admin/symbols.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: پاسخ با هدر خطا به 502 برسد؛ ساخت بدون symbol پاسخ 400 بدهد؛ حذف بدون پارامتر 400 بدهد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کاتالوگ نماد، ویرایش زنده، خطای هدر | currency symbol catalog live edit
+
+### LAW-BASEPROG-ADMIN-12 — دو شکل خطای NATS از هم جداست و قاطی نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: subjectهای `admin.*` خطا را در بدنه `{"error":"..."}` می‌دهند؛ endpointهای `svc.v1.*` از transport میکروی NATS می‌گذرند و خطا را با هدر `Nats-Service-Error` و کد `Nats-Service-Error-Code` (400/404/500) گزارش می‌کنند و بدنه خطا ندارند. پنل هر دو را می‌شناسد: keys/config شکل بدنه‌ای و symbols شکل هدری را می‌خواند. هر مصرف‌کننده تازه باید بداند با کدام سطح حرف می‌زند؛ اسناد docs این را برعکس نوشته‌اند (اختلاف D-03).
+- جای زندگی: `baseprog-admin/internal/admin/symbols.go`، `baseprog-admin/internal/admin/keys.go`، `baseprog-admin/internal/admin/status.go`، `baseProg/internal/core/transport/natsapi/server.go`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: برای هر دو شکل خطا تست قرارداد جدا.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: شکل خطا، هدر خطا، بدنه خطا | nats error shapes
+
+### LAW-BASEPROG-ADMIN-13 — subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: از مقابله با کد baseProg: اشتراک‌های `admin.trigger/pause/resume`، `admin.keys.*` و `admin.config.get` فقط وقتی ثبت می‌شوند که هم `BASEPROG_ENABLE_ADMIN_NATS=1` و هم `NATS_CREDS_FILE` در پروسه baseProg باشند؛ کنترل ایجنت علاوه بر آن نیازمند نقش worker/all است و کلید و config روی هر نقشی بازند. اما خود پنل هیچ پشتیبانی از creds ندارد: اتصالش فقط `nats.Connect(NATS_URL, nats.Name("baseprog-admin"))` است، بدون UserCredentials و بدون TLS صریح. پس هویت لازم برای کار پنل امروز این است: شبکه‌ای که پنل به آن وصل است باید به subjectهای admin و svc برسد، ولی در کد هیچ ACL سمت سرور NATS تعریف نشده و هویت صدا‌زننده در handlerهای admin بررسی نمی‌شود؛ هر کلاینت دیگری روی همان باس، وقتی admin فعال است، همان قدرت پنل را دارد. این قانون وضعیت فعلی است، نه وضعیت مطلوب (نقص F-P0-02).
+- جای زندگی: `baseprog-admin/cmd/admin/main.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: با admin خاموش، ساخت کلید از پنل timeout شود و پنل آن را روشن گزارش کند؛ با creds اشتباه پنل وصل نشود.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: هویت NATS، بسته پیش‌فرض ادمین، اعتبارنامه
+
+### LAW-BASEPROG-ADMIN-14 — عملیات ادمین باید audit log با هویت اپراتور داشته باشد
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: audit log وجود ندارد؛ هنجار حسابرسی تصویب شد ولی پیاده‌سازی و هویت اپراتور لازم است.
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پنل هیچ ثبت حسابرسی ندارد: نه چه کسی، نه کی، نه چه عملی روی trigger/pause/resume، ساخت/لغو کلید، ویرایش نماد یا خواندن config. تنها لاگ‌های پنل راه‌اندازی، هشدار نبود کلید، گوش دادن و خاموش شدن است. سمت baseProg هم برای عملیات موفق admin لاگ نمی‌نویسد و فقط payload بد و ایجنت ناشناخته را لاگ می‌کند. چون plan و هویت اپراتور هم خوانده نمی‌شود، چند اپراتور از هم قابل تفکیک نیستند. تاریخچه وضعیت (قانون 05) audit نیست.
+- جای زندگی: `baseprog-admin/cmd/admin/main.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/auth.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: بعد از افزودن audit، هر عملیات نوشتنی یک رکورد با اپراتور و زمان و نتیجه داشته باشد و کلید خام در آن نباشد.
+- اشتباه نیازمند اصلاح: audit log وجود ندارد؛ هنجار حسابرسی تصویب شد ولی پیاده‌سازی و هویت اپراتور لازم است.
+- کلیدواژه: ثبت حسابرسی، ردپای عملیات، چه کسی | admin audit log operator identity
+
+### LAW-BASEPROG-ADMIN-15 — فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `probes` (9)، `TriggerableAgents` (15)، `ProviderAgents` (7) و `AllServices` (10) در کد پنل سخت‌کدند و با تغییر سرویس‌ها دستی باید به‌روز شوند؛ هیچ‌کدام در سمت مقابل enforce نمی‌شوند. صفحه حتی `triggerable_agents` برگشتی از `/api/status` را نمی‌خواند و فهرست ایجنت خودش را سخت‌کد کرده (currency فقط 3 ایجنت از 9 تای فهرست سرور). drift فعلی در نقص F-P1-05 و اختلاف D-06 آمده.
+- جای زندگی: `baseprog-admin/internal/admin/status.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: تست قرارداد که هر ایجنت و provider فهرست پنل را با رجیستری واقعی baseProg مقابله کند.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: فهرست سخت‌کد، پیش‌تنظیم، رانش | hardcoded preset lists
+
+### LAW-BASEPROG-ADMIN-16 — استقرار پنل secret را هرگز جابه‌جا نمی‌کند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اسکریپت deploy فایل‌ها را با حذف `.env` و `.env.*` و `*.pem` و `*.key` و `id_rsa*` می‌فرستد، روی سرور هم هنگام استخراج `.env` را دوباره حذف می‌کند، و پیش از build بودن و غیرخالی بودن `NATS_URL` و `ADMIN_API_KEYS` در `.env` سرور را چک و در نبودشان abort می‌کند؛ seed کردن `.env` عمداً کار اسکریپت نیست. build و up یک دستور ترکیبی با حداکثر 3 تلاش است. در compose تولید پنل به شبکه خارجی مشترک baseProg می‌پیوندد و به NATS با نام کانتینر تولید وصل می‌شود؛ پورت پنل روی میزبان فقط `127.0.0.1:8091` است و رسیدن به آن با SSH tunnel یا reverse proxy TLS است، نه اینترنت مستقیم. ایمیج نهایی distroless و nonroot است و سقف منابع 256 مگابایت و 0.5 CPU دارد.
+- جای زندگی: `baseProg/scripts/deploy.sh`، `baseProg/docker-compose.yml`، `baseProg/docker-compose.server.yml`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: اجرای خشک deploy با `.env` جعلی و ثابت کردن نبود آن در tar؛ abort وقتی کلید لازم در env سرور نیست.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: استقرار، حذف secret، محیط سرور
+
+### LAW-BASEPROG-ADMIN-17 — صفحه پنل فارسی RTL و تک‌فایل embed شده است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کل رابط یک `index.html` است که با `//go:embed` داخل باینری می‌رود و از `/` سرو می‌شود؛ build فرانت جدا وجود ندارد. زبان صفحه فارسی و جهت RTL است، نام سرویس و ایجنت و کلید LTR و مونو نمایش داده می‌شوند. ورود با کلید عملیاتی، ذخیره آن در localStorage، 4 صفحه نمای‌کلی/سرویس‌ها/کلیدها/رویدادها و تازه‌سازی 15 ثانیه‌ای سفر ثابت صفحه است (بخش 1.4). وابستگی بیرونی صفحه فقط فونت Google است.
+- جای زندگی: `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد. پیشنهادی: تست دود مرورگر برای ورود، هر 4 صفحه و خروج در اندازه موبایل و دسکتاپ.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: صفحه فارسی، راست‌چین، تک فایل | persian rtl embedded page
+
+### LAW-BASEPROG-ADMIN-18 — قرارداد ریشه مخزن: دو ماژول، env جدا، secret بیرون از گیت
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ریشه مخزن دو ماژول مستقل دارد (`baseProg` و `baseprog-admin`) که هرکدام جدا build و test می‌شوند و env جدا دارند؛ Go هر دو 1.25.7 است. `.gitignore` ریشه `.env` و `.env.*` (جز `.env.example`) و `*.pem` و `*.key` و `*.log` را در همه سطوح می‌بندد. `.gitignore` خود پنل فقط `.env` را می‌بندد و برای وقتی که پنل مخزن جدا شود `.env.*` و `*.pem` و `*.key` و `*.log` را ندارد (نقص F-P2-06).
+- جای زندگی: `README.md`، `baseprog-admin/.gitignore`، `baseprog-admin/go.mod`
+- چرا و منبع: برگه منشی F؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (و در پنل اصلاً تستی نیست). پیشنهادی: بررسی CI برای نبود فایل env واقعی در گیت و اجرای test هر دو ماژول.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: ریشه مخزن، دو ماژول، بیرون از گیت | repository root contract modules
+
+## بخش SAFEHTTP
+
+### LAW-BASEPROG-SAFEHTTP-01 — تنها فچر مجاز URL کاربر، با سیاست ثابت
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کامنت پکیج می‌گوید این تنها فچر SSRF-safe برای URL کاربر است و news و cdn هر دو از همین استفاده می‌کنند و کپی دوم نباید باشد. سیاست: فقط http/https، بدون credential در URL، فقط پورت استاندارد 80/443، حداکثر 5 redirect با اعتبارسنجی مجدد هر redirect، بدون proxy، timeout پیش‌فرض 15 ثانیه.
+- جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد؛ در این بخش هیچ فایل تست برای safehttp نیست.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فچ امن، اس‌اس‌آر‌اف | safehttp, SSRF, redirect validation
+
+### LAW-BASEPROG-SAFEHTTP-02 — آدرس خصوصی/رزروشده هم هنگام validate هم هنگام dial بسته است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: همه IPهای resolveشده چک می‌شوند و اگر یکی blocked باشد کل URL رد می‌شود؛ هنگام dial دوباره resolve و فقط به IP مجاز و به‌صورت مستقیم (pin شده) وصل می‌شود تا DNS rebinding بین validate و dial اثر نکند. blocked یعنی loopback/private/unspecified/multicast/link-local به‌علاوه فهرست CIDR رزروشده شامل 100.64.0.0/10 و مستندات و 240.0.0.0/4 و چند بازه IPv6.
+- جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: آدرس خصوصی، بازبندی دی‌ان‌اس | private IP blocked, DNS rebinding, dial pinning
+
+### LAW-BASEPROG-SAFEHTTP-03 — سقف حجم و وضعیت پاسخ فچر
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Get` فقط وضعیت 200 تا 299 را قبول می‌کند، بدنه را تا `limit+1` می‌خواند و بزرگ‌تر از limit را خطا می‌دهد؛ limit نامثبت یعنی پیش‌فرض 5 مگابایت (`MaxDocumentBytes`) ولی صدا‌زننده می‌تواند هر limit بزرگ‌تری بدهد. `Resolve` با HEAD است و 405 را «همان URL اصلی» برمی‌گرداند. هیچ هدر احراز هویتی فوروارد نمی‌شود؛ فقط User-Agent و Accept ثابت می‌رود.
+- جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سقف حجم پاسخ | response size limit, HEAD resolve
+
+### LAW-BASEPROG-SAFEHTTP-04 — پرچم تست AllowPrivate و AllowAnyPort نباید در تولید قابل فعال‌سازی باشد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Config.AllowPrivate` و `Config.AllowAnyPort` exportedاند و کامنت می‌گوید فقط تست؛ هیچ مکانیزم compile-time یا runtime جلوی ست‌کردنشان در production را نمی‌گیرد.
+- جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اجازه آدرس خصوصی | AllowPrivate, test-only flag
+
+## بخش CONFIG
+
+### LAW-BASEPROG-CONFIG-01 — لایه‌بندی کانفیگ و اولویت env
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ترتیب از کم به زیاد: پیش‌فرض کد `Defaults()`، بعد YAMLهای `config/`، بعد `.env`، بعد env واقعی. `.env` فقط متغیر ست‌نشده را پر می‌کند و نبودش خطا نیست. کانفیگ یک بار در main لود و به سرویس‌ها تزریق می‌شود؛ secretها و connection stringها قرار است فقط از env بیایند نه YAML.
+- جای زندگی: `baseProg/internal/platform/config/loader.go`، `baseProg/internal/platform/config/config.go`، `baseProg/config/application.yaml`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: جزئی — override chart در `baseProg/internal/platform/config/chart_test.go:45-72`؛ اولویت لایه‌ها و `.env` تست ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: لایه‌بندی کانفیگ، اولویت محیط | config layering, env precedence
+
+### LAW-BASEPROG-CONFIG-02 — خطای پارس کانفیگ باید بلند و مانع شروع گمراه‌کننده باشد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: نبود هر فایل `config/application.yaml` و `config/services/<name>.yaml` (12 سرویس) و `config/providers/<name>/providers.yaml` (news/jokes/dictionary) یعنی پیش‌فرض؛ خطای خواندن و خطای unmarshal هر دو بی‌صدا رد می‌شوند و فیلد ناشناخته در YAML هم خطا نمی‌دهد (KnownFields فعال نیست). فقط `config/services/currency.yaml` و `config/services/chart.yaml` در مخزن هستند.
+- جای زندگی: `baseProg/internal/platform/config/loader.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: یمل اختیاری، خطای بی‌صدا | optional YAML, silent parse error
+
+### LAW-BASEPROG-CONFIG-03 — اعتبارسنجی مرکزی فقط 4 URL است؛ بقیه مال خود سرویس
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Validate` فقط parseشدن `NATS_URL` (اختیاری/خالی مجاز)، `REDIS_URL`، `MONGO_URL` و در صورت enabled بودن Elasticsearch را چک می‌کند و روی خطا `log.Fatalf` می‌زند؛ scheme و دسترس‌پذیری چک نمی‌شود. هیچ اعتبارسنجی روی HTTP_ADDR، timeoutها، بازه عددها یا plan نیست. نقش نامعتبر جدا fatal است.
+- جای زندگی: `baseProg/internal/platform/config/validation.go`، `baseProg/internal/platform/config/config.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد برای Validate.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اعتبارسنجی کانفیگ | config validation, fatal URL
+
+### LAW-BASEPROG-CONFIG-04 — کلاینت‌های مشترک یک بار ساخته می‌شوند و fatal یا degrade تصمیم هر سرویس است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: main یک Redis و یک Mongo و یک Elasticsearch مشترک می‌سازد و تزریق می‌کند؛ ساخت هرکدام non-fatal است و شکست یعنی nil + لاگ؛ اینکه سرویس با nil بمیرد یا degrade کند تصمیم خود سرویس است. نام دیتابیس Mongo از path همان `MONGO_URL` می‌آید و پیش‌فرض `baseprog` است؛ همه سرویس‌ها یک دیتابیس و collection جدا دارند.
+- جای زندگی: `baseProg/internal/platform/config/clients.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: جزئی — `baseProg/internal/platform/config/clients_test.go:5-15` فقط نام دیتابیس.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کلاینت مشترک، تنزل تدریجی | shared client, degrade, fatal
+
+### LAW-BASEPROG-CONFIG-05 — secret در کانفیگ با ارجاع *_Env است، با یک استثنای مقدار مستقیم
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: الگو این است که struct فقط نام متغیر env راز را نگه می‌دارد (مثل TMDBTokenEnv و BotTokenEnv و WarmBotTokenEnv) و مقدار از env خوانده می‌شود؛ استثنا `CoinMarketCapAPIKey` است که مقدارش مستقیم از `COINMARKETCAP_API_KEY` داخل struct می‌نشیند و `yaml:"-"` دارد تا از YAML نیاید. پیش‌فرض هیچ رازی ست نیست.
+- جای زندگی: `baseProg/internal/platform/config/services.go`، `baseProg/internal/platform/config/defaults.go`، `baseProg/internal/platform/config/loader.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنا `CoinMarketCapAPIKey` است که مقدارش مستقیم از `COINMARKETCAP_API_KEY` داخل struct می‌نشیند و `yaml:"-"` دارد تا از YAML نیاید.
+- تست و مدرک: جزئی — redaction در main_test؛ خود الگوی *_Env تست ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ارجاع راز، متغیر محیطی | secret env reference
+
+### LAW-BASEPROG-CONFIG-06 — پیش‌فرض‌های زیرساخت و سرویس‌ها در یک جا و enabled بودن پیش‌فرض
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پیش‌فرض HTTP روی `:8080`، نقش all، NATS روی `nats://127.0.0.1:4222`، Redis روی `redis://127.0.0.1:6379/0`، Mongo روی `mongodb://127.0.0.1:27017/baseprog` و Elasticsearch enabled روی `http://127.0.0.1:9200` است. همه سرویس‌ها به‌جز telegram پیش‌فرض enabledاند؛ telegram فقط وقتی enabled می‌شود که توکن و chat id هر دو باشند. اما در main/transport هیچ چک `Enabled` نیست: هر 12 سرویس همیشه Register می‌شوند و خاموش‌کردن با کانفیگ در این لایه اثری ندارد (اگر اثری هست داخل خود سرویس است، خارج این بخش).
+- جای زندگی: `baseProg/internal/platform/config/defaults.go`، `baseProg/internal/platform/config/loader.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: جزئی — پیش‌فرض chart در chart_test؛ enabled و telegram مشتق‌شده تست ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پیش‌فرض، فعال بودن سرویس | defaults, service enabled
+
+### LAW-BASEPROG-CONFIG-07 — مقدار نامعتبر env نباید بی‌صدا پیش‌فرض شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `env.String/Duration/Int/Bool`؛ Duration و Int فقط مقدار مثبت قبول می‌کنند و نامعتبر/صفر/منفی بی‌صدا به پیش‌فرض برمی‌گردد؛ Bool هر شکل ParseBool را قبول می‌کند و نامعتبر یعنی پیش‌فرض. در loader همین الگو برای float و عدد نامنفی هم هست. هیچ لاگی برای مقدار خراب env نیست.
+- جای زندگی: `baseProg/internal/platform/env/env.go`، `baseProg/internal/platform/config/loader.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: دارد — `baseProg/internal/platform/env/env_test.go:9-75` و envNonNegInt در config_test.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: خواندن محیط، مقدار نامعتبر | env helper, silent fallback
+
+### LAW-BASEPROG-CONFIG-08 — شکل کانفیگ سرویس و provider با composition
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سرویس `ServiceConfig{Enabled, Timeout, Retry, Cache}` را embed می‌کند و فیلد خاص خودش را اضافه می‌کند؛ providerها `ProviderConfig` و گونه HTTP/WebSocket دارند؛ retry صفر یعنی بدون retry و cache هر سرویس شکل یکسان دارد. رجیستری provider فقط برای news/jokes/dictionary هست، نه همه.
+- جای زندگی: `baseProg/internal/platform/config/types.go`، `baseProg/internal/platform/config/services.go`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ترکیب کانفیگ | config composition, retry, cache
+
+### LAW-BASEPROG-CONFIG-09 — فایل‌های داده کانفیگ هرکدام قرارداد خودشان را دارند و با ری‌استارت اعمال می‌شوند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: پیکربندی و env و شروع پروسه baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `currency-providers.yaml` رجیستری 10 منبع است (tgju, wallex, tabdeal, binance, kraken, nobitex, biquote, bitpin, alanchand, coinmarketcap) با kind و enabled و فاصله مرجع سلامت؛ فاصله واقعی از env می‌آید نه از این فایل. `market-symbols.yaml` نماد کالا/شاخص با واحد و `quote_in` و منابع اولویت‌دار است. `service-products.yaml` قیمت داخلی 3 محصول VPN با لنگر TON/USD است و نماد نرخ زنده `gram` است. `news-feeds.json` 11 فید با license_mode است و 3 فید لایسنس‌دار disabledاند. `chart.yaml` کش 1 دقیقه، hot set برابر 20، workers برابر 2 و گرم‌کردن پیش‌نمایش تلگرام دارد (شناسه چت در فایل هست؛ مقدارش این‌جا نیامده).
+- جای زندگی: `baseProg/config/currency-providers.yaml`، `baseProg/config/market-symbols.yaml`، `baseProg/config/service-products.yaml`، `baseProg/config/services/chart.yaml`، `baseProg/config/services/currency.yaml`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد برای این فایل‌ها در این بخش.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رجیستری منبع، نماد بازار | provider registry, market symbols, service products
+
+## بخش DEPLOY
+
+### LAW-BASEPROG-DEPLOY-01 — ایمیج دو مرحله‌ای، باینری استاتیک، کاربر nonroot
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: استقرار و ایمیج و زیرساخت baseProg و پنل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: build با `golang:1.25-alpine` و `GOFLAGS=-p=2` و `CGO_ENABLED=0`؛ runtime روی `alpine:3.20` با ca-certificates و tzdata و resvg و فونت؛ فقط باینری و `config/` کپی می‌شود (نه `data/`)؛ کاربر `10001:10001` و `USER` همان است؛ پورت‌های expose برابر 8090 و 8095 است. فونت و resvg هنگام build از اینترنت با curl گرفته می‌شوند و checksum ندارند.
+- جای زندگی: `baseProg/Dockerfile`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ایمیج، کاربر غیرروت | Docker image, nonroot, multi-stage
+
+### LAW-BASEPROG-DEPLOY-02 — همه پورت‌های compose فقط روی localhost و سقف منابع هر سرویس
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: استقرار و ایمیج و زیرساخت baseProg و پنل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: nats و dragonfly و mongo و elasticsearch و app (8090 و 8095) همه `127.0.0.1` bind شده‌اند؛ app از `.env` می‌خواند و آدرس‌های داخلی compose را override می‌کند (`HTTP_ADDR=:8090` و NATS/Redis/Mongo/ES داخلی)؛ هر سرویس mem_limit و cpus دارد؛ elasticsearch با security خاموش و single-node است و mongo/redis/nats در compose هیچ authی ندارند؛ ایمیج dragonfly با تگ `latest` است.
+- جای زندگی: `baseProg/docker-compose.yml`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کامپوز، فقط لوکال‌هاست | compose, localhost bind, resource limit
+
+### LAW-BASEPROG-DEPLOY-03 — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: استقرار و ایمیج و زیرساخت baseProg و پنل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: override سرور app را به شبکه خارجی `antispam_default` وصل می‌کند و NATS مشترک پروژه دیگر را با نام کامل کانتینر می‌گیرد؛ Redis/Mongo خود پروژه هم با نام کامل کانتینر صدا زده می‌شوند تا alias کوتاه با پروژه دیگر قاطی نشود؛ elasticsearch عمداً شروع نمی‌شود و URL آن به کانتینر خاموش اشاره می‌کند.
+- جای زندگی: `baseProg/docker-compose.server.yml`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سرور مشترک، ناتس مشترک | shared server, shared NATS
+
+### LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: استقرار و ایمیج و زیرساخت baseProg و پنل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `deploy.sh` با tar و excludeهای secret (`.env*` و `*.pem` و `*.key` و `id_rsa*` و session) هم هنگام پک هم هنگام extract روی سرور، `.env` سرور را دست نمی‌زند؛ قبل از build فقط غیرخالی‌بودن `API_KEYS` در `.env` سرور را چک و در نبودش abort می‌کند؛ stack را با فهرست صریح `dragonfly mongo app` و `--no-deps` بالا می‌آورد و build/up را تا 3 بار retry می‌کند؛ بعد از up هیچ health check یا rollback ندارد.
+- جای زندگی: `baseProg/scripts/deploy.sh`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دیپلوی، دست‌نخوردن راز | deploy, never sync env
+
+### LAW-BASEPROG-DEPLOY-05 — secret از git و docker و tar بیرون است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: استقرار و ایمیج و زیرساخت baseProg و پنل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `.gitignore` و `.dockerignore` هر دو `.env` و `.env.*` را دارند و dockerignore علاوه بر آن pem/key/session را دارد؛ `.gitignore` در خط آخر `*.md` هم دارد و `/data/` را ignore می‌کند (فایل‌های tracked فعلی اثر نمی‌گیرند ولی فایل جدید md/data بی‌صدا ignore می‌شود).
+- جای زندگی: `baseProg/.gitignore`، `baseProg/.dockerignore`
+- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نادیده‌گرفتن راز | gitignore, dockerignore, secrets excluded
+
+## بخش CURRENCY
+
+### LAW-BASEPROG-CURRENCY-01 — دو سطح مجزا: مصرف‌کننده فقط نماد کانونیک
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سطح مصرف‌کننده فقط 3 endpoint دارد: `symbols`، `symbol`، `history`. بقیه (`latest`، `item`، `keys`، `history-raw`، `history-rollup`، `providers`، `quality`، `symbol-create/update/delete/get`) با `Internal: true` علامت خورده‌اند چون کلید خامشان پیشوند منبع دارد یا نگاشت منبع را تعریف می‌کنند. مصرف‌کننده فقط با نماد کانونیک خود پلتفرم (`usd`، `bitcoin`، `gram`) کار می‌کند، نه اسم منبع و نه کلید خام.
+- جای زندگی: `baseProg/internal/services/currency/service.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد برای خود فهرست endpointها و پرچم Internal (تست‌ها handlerها را مستقیم صدا می‌زنند؛ `endpoint_test.go`، `symbol_test.go`). اجرای پرچم Internal بیرون از این بخش است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سطح مصرف‌کننده، نماد کانونیک، داخلی | consumer surface, canonical symbol, internal endpoint
+
+### LAW-BASEPROG-CURRENCY-02 — هویت منبع هرگز به مصرف‌کننده نمی‌رسد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Quote.Source` با `json:"-"` است: نه در Redis، نه در پاسخ API، نه در رویداد سریالایز نمی‌شود. رویداد مصرف‌کننده `currency.symbol.price_changed.v1` هیچ نام منبعی ندارد. هویت منبع فقط در سطح داخلی دیده می‌شود (`providers`، `quality`، کاتالوگ، کلیدهای خام). استثنای موجود در کد: رویداد سلامت `currency.provider.status_changed.v1` اسم منبع را دارد و subject آن `internal.*` نیست (نقص D-07).
+- جای زندگی: `baseProg/internal/services/currency/tgju.go`، `baseProg/internal/services/currency/events.go`، `baseProg/internal/services/currency/health.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای موجود در کد: رویداد سلامت `currency.provider.status_changed.v1` اسم منبع را دارد و subject آن `internal.*` نیست (نقص D-07).
+- تست و مدرک: `source_privacy_test.go` هر 3 تست (ولی تست رویداد خام فقط `"tabdeal"` با کوتیشن را چک می‌کند و کلید `tabdeal_btcirt` از آن رد می‌شود؛ آن رویداد داخلی است و این نشت عمدیِ سطح داخلی است).
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: پنهان‌سازی منبع، نشت منبع | source privacy, provider identity leak
+
+### LAW-BASEPROG-CURRENCY-03 — کاتالوگ نمادها در Redis است، نه فایل YAML
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: منبع حقیقت کاتالوگ Redis است (`currency:catalog:{symbol}` + ست `currency:catalog:index`)؛ `config/currency-symbols.yaml` در runtime خوانده نمی‌شود و فقط ابزار مهاجرت یک‌باره آن را می‌خواند. ایندکس حافظه‌ای با `atomic.Pointer` نگه داشته می‌شود: بعد از هر نوشتن محلی هم‌زمان بازسازی می‌شود و ایجنت `catalog-refresh` هر 60 ثانیه برای تغییرات پروسه دیگر بازخوانی می‌کند. اگر کاتالوگ در شروع در دسترس نباشد سرویس بالا می‌آید ولی نمادی گزارش نمی‌شود.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/symbolstore.go`، `baseProg/internal/services/currency/catalog_refresh_agent.go`، `baseProg/internal/services/currency/symbol_crud.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `symbolstore_test.go` (9 تست)، `symbol_crud_test.go:TestCatalogRefreshAgentReloadsFromRedis`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کاتالوگ، منبع حقیقت | symbol catalog, Redis source of truth
+
+### LAW-BASEPROG-CURRENCY-04 — شکل نماد کانونیک و ترتیب منابع
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: شناسه نماد slug کوچک است (`^[a-z0-9_-]+$`، ورودی به lowercase نرمال می‌شود). هر نماد حداقل 1 منبع و 1 alias لازم دارد؛ هر منبع `source`/`key`/`currency` دارد. ترتیب فهرست `sources` خودش ترتیب اولویت است و فیلد priority جدا وجود ندارد. `aggregate` یکی از `average` (پیش‌فرض) / `max` / `min` / `priority` است. `default_currency` فقط وقتی درخواست واحد ندهد استفاده می‌شود. اعتبارسنجی موجود ضعیف است: خالی بودن `source`، نامعتبر بودن `currency`/`default_currency`، منبع تکراری و label خالی چک نمی‌شود (نقص D-10).
+- جای زندگی: `baseProg/internal/services/currency/policy.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `policy_test.go` (16 تست)
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: اسلاگ، ترتیب اولویت، اعتبارسنجی نماد | slug, source order, symbol validation
+
+### LAW-BASEPROG-CURRENCY-05 — تجمیع: اول تبدیل واحد، بعد ترکیب
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در `aggregate` قیمت هر منبع اول به واحد درخواستی تبدیل می‌شود تا واحدهای ناهمگون بی‌صدا میانگین نشوند؛ منبعی که داده ندارد یا واحدش قابل تبدیل نیست رد می‌شود و در `sample_size` حساب نمی‌شود. خروجی علاوه بر قیمت، `min/max/median/deviation` (انحراف معیار جمعیتی) روی منابع تبدیل‌شده می‌دهد. اگر هیچ منبعی نماند خطای «no data yet» با `ErrNotFound` برمی‌گردد. واحد مقصد نامعتبر قبل از حلقه منابع چک می‌شود تا به‌اشتباه «داده نیست» گزارش نشود.
+- جای زندگی: `baseProg/internal/services/currency/convert.go`، `baseProg/internal/services/currency/service.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `convert_test.go:TestAggregateComputesMinMaxMedianStdDev` و تست‌های aggregate همان فایل، `symbol_test.go:TestSymbolHandlerConvertsAndAggregates`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تجمیع، میانگین، پراکندگی | aggregate, average, sample_size, deviation
+
+### LAW-BASEPROG-CURRENCY-06 — حالت priority و بازگشت fail-open
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در `priority` اولین منبع فهرست که providerش فعال و سالم (`healthy`/`degraded`) باشد برنده است. منبع مشتق‌شده بدون ورودی رجیستری با تازگی خود quote سنجیده می‌شود (حداکثر 5 دقیقه، `prioritySourceMaxAge`). اگر هیچ منبعی سالم/تازه نباشد، اولین مقدار موجود برگردانده می‌شود؛ یعنی قطعی کامل سلامت جواب را به خطا تبدیل نمی‌کند (fail-open عمدی). برای منبع رجیستری‌دار، زمان quote ملاک کهنگی نیست چون زمان tgju زمان آخرین تغییر قیمت است نه آخرین دریافت.
+- جای زندگی: `baseProg/internal/services/currency/convert.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `convert_test.go` تست‌های `TestAggregatePriority*` (7 تست) و `TestQuoteAge`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اولویت منبع، منبع سالم، بازگشت به اولین داده | priority aggregate, fail-open, healthy source
+
+### LAW-BASEPROG-CURRENCY-07 — تبدیل واحد از هاب IRT با نرخ زنده خود پلتفرم
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تبدیل هر جفت واحد از هاب تومان (IRT) می‌گذرد: `amount * rate(from→IRT) / rate(to→IRT)`. نرخ هر واحد از نماد کانونیک خودش خوانده می‌شود و فقط منابع واقعاً تومان‌ناتیو (IRT) آن نماد میانگین گرفته می‌شوند؛ منبع با واحد دیگر برای نرخ پایه استفاده نمی‌شود. IRR استثنای نسبت ثابت است (1 ریال = 0.1 تومان). هیچ ضریب ثابت دستی برای بقیه واحدها نیست؛ نرخ، داده زنده خود سرویس است. در `rateToIRT` هیچ چک تازگی یا کیفیت روی منابع نرخ نیست (نقص D-01).
+- جای زندگی: `baseProg/internal/services/currency/convert.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: IRR استثنای نسبت ثابت است (1 ریال = 0.1 تومان).
+- تست و مدرک: `convert_test.go:TestRateToIRT*` (5 تست)، `TestConvertIRRToIRT`، `TestConvertThroughLiveWorldCurrencyRate`
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: تبدیل واحد، هاب تومان، نرخ مشتق‌شده | currency conversion, IRT hub, exchange rate
+
+### LAW-BASEPROG-CURRENCY-08 — واحد نامعلوم حدس زده نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر واحد quote با اطمینان معلوم نباشد (`currency` خالی) تبدیل انجام نمی‌شود و همان‌طور برگردانده می‌شود؛ کشور ناشناخته و واحد ناشناخته خطای درخواست (`ErrBadRequest`) است نه fallback حدسی. در `item` (تک‌کلید) خطای تبدیل منتشر می‌شود (strict) ولی در `latest` (گروهی) تبدیل best-effort است و quote تبدیل‌نشده می‌ماند. استثنای نقض‌کننده در کد: در `aggregate` اگر واحد منبع خالی باشد `rateToIRT("")` مقدار 1 می‌دهد و عملاً تومان فرض می‌شود (نقص D-05)؛ در `latest` واحد مقصد نامعتبر هم بی‌صدا همه را تبدیل‌نشده برمی‌گرداند.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/convert.go`، `baseProg/internal/services/currency/country_currency.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای نقض‌کننده در کد: در `aggregate` اگر واحد منبع خالی باشد `rateToIRT("")` مقدار 1 می‌دهد و عملاً تومان فرض می‌شود (نقص D-05)؛
+- تست و مدرک: `country_currency_test.go` (2 تست)، `convert_test.go:TestConvertUnknownTargetIsBadRequest`، `symbol_test.go:TestItemHandlerOptionalCurrencyConversion`، `TestLatestHandlerCountryResolution`
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: حدس نزدن واحد، کشور به واحد | never guess unit, unknown currency, country currency
+
+### LAW-BASEPROG-CURRENCY-09 — قیمت تومان/ریال در خروجی تجمیعی عدد صحیح است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در `aggregate` اگر واحد مقصد IRT یا IRR باشد قیمت و min/max/median/deviation با `math.Round` گرد می‌شوند؛ بقیه واحدها اعشار واقعی نگه می‌دارند. این گرد کردن فقط در مسیر تجمیع نماد است؛ تبدیل `item`/`latest` گرد نمی‌کند و فقط `price` را تبدیل می‌کند و `high/low/change` با واحد بومی می‌مانند در حالی که برچسب `currency` عوض می‌شود (نقص D-04).
+- جای زندگی: `baseProg/internal/services/currency/convert.go`، `baseProg/internal/services/currency/service.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد تست مستقیم گرد کردن IRT در فهرست تست‌ها دیده نشد.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: گرد کردن تومان، عدد صحیح | whole number currency, rounding
+
+### LAW-BASEPROG-CURRENCY-10 — رجیستری منابع و خاموش/روشن کردن با config
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 10 provider در رجیستری `config/currency-providers.yaml` هست: tgju، wallex، tabdeal، binance، kraken، nobitex، biquote، bitpin، alanchand، coinmarketcap. ایجنت هر منبع فقط وقتی ساخته می‌شود که در رجیستری فعال باشد؛ منبعی که در رجیستری نیست «فعال» فرض می‌شود و فایل رجیستری خراب/گمشده به رجیستری خالی تنزل می‌کند (همه منابع روشن، `/providers` خالی) نه به توقف سرویس. `poll_interval`/`reconnect_delay` رجیستری فقط مرجع سلامت‌اند؛ آهنگ واقعی ایجنت از config سرویس می‌آید و این دو می‌توانند از هم drift کنند.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/provider.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `provider_test.go` (9 تست، از جمله خواندن فایل واقعی config)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رجیستری منبع، غیرفعال کردن منبع | provider registry, disable source
+
+### LAW-BASEPROG-CURRENCY-11 — ایجنت‌های دریافت: snapshot دوره‌ای و WebSocket زنده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: منابع poll (tgju، bitpin، alanchand، coinmarketcap) با `snapshotAgent` دوره‌ای fetch می‌شوند (timeout پیش‌فرض 30 ثانیه؛ coinmarketcap استثنا 90 ثانیه). منابع WebSocket (wallex، tabdeal، binance، kraken، nobitex، biquote) اتصال دائمی دارند و با قطع شدن، scheduler بعد از reconnect delay دوباره وصلشان می‌کند. درخواست مصرف‌کننده هرگز مستقیم به منبع نمی‌رود؛ همه از store مشترک Redis می‌خوانند. coinmarketcap رویداد خام منتشر نمی‌کند (`noPublish`) چون یک fetch تا 5000 کلید عوض می‌کند و از سقف payload ناتس رد می‌شود؛ نوشتن Redis/Mongo انجام می‌شود ولی نمادهای فقط-coinmarketcap از این راه رویداد `price_changed` و نقطه تاریخچه نمی‌گیرند (نقص D-08).
+- جای زندگی: `baseProg/internal/services/currency/agent.go`، `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/store.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: coinmarketcap استثنا 90 ثانیه).
+- تست و مدرک: `agent_test.go` (2 تست)، تست handle هر منبع (`wallex_ws_test.go`، `tabdeal_ws_test.go`، `binance_ws_test.go`، `kraken_ws_test.go`، `nobitex_ws_test.go`، `biquote_ws_test.go`)
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: ایجنت دریافت، فید زنده، پول دوره‌ای | ingestion agent, snapshot, websocket feed
+
+### LAW-BASEPROG-CURRENCY-12 — نرمال‌سازی واحد در لحظه ورود، per-source
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: واحد هر quote در منبع خودش تعیین می‌شود، نه حدس مرکزی: tgju کلیدهای IRR را بر 10 تقسیم و IRT می‌کند (تشخیص از کاتالوگ زنده، وگرنه الگوی نام: پسوند `-irr`/`_irr` و پیشوند `price_` یعنی ریال، `crypto-` یعنی دلار، بقیه نامعلوم)؛ nobitex قیمت خام ریالی را بر 10 تقسیم می‌کند؛ alanchand برچسب IRR صفحه را به تومان تبدیل می‌کند؛ bitpin واحد را از پسوند جفت می‌خواند و USDT را USD حساب می‌کند؛ binance جفت‌های USDT را USD و 10 جفت `USDT<FIAT>` را با واحد همان فیات برچسب می‌زند؛ biquote واحد را از 3 حرف آخر نام 6حرفی می‌خواند و بقیه را USD فرض می‌کند. قرارداد ضمنی کل سرویس: «قیمت جفت USDT یعنی دلار» و انحراف peg تتر فقط در ایجنت مشتق‌ساز اصلاح می‌شود. برچسب‌گذاری اشتباه برای جفت‌های غیرتومانی wallex/tabdeal/nobitex و غیر USDT بایننس/کراکن نقص D-03 است.
+- جای زندگی: `baseProg/internal/services/currency/tgju.go`، `baseProg/internal/services/currency/nobitex_ws.go`، `baseProg/internal/services/currency/alanchand.go`، `baseProg/internal/services/currency/bitpin.go`، `baseProg/internal/services/currency/binance_ws.go`، `baseProg/internal/services/currency/biquote_ws.go`، `baseProg/internal/services/currency/wallex_ws.go`، `baseProg/internal/services/currency/tabdeal_ws.go`، `baseProg/internal/services/currency/kraken_ws.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `tgju_test.go:TestNormalizeRialToToman`، `TestFetchAllReReadsKeyCurrencyOnEveryCall`، `bitpin_test.go:TestBitpinKeyAndCurrency`، `binance_ws_test.go:TestBinanceCurrencyForSymbol`، `TestBinanceHandleMessageTagsUSDTTRYAsTRYNotUSD`، `biquote_ws_test.go:TestBiquoteCurrencyForSymbol`
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: نرمال‌سازی ریال به تومان، واحد بومی | unit normalization, Rial to Toman, USDT as USD
+
+### LAW-BASEPROG-CURRENCY-13 — کیفیت داده: حذف صفر/منفی، پرچم بقیه
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `applyQuality` روی هر quote ورودی همه منابع یکسان اجرا می‌شود و `Source` را همان‌جا می‌زند: قیمت صفر/منفی کامل حذف می‌شود؛ زمان گمشده/ناخوانا/بیش از حد آینده (skew پیش‌فرض config نمونه 5 دقیقه) پرچم `quality=invalid` می‌گیرد ولی قیمت نگه داشته می‌شود؛ جهش بیش از آستانه (نمونه config: 20 درصد) نسبت به قیمت قبلی ذخیره‌شده پرچم `warning` می‌گیرد و نگه داشته می‌شود؛ `invalid` از `warning` قوی‌تر است و بازنویسی نمی‌شود. کیفیت هیچ‌وقت جلوی ذخیره یا تجمیع را نمی‌گیرد (نقص D-02). ایجنت‌های مشتق‌ساز و قیمت محصول از `applyQuality` رد نمی‌شوند.
+- جای زندگی: `baseProg/internal/services/currency/quality.go`، `baseProg/internal/services/currency/usdt_peg_agent.go`، `baseProg/internal/services/currency/fiat_rate_agent.go`، `baseProg/internal/services/currency/product_price_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `quality_test.go` (10 تست)
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: کیفیت داده، جهش قیمت، قیمت نامعتبر | data quality, jump threshold, invalid quote
+
+### LAW-BASEPROG-CURRENCY-14 — زمان quote باید منطقه زمانی و معنای یکسان داشته باشد
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: زمان quote بدون منطقه زمانی و با معنای per-source است؛ اصلاح قرارداد زمان و اثبات زنده لازم است.
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `updated_at` رشته `2006-01-02 15:04:05` بدون offset است. زمان tgju ساعت دیواری تهران و زمان «آخرین تغییر قیمت» است؛ بقیه منابع زمان رسیدن پیام در منطقه زمانی پروسه‌اند؛ bitpin زمان UTC را بدون offset می‌نویسد؛ coinmarketcap و alanchand زمان ISO منبع را به ساعت دیواری همان offset تبدیل می‌کنند (alanchand از `priceValidUntil` که زمان انقضاست، نه زمان قیمت). در `aggregate` مقدار `updated_at` خروجی «قدیمی‌ترین» رشته بین منابع است (مقایسه رشته‌ای، بدون توجه به منطقه زمانی و معنای متفاوت) — برای نمادی با منبع زنده و منبع ساعتی، خروجی همیشه زمان منبع کهنه است (نقص D-01).
+- جای زندگی: `baseProg/internal/services/currency/quality.go`، `baseProg/internal/services/currency/convert.go`، `baseProg/internal/services/currency/bitpin.go`، `baseProg/internal/services/currency/coinmarketcap.go`، `baseProg/internal/services/currency/alanchand.go`، `baseProg/internal/services/currency/biquote_ws.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `quality_test.go:TestApplyQualityHandlesTgjuTehranTimestampCorrectlyOnAUTCHost`، `TestApplyQualityNonTgjuSourceUsesProcessLocationNotTehran`، `convert_test.go:TestAggregateSourceWithEmptyTimestampDoesNotBlankOutTheRest`، `TestQuoteAge`
+- اشتباه نیازمند اصلاح: زمان quote بدون منطقه زمانی و با معنای per-source است؛ اصلاح قرارداد زمان و اثبات زنده لازم است.
+- کلیدواژه: تازگی داده، منطقه زمانی، زمان به‌روزرسانی | freshness, updated_at, timezone
+
+### LAW-BASEPROG-CURRENCY-15 — سلامت منبع از فعالیت واقعی، با آستانه ضریبی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سلامت هر provider در Redis ثبت می‌شود (موفقیت/شکست، آخرین فعالیت، تأخیر، شمارنده‌ها) تا بین پروسه api و worker مشترک باشد. وضعیت از سن آخرین فعالیت نسبت به interval رجیستری ساخته می‌شود: تا 3 برابر سالم (اگر شکست تازه‌تر از موفقیت باشد `degraded`)، تا 10 برابر `stale`، بعد از آن `offline`؛ ضریب‌ها از env خوانده می‌شوند. رویداد `currency.provider.status_changed.v1` فقط روی گذار واقعی وضعیت منتشر می‌شود، نه heartbeat. ثبت سلامت هرگز مسیر دریافت را نمی‌شکند (خطا فقط لاگ).
+- جای زندگی: `baseProg/internal/services/currency/health.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `health_test.go` (7 تست)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سلامت منبع، کهنه، آفلاین | provider health, stale, offline, degraded
+
+### LAW-BASEPROG-CURRENCY-16 — store ردیس: نوشتن اتمیک، بدون TTL، کلیدها برای همیشه
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: همه quoteها در Redis hash هستند؛ منابع یک نماد کانونیک در یک hash مشترک (`currency:{category}:{symbol}` با فیلد per-source) و بقیه کلیدهای خام هر کدام hash خودشان. `UpsertAll` با اسکریپت Lua اتمیک مقایسه و می‌نویسد و فقط کلیدهای واقعاً تغییرکرده (قیمت متفاوت یا تازه) را برمی‌گرداند؛ همان مجموعه تغییرکرده مبنای رویداد خام و تاریخچه است. هیچ TTLای روی quoteها، ست کلیدها (`currency:keys`)، سلامت یا کاتالوگ نیست: داده کهنه تا ابد می‌ماند و خوانده می‌شود مگر مصرف‌کننده خودش تازگی را چک کند. `currency:fetched_at` یک نشانگر سراسری آخرین نوشتن هر منبعی است، نه تازگی هر کلید.
+- جای زندگی: `baseProg/internal/services/currency/store.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `store_test.go:TestUpsertAll`، `TestUpsertAllAtomicNoRace`، `TestStoreKeysAndSome`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش ردیس، نوشتن اتمیک، بدون انقضا | Redis store, atomic upsert, no TTL
+
+### LAW-BASEPROG-CURRENCY-17 — تاریخچه Mongo بهترین‌تلاش است و فقط تغییر ثبت می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تاریخچه در کالکشن `price_history` مانگوست و اختیاری است: نبود مانگو در شروع، سرویس را نمی‌اندازد و فقط تاریخچه را خاموش می‌کند؛ خطای درج فقط لاگ می‌شود و مسیر قیمت را نمی‌شکند. برای هر کلید خام فقط وقتی قیمتش واقعاً عوض شود یک نقطه ثبت می‌شود؛ برای نماد کانونیک، ایجنت تغییر نماد روی هر تغییر واقعی قیمت تجمیعی یک نقطه `kind=symbol` ثبت می‌کند. خواندن تاریخچه خام و نمادی با `kind` از هم جدا هستند. نبود تاریخچه با خطای صریح `price history is unavailable` جواب داده می‌شود، نه تاریخچه خالی گمراه‌کننده.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/store.go`، `baseProg/internal/services/currency/symbol_change_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `store_test.go:TestRecordHistory`، `TestRecordSymbolPriceAndDailyRange`، `TestHistoryUnavailable`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تاریخچه قیمت، مانگو، بهترین تلاش | price history, MongoDB, best effort
+
+### LAW-BASEPROG-CURRENCY-18 — کندل‌ها: شکاف، شکاف می‌ماند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `history` مصرف‌کننده بازه زمانی + تعداد کندل می‌گیرد (پیش‌فرض 7 روز و 24 کندل؛ سقف 365 روز و 500 کندل؛ `hours` بر `days` برنده است ولی سقف ندارد). کندل OHLC واقعی در خود مانگو تجمیع می‌شود؛ باکت بدون قیمت حذف می‌شود و کندل صاف جعلی ساخته نمی‌شود، پس `count` می‌تواند از `candles` کمتر باشد. نقطه‌های rollupشده از open/high/low/close خودشان خوانده می‌شوند و کندل باریک‌تر از باکت rollup درشت‌تر از درخواست می‌شود.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/store.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `store_test.go:TestCandles`، `TestCandlesWithoutMongoIsUnavailable`، `symbol_test.go:TestHistoryHandlerValidation`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کندل، شکاف داده، بازه زمانی | candles, OHLC, gap
+
+### LAW-BASEPROG-CURRENCY-19 — نگهداری تاریخچه پلکانی و rollup ضدکرش
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: نقطه خام 12 ساعت و نقطه نمادی 24 ساعت با وضوح کامل می‌مانند، تا 7 روز ساعتی و بعد از آن روزانه می‌شوند؛ rollup رکورد OHLC واقعی با `_id` قطعی و `$setOnInsert` است، اول rollup نوشته و بعد اصل‌ها حذف می‌شوند تا کرش وسط کار داده را دو بار تا نکند یا گم نکند. endpoint داخلی `history-rollup` پیش‌فرض dry-run است؛ ایجنت روزانه فقط با فعال‌سازی صریح config روشن می‌شود و با نشانگر Redis از اجرای دوباره بعد از ری‌استارت جلوگیری می‌کند.
+- جای زندگی: `baseProg/internal/services/currency/history_rollup.go`، `baseProg/internal/services/currency/service.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `history_rollup_test.go` (16 تست، از جمله کرش بین نوشتن و حذف)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رول‌آپ تاریخچه، نگهداری داده | history rollup, retention, dry run
+
+### LAW-BASEPROG-CURRENCY-20 — رویداد price_changed فقط روی تغییر واقعی قیمت تجمیعی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `currency.symbol.price_changed.v1` به‌ازای هر نماد متأثر حداکثر یک رویداد می‌دهد، فقط وقتی قیمت تجمیعی (همان محاسبه `symbol` با واحد پیش‌فرض نماد) با آخرین قیمت منتشرشده فرق کند؛ اولین مشاهده baseline بی‌صداست و `direction` همیشه `up` یا `down` است. `daily_min/daily_max` (24 ساعت) و `history` (7 روز، 49 کندل) افزودنی‌اند و وقتی داده نیست حذف می‌شوند، نه صفر. ایجنت `symbol-reconciler` هر 5 دقیقه (پیش‌فرض) نمادهایی را که منبعشان از آخرین پاس حرکت کرده دوباره از همان مسیر emit می‌کند تا رویداد گمشده ترمیم شود. محدودیت: حرکت فقط-تبدیل‌واحد (مثلاً دلار تکان بخورد و قیمت تومانی gram عوض شود ولی منبع خودش ثابت باشد) رویداد نمی‌سازد (نقص D-08).
+- جای زندگی: `baseProg/internal/services/currency/events.go`، `baseProg/internal/services/currency/symbol_change_agent.go`، `baseProg/internal/services/currency/symbol_reconcile_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `symbol_change_agent_test.go` (5 تست)، `symbol_reconcile_agent_test.go` (2 تست)
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: رویداد تغییر قیمت، جهت حرکت | price_changed event, direction, reconciler
+
+### LAW-BASEPROG-CURRENCY-21 — رویدادهای خام فقط داخلی‌اند و فقط تغییر را حمل می‌کنند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: دو subject خام `internal.currency.raw.updated` (map کلید خام به Quote) و `internal.currency.raw.quote.updated.v1` (همان داخل envelope نسخه‌دار با event_id/schema_version/occurred_at) فقط quoteهای واقعاً تغییرکرده را می‌فرستند و مصرف‌کننده‌شان ایجنت‌های خود سرویس و داشبورد ادمین‌اند. ایجنت‌های مشتق‌ساز فقط subject خام بدون نسخه را منتشر می‌کنند، نه نسخه‌دار را.
+- جای زندگی: `baseProg/internal/services/currency/events.go`، `baseProg/internal/services/currency/agent.go`، `baseProg/internal/services/currency/usdt_peg_agent.go`، `baseProg/internal/services/currency/fiat_rate_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `agent_test.go:TestSnapshotAgentPublishesByDefault`، `TestSnapshotAgentNoPublishSuppressesEvents`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رویداد خام داخلی | internal raw event, changed quotes
+
+### LAW-BASEPROG-CURRENCY-22 — نرخ‌های مشتق‌شده: peg تتر و وارون‌سازی فیات، بدون حدس
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `usdt-peg-adjuster` قیمت تتر-تومان منابع کاتالوگ‌شده نماد `tether` را بر نرخ زنده `kraken_usdtusd` تقسیم می‌کند و `<key>_usdadj` می‌سازد؛ بدون نرخ peg زنده هیچ عددی ساخته نمی‌شود و 1.0 فرض نمی‌شود. `fiat-rate-adjuster` هر جفت `USDT<FIAT>` بایننس را وارونه می‌کند (`binance_<fiat>_usd`) و انحراف peg تتر در آن اصلاح نمی‌شود. هر دو فقط داده تولید می‌کنند؛ اضافه‌کردنشان به‌عنوان منبع یک نماد ویرایش دستی کاتالوگ است. هیچ‌کدام تازگی یا کیفیت ورودی را چک نمی‌کنند و خروجی را با زمان «الان» مهر می‌زنند (تازه‌سازی ظاهری داده کهنه، نقص D-06).
+- جای زندگی: `baseProg/internal/services/currency/usdt_peg_agent.go`، `baseProg/internal/services/currency/fiat_rate_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `usdt_peg_agent_test.go` (3 تست)، `fiat_rate_agent_test.go` (6 تست)
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: نرخ مشتق‌شده، پگ تتر، وارون‌سازی | derived rate, USDT peg, fiat inversion
+
+### LAW-BASEPROG-CURRENCY-23 — کاتالوگ خودکار کریپتو و بازار: فقط ساختن، دست‌نزدن به curated
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ایجنت کریپتو از هر کلید `coinmarketcap_<slug>` یک نماد می‌سازد (منبع coinmarketcap با واحد USD)، اسم فارسی را از فهرست bitpin پل می‌زند و اگر جفت USDT همان کوین در بایننس زنده باشد آن را به‌عنوان منبع اول با `aggregate=priority` جلو می‌گذارد؛ نماد موجود هرگز بازنویسی نمی‌شود تا رکوردهای دستی (bitcoin و مانند آن) خراب نشوند، مگر backfill محدود اسم فارسی/منبع بایننس روی رکوردهای ساخته خود ایجنت. ایجنت بازار نمادهای دستی `config/market-symbols.yaml` (کالا/شاخص/محصول‌های خودمان) را می‌سازد، فقط وقتی کلید خامش قیمت داشته باشد، و در تعارض شناسه با اسلاگ کریپتو، ورودی دستی برنده است. واحد هر ابزار بازار دستی و صریح در config است و چیزی که واحدش قطعی نبود وارد نشده.
+- جای زندگی: `baseProg/internal/services/currency/crypto_catalog_agent.go`، `baseProg/internal/services/currency/crypto_names.go`، `baseProg/internal/services/currency/crypto_binance.go`، `baseProg/internal/services/currency/market_catalog_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `crypto_catalog_agent_test.go` (16 تست)، `market_catalog_agent_test.go` (13 تست)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کاتالوگ خودکار، نماد curated | crypto catalog sync, market symbols, curated wins
+
+### LAW-BASEPROG-CURRENCY-24 — قیمت محصول‌های خودمان از لنگر TON مشتق می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: محصول‌های خود پلتفرم مثل quote عادی در store نوشته می‌شوند (`internal_<symbol>`، واحد IRT) تا جستجو/تبدیل/تاریخچه رویشان کار کند. مقدار ثابت هر محصول مقدار TON آن است که از نرخ‌های لنگر زمان قیمت‌گذاری (دلار-تومان و TON-دلار در config محصول) درمی‌آید؛ قیمت زنده = آن مقدار × نرخ امروز نماد TON (پیش‌فرض `gram`) به تومان. اگر نرخ TON نباشد قیمت قبلی دست‌نخورده می‌ماند. تازگی نرخ TON چک نمی‌شود و خروجی با زمان الان مهر می‌خورد (نقص D-06).
+- جای زندگی: `baseProg/internal/services/currency/product_price_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `market_catalog_agent_test.go:TestProductConfig_DerivesTheTONQuantity`، `TestProductPriceAgent_PublishesOnBothSubjects`
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: قیمت محصول، لنگر TON | product pricing, TON anchor
+
+### LAW-BASEPROG-CURRENCY-25 — خواندن عمومی گیت تازگی ندارد؛ مسیر پولی تابع USE-07 است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: به‌جز انتخاب منبع در `priority`، هیچ گیت تازگی در خواندن نیست: `symbol`/`aggregate` و `rateToIRT` داده با هر سنی و هر پرچم کیفیتی را برمی‌گردانند، حتی اگر همه منابع روزها مرده باشند، و هیچ فیلد `stale` یا سن داده در پاسخ مصرف‌کننده نیست. تنها نشانه تازگی برای مصرف‌کننده `updated_at` (قدیمی‌ترین رشته بین منابع، قانون 14) و `sample_size` است. نبود کامل داده خطای `ErrNotFound` است، ولی داده کهنه خطا نیست.
+- جای زندگی: `baseProg/internal/services/currency/convert.go`، `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/store.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد؛ هیچ تستی رفتار داده کهنه در aggregate را قفل نمی‌کند (تست‌های priority فقط انتخاب منبع را پوشش می‌دهند).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: داده کهنه، گیت تازگی، مسئولیت مصرف‌کننده | stale data, freshness gate, fail-closed
+
+### LAW-BASEPROG-CURRENCY-26 — نماد gram: منبع، واحد و تازگی
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: وجود زنده gram و منابعش از مخزن به‌تنهایی ثابت نمی‌شود؛ اثبات روی کاتالوگ زنده لازم است.
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `gram` در هیچ فایل config داخل مخزن تعریف نشده (نه `currency-symbols.yaml`، نه `market-symbols.yaml`)؛ این نماد به‌صورت پویا ساخته می‌شود: coinmarketcap کوین را با اسلاگ `gram` (نام جدید Toncoin) به‌صورت کلید خام `coinmarketcap_gram` با واحد USD می‌آورد، ایجنت کاتالوگ کریپتو از آن نماد `gram` می‌سازد و اگر پل bitpin (عنوان «Gram (prev. Toncoin)» → اسلاگ `gram`، کد `GRAM`) جفت زنده `binance_gramusdt` را پیدا کند، آن را منبع اول با `aggregate=priority` می‌گذارد. پس منابع محتمل gram به ترتیب: 1) `binance_gramusdt` واحد USD (زنده، ثانیه‌ای، اگر پل و فید all-market بایننس برقرار باشد) 2) `coinmarketcap_gram` واحد USD (poll ساعتی، نیازمند کلید API پولی coinmarketcap؛ بدون کلید اصلاً ایجنتش ساخته نمی‌شود). `default_currency` نماد خالی است، پس درخواست بدون واحد با پیش‌فرض پلتفرم IRT جواب می‌گیرد: قیمت دلاری منبع با نرخ زنده نماد `usd` به تومان تبدیل و گرد می‌شود. تازگی از `updated_at` پاسخ معلوم می‌شود ولی آن مقدار قدیمی‌ترین زمان بین منابع است (با هر دو منبع، عملاً زمان coinmarketcap ساعتی، حتی وقتی بایننس تازه است) و هیچ گیت کهنگی در خود سرویس نیست. اگر coinmarketcap خاموش باشد و نماد gram قبلاً ساخته نشده باشد، نماد اصلاً وجود ندارد و خطای نماد ناشناخته می‌آید؛ اگر ساخته شده باشد ولی هر دو فید بمیرند، آخرین قیمت برای همیشه برگردانده می‌شود. وضعیت واقعی کاتالوگ زنده Redis از داخل مخزن قابل اثبات نیست و باید روی محیط زنده چک شود.
+- جای زندگی: `baseProg/internal/services/currency/crypto_catalog_agent.go`، `baseProg/internal/services/currency/crypto_names.go`، `baseProg/internal/services/currency/crypto_binance.go`، `baseProg/internal/services/currency/coinmarketcap.go`، `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/product_price_agent.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `crypto_catalog_agent_test.go:TestTitleKeys_MatchesRenamedCoins`، `TestToPersianNames_ReachesARenamedCoinByItsSlug`، `TestSlugToBinanceKey_ReachesARenamedCoin` (با `binance_gramusdt`)
+- اشتباه نیازمند اصلاح: وجود زنده gram و منابعش از مخزن به‌تنهایی ثابت نمی‌شود؛ اثبات روی کاتالوگ زنده لازم است.
+- کلیدواژه: نرخ تون، گرام، تون‌کوین | gram symbol, gram symbol, Toncoin
+
+### LAW-BASEPROG-CURRENCY-27 — خطاها صریح‌اند و جایگزین حدسی ندارند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: نماد/کلید/منبع ناشناخته و «هنوز داده‌ای نیست» `ErrNotFound`، ورودی خراب/ناقص/واحد یا کشور ناشناخته `ErrBadRequest`، نبود مانگو خطای صریح تاریخچه است. هیچ مسیر خواندنی عدد جایگزین، قیمت قبلیِ برچسب‌خورده به‌عنوان تازه، یا واحد حدسی تولید نمی‌کند؛ تنها «ماندن روی مقدار قبلی» در ایجنت قیمت محصول و store بدون TTL است که هر دو بی‌صدا هستند.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/convert.go`، `baseProg/internal/services/currency/store.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `endpoint_test.go` تست‌های NotFound/BadRequest، `symbol_test.go:TestHistoryHandlerValidation`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: خطای صریح، بدون جایگزین | explicit error, not found, no fallback value
+
+### LAW-BASEPROG-CURRENCY-28 — کلید منبع بیرونی فقط از env و نبودش تنزل آرام است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: coinmarketcap تنها منبع نیازمند credential است؛ کلیدش (نوع: API key پولی، مسیر: env با نام `COINMARKETCAP_API_KEY`، در YAML نیست) اگر خالی باشد ایجنت ساخته نمی‌شود و فقط یک لاگ می‌خورد، بقیه سرویس عادی کار می‌کند. بقیه منابع بدون کلیدند. در این بخش هیچ secret دیگری نیست؛ توکن negotiate بای‌کوت کوتاه‌عمر و در URL سوکت است.
+- جای زندگی: `baseProg/internal/services/currency/service.go`، `baseProg/internal/services/currency/coinmarketcap.go`، `baseProg/internal/services/currency/biquote_ws.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `coinmarketcap_test.go:TestCoinmarketcapFetchAll`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کلید منبع، تنزل آرام | provider key from env, graceful degradation
+
+### LAW-BASEPROG-CURRENCY-29 — نوشتن کاتالوگ فقط داخلی است و بلافاصله اثر می‌کند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس currency و مصرف‌کننده‌های نماد و نرخ آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `symbol-create/update/delete/get` سطح داخلی‌اند؛ هر نوشتن اول اعتبارسنجی، بعد نوشتن Redis و بعد بازسازی هم‌زمان ایندکس زنده است تا درخواست بعدی بدون ری‌استارت ببیندش. خود این بخش هیچ احراز هویتی ندارد؛ مرز اعتماد «دسترسی به NATS یعنی ادمین» بیرون از این بخش تعریف شده و اگر مصرف‌کننده‌ای به باس دسترسی داشته باشد، جداسازی subjectها باید بیرون از currency اعمال شود (نقص D-07).
+- جای زندگی: `baseProg/internal/services/currency/symbol_crud.go`، `baseProg/internal/services/currency/service.go`
+- چرا و منبع: برگه منشی B؛ حکم نهایی در B و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `symbol_crud_test.go` (10 تست)
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: ویرایش کاتالوگ، ادمین | catalog CRUD, admin only
+
+## بخش CDN
+
+### LAW-BASEPROG-CDN-01 — دو مسیر جدا: metadata روی JSON، بایت روی listener خام
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `list/get/delete/fetch-external` endpointهای JSON معمولی روی NATS و HTTP هستند؛ آپلود و دانلود بایت خام روی یک HTTP listener جدا (`RawServer`) چون transport مشترک JSON سقف 1MB دارد و پاسخش همیشه JSON است. بایت فایل هرگز از مسیر JSON/NATS نمی‌گذرد و `get` فقط metadata برمی‌گرداند.
+- جای زندگی: `baseProg/internal/services/cdn/service.go`، `baseProg/internal/services/cdn/rawserver.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestServiceIdentity`، `TestGetRequiresID`، `TestRawUploadThenServe`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: listener خام، آپلود، دانلود، raw server, upload, download, metadata
+
+### LAW-BASEPROG-CDN-02 — آپلود فقط با کلید مجاز، سرو عمومی با شناسه غیرقابل‌حدس
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `POST /upload` پشت همان `AuthMiddleware` و ذخیره API key کل پلتفرم است (کلید جدا برای cdn نیست)؛ `GET /f/{id}/{filename}` و `GET /health` عمداً بدون auth هستند و امنیت لینک فقط به شناسه 32 کاراکتر hex از 16 بایت `crypto/rand` است. شناسه هرگز بازاستفاده یا overwrite نمی‌شود.
+- جای زندگی: `baseProg/internal/services/cdn/rawserver.go`، `baseProg/internal/services/cdn/store.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRawUploadRequiresAPIKey`، `TestRawHealthNeedsNoAPIKey`، `TestTwoUploadsGetDistinctIDs`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: احراز هویت آپلود، لینک عمومی، شناسه تصادفی، provider key, public link, unguessable id
+
+### LAW-BASEPROG-CDN-03 — سقف حجم و رد فایل خالی در آپلود و fetch
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: بدنه آپلود با `MaxBytesReader` به سقف پیکربندی‌شده محدود است، فیلد `file` اجباری و فایل خالی رد می‌شود؛ در fetch-external هم سقف حجم (همان سقف آپلود) و رد بدنه خالی اعمال می‌شود.
+- جای زندگی: `baseProg/internal/services/cdn/rawserver.go`، `baseProg/internal/services/cdn/service.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRawUploadEmptyFileIsRejected`، `TestFetchExternalRequiresURL`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سقف حجم، فایل خالی، max upload, empty file, size cap
+
+### LAW-BASEPROG-CDN-04 — Content-Type آپلود از بایت واقعی، نه ادعای کلاینت
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: نوع محتوای آپلود با `http.DetectContentType` از خود بایت‌ها تشخیص داده می‌شود، نه هدر multipart کلاینت، تا لینک جاسازی‌شده در img/video قربانی MIME-sniffing نشود.
+- جای زندگی: `baseProg/internal/services/cdn/rawserver.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRawUploadThenServe`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تشخیص نوع محتوا، اسنیف، content type sniffing, mime
+
+### LAW-BASEPROG-CDN-05 — سرو امن عمومی: nosniff و CSP sandbox و attachment و کش immutable
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پاسخ دانلود همیشه `X-Content-Type-Options: nosniff`، `Content-Security-Policy: default-src 'none'; sandbox`، `Content-Disposition: attachment`، `Cache-Control: public, max-age=31536000, immutable` و `ETag` برابر شناسه دارد و با `http.ServeFile` سرو می‌شود (Range و If-Modified-Since). محتوای فعال هرگز در این origin اجرا یا inline رندر نمی‌شود.
+- جای زندگی: `baseProg/internal/services/cdn/rawserver.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRawUploadThenServe`، `TestRawServeUnknownIDIs404`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سرو امن، دانلود اجباری، کش همیشگی، nosniff, csp sandbox, immutable cache, range
+
+### LAW-BASEPROG-CDN-06 — ضد traversal: فقط شناسه 32 hex به فایل‌سیستم می‌رسد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر شناسه ورودی (get/delete/serve) باید دقیقاً 32 کاراکتر hex کوچک باشد؛ `../`، اسلش و مسیر مطلق قبل از هر دسترسی فایل‌سیستمی رد می‌شود. نام فایل کاربر هرگز مسیر ذخیره نیست؛ مسیر فقط `dir/<2 حرف اول>/<id>` و sidecar `<id>.json` است.
+- جای زندگی: `baseProg/internal/services/cdn/store.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestStoreRejectsTraversalIDs`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پیمایش مسیر، شناسه معتبر، path traversal, valid id, shard
+
+### LAW-BASEPROG-CDN-07 — کش pull-through با کلید URL دقیق و بدون دانلود تکراری
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `fetch-external` اول با `FindBySourceURL` دنبال کپی موجود همان URL دقیق می‌گردد و اگر بود همان را برمی‌گرداند؛ فقط در نبودن، دانلود و ذخیره می‌کند و `source_url` را در metadata نگه می‌دارد. آپلود مستقیم `source_url` خالی دارد. نام فایل از آخرین بخش مسیر URL می‌آید یا `file`.
+- جای زندگی: `baseProg/internal/services/cdn/service.go`، `baseProg/internal/services/cdn/store.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFetchExternalDownloadsAndCaches`، `TestFindBySourceURL`، `TestFilenameFromURL`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش کششی، دانلود یک‌باره، pull-through cache, source url, dedup
+
+### LAW-BASEPROG-CDN-08 — fetch خارجی فقط از کلاینت SSRF-safe مشترک
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: دانلود URL خارجی فقط از `safehttp` مشترک پلتفرم می‌گذرد که هدف خصوصی/رزرو، credential در URL، پورت غیراستاندارد و redirect ناامن را می‌بندد و سقف حجم را اعمال می‌کند؛ cdn کلاینت HTTP خام خودش را برای URL کاربر نمی‌سازد.
+- جای زندگی: `baseProg/internal/services/cdn/service.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFetchExternalRejectsPrivateTargets` (127.0.0.1، 169.254.169.254، user:pass، file://)، `TestFetchExternalRejectsNon200`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: SSRF، هدف خصوصی، safehttp, private target, metadata endpoint
+
+### LAW-BASEPROG-CDN-09 — مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: مالکیت/مستأجر فایل در مدل داده نیست؛ پیش از مصرف چندپروژه‌ای باید ساخته شود.
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: حذف شناسه ناموجود خطا نیست؛ `list` همه فایل‌ها را جدیدبه‌قدیم با لینک دائمی برمی‌گرداند. در مدل داده هیچ فیلد مالک/مستأجر/پروژه‌ای نیست (`Meta` فقط id/filename/content_type/size/source_url/uploaded_at) — یعنی هر صدا‌زننده‌ای که به endpointها برسد همه را می‌بیند و هر فایلی را حذف می‌کند؛ جداسازی فقط به مرز شبکه/کلید وابسته است.
+- جای زندگی: `baseProg/internal/services/cdn/service.go`، `baseProg/internal/services/cdn/store.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestDeleteIsIdempotent`، `TestDeleteUnknownIDIsNotAnError`، `TestListReflectsSavedFiles`، `TestListReturnsNewestFirst`.
+- اشتباه نیازمند اصلاح: مالکیت/مستأجر فایل در مدل داده نیست؛ پیش از مصرف چندپروژه‌ای باید ساخته شود.
+- کلیدواژه: حذف بی‌اثر، مالکیت فایل، فهرست، idempotent delete, ownership, tenant
+
+### LAW-BASEPROG-CDN-10 — ذخیره محلی دیسکی و fatal بودن نبود ذخیره
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ذخیره روی دیسک محلی است (نه Redis/Mongo)؛ اگر دایرکتوری ذخیره ساخته/نوشته نشود سرویس panic می‌کند و بالا نمی‌آید، به‌جای کارکرد تنزل‌یافته. لینک پاسخ‌های JSON از `PublicBaseURL` پیکربندی‌شده ساخته می‌شود ولی لینک پاسخ آپلود خام از scheme و Host خود درخواست.
+- جای زندگی: `baseProg/internal/services/cdn/service.go`، `baseProg/internal/services/cdn/store.go`، `baseProg/internal/services/cdn/rawserver.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestSaveOpenDelete`، `TestOpenUnknownIDIsErrNotFound`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ذخیره دیسکی، لینک دائمی، local disk, public base url, fatal storage
+
+## بخش CHART
+
+### LAW-BASEPROG-CHART-01 — مصرف‌کننده فقط نماد می‌دهد، قیمت کار خود سرویس است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `get` فقط `symbol` (و اختیاری currency/lang/title) می‌گیرد و URL تصویر به‌همراه قیمتی که تصویر از آن کشیده شده برمی‌گرداند؛ قیمت هرگز از مصرف‌کننده گرفته نمی‌شود. قیمت از رویداد `currency.symbol.price_changed.v1` و در نبودش از پرس‌وجوی مستقیم `svc.v1.currency.symbol` و `svc.v1.currency.history` می‌آید. هیچ سرویسی پکیج سرویس دیگر را import نمی‌کند؛ قرارداد فقط شکل JSON روی سیم است.
+- جای زندگی: `baseProg/internal/services/chart/model.go`، `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/prices.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestGet_ResponseCarriesThePriceItWasDrawnFrom`، `TestFeed_LearnsPricesFromTheEventStream`، `TestFeed_FallsBackToQueryingCurrency`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نماد، قیمت، خوراک قیمت، symbol only, price feed, wire format
+
+### LAW-BASEPROG-CHART-02 — کش کوتاه و تک‌رندری هم‌زمان (singleflight)
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تصویر تازه داخل TTL کش (پیش‌فرض 15 ثانیه) بدون رندر برگردانده می‌شود؛ برای هر variant حداکثر یک رندر در جریان است و درخواست‌های هم‌زمان روی همان منتظر می‌مانند، نه رندر تکراری. اگر رندر شکست بخورد ولی تصویر کهنه‌ای هست، همان کهنه با `cached=true` برگردانده می‌شود؛ خطا فقط وقتی است که هیچ تصویری نیست.
+- جای زندگی: `baseProg/internal/services/chart/registry.go`، `baseProg/internal/services/chart/worker.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestImage_SecondRequestIsServedFromCache`، `TestImage_ConcurrentRequestsRenderOnce`، `TestImage_UploadFailureFallsBackToTheStaleImage`، `TestImage_UnknownSymbolIsNotFound`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش، تک‌رندر، تصویر کهنه، cache ttl, singleflight, stale fallback
+
+### LAW-BASEPROG-CHART-03 — variant جدا برای ارز/زبان/عنوان؛ فقط پیش‌فرض گرم نگه داشته می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کلید کش ترکیب symbol+currency+lang+title است تا کارت تومانی فارسی با کارت دلاری انگلیسی قاطی نشود؛ `fa` همان کارت پیش‌فرض است و دوباره کش نمی‌شود. فقط variant پیش‌فرض در پس‌زمینه گرم می‌شود و عنوان سفارشی هرگز وارد ورودی مشترک پیش‌فرض نمی‌شود. خوراک رویدادی فقط variant پیش‌فرض را پر می‌کند.
+- جای زندگی: `baseProg/internal/services/chart/registry.go`، `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/prices.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestVariantKey`، `TestVariantTitleNeverCollapsesToTheDefault`، `TestHotSetSkipsNonDefaultVariants`، `TestFetchTitleOverride`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: گونه کارت، ارز و زبان، variant, currency, lang, title override
+
+### LAW-BASEPROG-CHART-04 — اولویت درخواست زنده بر گرم‌کردن پس‌زمینه و سقف worker
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: رندر درخواستی صف پس‌زمینه را دور می‌زند؛ workerها اول صف اولویت را خالی می‌کنند. تعداد worker پیکربندی‌شده سقف رندر هم‌زمان resvg است، ولی وقتی صف اولویت (128) پر شود رندر inline در گوروتین صدا‌زننده اجرا می‌شود و عمداً از سقف worker عبور می‌کند. صف پس‌زمینه پر یعنی گرم‌کردن آن دور انداخته می‌شود، نه صف‌بندی بی‌پایان.
+- جای زندگی: `baseProg/internal/services/chart/worker.go`، `baseProg/internal/services/chart/service.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestImage_OnDemandJumpsTheBackgroundQueue`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اولویت، صف رندر، priority queue, worker pool, inline render
+
+### LAW-BASEPROG-CHART-05 — قیمت ثابت یعنی بدون رستر، بدون رویداد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر قیمت و ارز تصویر کش‌شده با قیمت فعلی یکی است فقط مهر زمانی تازه می‌شود؛ نه PNG تازه، نه آپلود، نه رویداد. رویداد `chart.image.updated.v1` فقط وقتی منتشر می‌شود که تصویر واقعاً عوض شده و قیمت، لینک و شناسه فایل جایگزین‌شده را حمل می‌کند؛ نبود publisher یا خطای marshal هرگز رندر را شکست نمی‌دهد.
+- جای زندگی: `baseProg/internal/services/chart/worker.go`، `baseProg/internal/services/chart/events.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRender_UnchangedPriceSkipsRasterizing`، `TestRender_PublishesAnEventOnlyWhenTheImageActuallyChanged`، `TestRefreshAgent_UnchangedPricesCostNothing`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: بدون تغییر قیمت، رویداد به‌روزرسانی، restamp, image updated event
+
+### LAW-BASEPROG-CHART-06 — تصویر روی CDN مشترک، نه ذخیره خودش؛ نام فایل یکتا
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: chart فایل را خودش نمی‌نویسد؛ از تابع تزریق‌شده `SaveFile/DeleteFile` به CDN می‌رسد (دومین ذخیره ساخته نمی‌شود). نام هر فایل timestamp نانوثانیه دارد تا URL جایگزین هرگز URL قبلی نباشد. نبود `SaveFile` یعنی هر رندر خطای صریح «CDN پیکربندی نشده» می‌دهد؛ نبود `DeleteFile` یعنی فایل‌های جایگزین جا می‌مانند.
+- جای زندگی: `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/worker.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRender_MovedPriceReplacesAndDeletesTheOldFile`، `TestRender_RetainOnReplaceKeepsTheOldFile`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ذخیره مشترک، آپلود CDN، file saver, unique filename
+
+### LAW-BASEPROG-CHART-07 — مهلت حذف فایل جایگزین و بی‌کار و سقف صف حذف
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فایل جایگزین‌شده فوری حذف نمی‌شود؛ 5 دقیقه قابل دریافت می‌ماند (مصرف‌کننده/تلگرام لینک را دیر fetch می‌کند)، ورودی بی‌درخواست بعد از 10 دقیقه از کش می‌افتد و فایلش بازنشسته می‌شود، و صف حذف معلق سقف 2000 دارد که با عبور، قدیمی‌ترین‌ها زودتر حذف می‌شوند. `RetainOnReplace` حذف را کامل خاموش می‌کند.
+- جای زندگی: `baseProg/internal/services/chart/agent.go`، `baseProg/internal/services/chart/worker.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRetire_ReplacedFileStaysFetchableDuringTheGracePeriod`، `TestSweepRetired_CapForcesTheOldestOut`، `TestSweepRetired_RetainOnReplaceQueuesNothing`، `TestEvictIdle_ReleasesColdEntriesAndTheirFiles`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مهلت حذف، اخراج بی‌کار، grace period, idle eviction, pending deletes
+
+### LAW-BASEPROG-CHART-08 — مجموعه داغ بر اساس تقاضای اخیر
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر `get` یک hit حساب می‌شود (نه هر رندر)؛ رتبه‌بندی با decay سه‌چهارم در هر دور تازه‌سازی، تقاضای اخیر را می‌سنجد نه مجموع از شروع پروسه. agent تازه‌ساز پرتقاضاترین‌ها را در پس‌زمینه رندر و منتظر پایان دسته می‌ماند؛ `HotSetSize<=0` یعنی گرم‌کردن خاموش و رندر فقط درخواستی.
+- جای زندگی: `baseProg/internal/services/chart/registry.go`، `baseProg/internal/services/chart/agent.go`، `baseProg/internal/services/chart/service.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestHotSet_RanksByRequestCount`، `TestDecay_MakesPopularityMeanRecentDemand`، `TestRefreshAgent_RerendersTheHotSetWithNewPrices`، `TestAgents_DisabledWhenHotSetIsZero`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مجموعه داغ، محبوبیت، hot set, decay, refresher agent
+
+### LAW-BASEPROG-CHART-09 — رندر SVG به PNG با resvg، بدون جا ماندن فایل، متن escape‌شده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کارت اول SVG ساخته و با باینری خارجی resvg (مسیر پیکربندی‌شده، با timeout رندر) به PNG تبدیل می‌شود؛ فایل‌های موقت SVG/PNG همیشه حذف می‌شوند و خروجی خالی خطاست. همه متن‌های برچسب/قیمت/برند از XML escape می‌گذرند. نمودار بدون تاریخچه کافی هم رندر می‌شود (قیمت بدون خط) و سری تخت تقسیم بر صفر نمی‌کند. درصد تغییر همیشه مبنای یک روز اخیر از تاریخچه است، نه تیک قبلی و نه هفته.
+- جای زندگی: `baseProg/internal/services/chart/render.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRenderPNG_RealRasterizer`، `TestRenderPNG_LeavesNothingOnDisk`، `TestRenderPNG_EmptyOutputIsAnError`، `TestBuildSVG_IsWellFormedAndEscapesLabels`، `TestBuildSVG_NoHistoryStillRenders`، `TestPlot_FlatSeriesDoesNotDivideByZero`، `TestChangePercent_IsAlwaysTheSamePeriod`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رندر، رستر، resvg, svg to png, escape, change percent
+
+### LAW-BASEPROG-CHART-10 — آیکون best-effort، یک بار fetch، سقف 256KB، داخل SVG
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: آیکون نماد از جدول YAML مسیر پیکربندی‌شده خوانده، یک بار fetch و به‌صورت data URI داخل SVG جاسازی می‌شود (resvg شبکه نمی‌رود) و برای همیشه کش می‌شود؛ شکست هم به‌خاطر سپرده می‌شود و دوباره تلاش نمی‌شود. نبود/خرابی جدول یا آیکون هرگز رندر را شکست نمی‌دهد، فقط کارت بی‌آیکون می‌شود. سقف آیکون 256KB و نوعش از هدر image/* یا sniff بایت (شامل SVG دستی) است.
+- جای زندگی: `baseProg/internal/services/chart/icons.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestIconStore_FetchesOnceAndCaches`، `TestIconStore_EveryFailureIsJustNoIcon`، `TestIconStore_RemembersFailures`، `TestIconStore_MissingOrMalformedTableIsNotFatal`، `TestIconStore_SniffsSVGServedWithoutAType`، `TestIconStore_ConcurrentLookupsAreSafe`، `TestIconTable_CoversTheSymbolsThatMatter`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: آیکون نماد، جاسازی، icon store, data uri, best effort
+
+### LAW-BASEPROG-CHART-11 — گرم‌کردن پیش‌نمایش تلگرام قبل از تحویل، best-effort
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر تصویر تازه قبل از آماده اعلام شدن با `sendPhoto` به‌صورت URL (نه بایت) به یک چت آرشیو فرستاده می‌شود تا تلگرام خودش از CDN fetch و پیش‌نمایش را کش کند؛ شکست گرم‌کردن فقط لاگ می‌شود و هرگز به صدا‌زننده نمی‌رسد. نبود توکن/چت یعنی گرم‌کردن خاموش. توکن بات گرم‌کردن هرگز در خطای برگشتی نمی‌آید.
+- جای زندگی: `baseProg/internal/services/chart/warm.go`، `baseProg/internal/services/chart/worker.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestWarmer_PostsTheImageURLToTheArchiveChat`، `TestWarmer_UnconfiguredIsOff`، `TestWarmer_FailuresNeverReachTheCaller`، `TestService_WarmsEveryNewImageExactlyOnce`، `TestWarmer_TokenIsNeverInAnError`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: گرم‌کردن پیش‌نمایش، چت آرشیو، telegram preview warm, sendPhoto
+
+### LAW-BASEPROG-CHART-12 — سطح عملیاتی داخلی و تاریخ/عدد بومی کارت
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `stats` و `invalidate` endpoint داخلی‌اند (Internal) و نباید پشت کلید مشتری باشند؛ invalidate همه variantهای نماد را می‌اندازد و idempotent است. کارت فارسی مهر جلالی به وقت تهران با رقم انگلیسی (123) دارد و کارت غیرفارسی ISO/UTC؛ جهت متن از خود برچسب تشخیص داده می‌شود ولی محور زمان نمودار هرگز آینه نمی‌شود. زمان دیواری بدون منطقه از currency حدس زده نمی‌شود و صفر می‌ماند.
+- جای زندگی: `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/time.go`، `baseProg/internal/services/chart/render.go`، `baseProg/internal/services/chart/prices.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestStats_ReportsTheCacheMostRequestedFirst`، `TestInvalidate_DropsTheCacheAndTheFile`، `TestForgetDropsEveryVariant`، `TestToJalali`، `TestFormatStamp_FollowsTheLabelsLanguage`، `TestBuildSVG_MirrorsForRTL`، `TestParseQuoteTime`، `TestFeed_WallClockUpdatedAtDoesNotFailTheLookup`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: آمار داخلی، باطل‌کردن، تاریخ جلالی، stats, invalidate, jalali, rtl
+
+## بخش TELEGRAM
+
+### LAW-BASEPROG-TELEGRAM-02 — نوتیفایر قیمت تک‌چت، بدون API خودش
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس هیچ endpoint HTTP/NATS ندارد و چیزی به مصرف‌کننده نمی‌دهد؛ فقط agent آن روی `currency.symbol.price_changed.v1` گوش می‌دهد و برای نمادهای پیکربندی‌شده به یک چت ثابت پیام می‌فرستد. قیمت، برچسب، جهت و بازه روزانه آماده از رویداد می‌آید و این پکیج تبدیل واحد یا نرخ‌گیری نمی‌کند و پکیج currency را import نمی‌کند.
+- جای زندگی: `baseProg/internal/services/telegram/model.go`، `baseProg/internal/services/telegram/service.go`، `baseProg/internal/services/telegram/agent.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestNewEnabledWithTokenChatIDAndSubscribe` (Endpoints nil)، `TestAgentSubscribesToSymbolPriceChangedOnce`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نوتیفایر قیمت، بدون endpoint، price notifier, fixed chat
+
+### LAW-BASEPROG-TELEGRAM-03 — خاموشی بی‌خطا در نبود پیکربندی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: نبود توکن/چت، نبود NATS یا نبود نماد یعنی سرویس بدون agent و فقط با یک لاگ خاموش است، نه خطای راه‌اندازی. نمادهای زیر نظر trim و lowercase می‌شوند.
+- جای زندگی: `baseProg/internal/services/telegram/service.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestNewDisabledWithoutTokenOrChatID`، `TestNewDisabledWithoutSubscribe`، `TestNewDisabledWithoutSymbols`، `TestNewWatchesConfiguredSymbolsCaseInsensitively`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: خاموش در نبود تنظیم، disabled when unconfigured, symbols
+
+### LAW-BASEPROG-TELEGRAM-04 — فقط نماد زیر نظر، رویداد خراب اشتراک را نمی‌کشد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: رویداد نماد خارج از مجموعه بی‌صدا رد می‌شود؛ JSON خراب فقط لاگ می‌شود و اشتراک برای رویدادهای بعدی زنده می‌ماند؛ خطای ارسال هم فقط لاگ می‌شود.
+- جای زندگی: `baseProg/internal/services/telegram/agent.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestAgentSendsOnlyForWatchedSymbols`، `TestAgentMalformedEventDoesNotPanicOrBreakFutureEvents`، `TestAgentRunErrorsWithoutSubscribe`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پالایش نماد، رویداد خراب، watched symbols, malformed event
+
+### LAW-BASEPROG-TELEGRAM-05 — ارسال فقط sendMessage با توکن در URL و پاسخ محدود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تنها عملیات تلگرام POST به `<apiBase>/bot<token>/sendMessage` با chat_id و متن HTML است؛ بدنه پاسخ حداکثر 1MB خوانده می‌شود، پاسخ غیرJSON خطاست و خطای API با description تلگرام برگردانده می‌شود. توکن روی دیسک/دیتابیس/NATS ذخیره نمی‌شود و به هیچ مصرف‌کننده‌ای داده نمی‌شود.
+- جای زندگی: `baseProg/internal/services/telegram/bot.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestSendMessagePostsChatIDAndTextToSendMessageEndpoint`، `TestSendMessagePropagatesTelegramAPIError`، `TestSendMessageMalformedResponseIsAnError`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ارسال پیام بات، توکن در URL، sendMessage, bot token
+
+### LAW-BASEPROG-TELEGRAM-06 — قالب پیام: برچسب و واحد و بازه روزانه و وقت تهران
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پیام جهت (📈/📉)، برچسب رویداد، قیمت با جداکننده هزارگان و واحد فارسی (IRR=ریال، IRT=تومان، USD=دلار آمریکا؛ هرگز جای هم به کار نمی‌روند)، بازه روزانه فقط اگر در رویداد هست و زمان رخداد به وقت تهران را نشان می‌دهد؛ زمان غایب حذف می‌شود نه حدس زده. مبنای زمان `occurred_at` است نه قدیمی‌ترین منبع.
+- جای زندگی: `baseProg/internal/services/telegram/model.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFormatMessageIncludesLabelPriceUnitAndTimestamp`، `TestFormatMessageOmitsMissingTimestamp`، `TestFormatMessageIncludesDailyRangeWhenPresent`، `TestFormatMessageOmitsDailyRangeWhenAbsent`، `TestFormatMessageShowsDownArrowForADecrease`، `TestCurrencyLabel`، `TestFormatThousandsIntegersAndFractions`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: قالب پیام، تومان و ریال، وقت تهران، message format, toman, rial
+
+### LAW-BASEPROG-TELEGRAM-07 — اشتراک ماندگار رویدادی، نه poll
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تحویل push از NATS است؛ `Interval` فقط تأخیر اتصال دوباره بعد از افت اشتراک است و Run تا لغو context بلاک می‌ماند.
+- جای زندگی: `baseProg/internal/services/telegram/agent.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestAgentSubscribesToSymbolPriceChangedOnce`.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اشتراک رویداد، اتصال دوباره، subscription, reconnect delay
+
+### LAW-BASEPROG-TELEGRAM-08 — بدون ذخیره‌سازی و بدون وضعیت بین رویدادها
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس هیچ Redis/Mongo/دیسک و هیچ حافظه deduplication ندارد؛ هر رویداد واجد شرایط یک پیام تازه است و تکرارزدایی قیمت کار currency بالادست فرض شده است.
+- جای زندگی: `baseProg/internal/services/telegram/service.go`، `baseProg/internal/services/telegram/agent.go`
+- چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (نبود رفتار تست‌پذیر در این پکیج).
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: بدون ذخیره، بدون تکرارزدایی، stateless, no storage, no dedup
+
+## بخش NEWS
+
+### LAW-BASEPROG-NEWS-01 — کشف فقط در پس‌زمینه، خواندن فقط محلی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: endpointها فقط از Mongo محلی می‌خوانند و هیچ درخواست خارجی وسط درخواست کاربر نمی‌رود؛ کشف و استخراج کار agent پس‌زمینه است. 3 endpoint: latest و item و search.
+- جای زندگی: `baseProg/internal/services/news/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestSearchUsesLocalCacheWithoutStoreOrProvider
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: خبر، آرشیو محلی | news, local archive, background discovery
+
+### LAW-BASEPROG-NEWS-02 — انتخاب منبع و بازگشت به Hacker News
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر تنها provider انتخابی hackernews باشد، یا کاتالوگ فید خوانده نشود، یا هیچ provider فعالی نماند، بی‌صدا (فقط log) به Hacker News برمی‌گردد و در آن حالت عکس ذخیره نمی‌شود. hackernews کنار providerهای دیگر نادیده گرفته می‌شود.
+- جای زندگی: `baseProg/internal/services/news/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: منبع خبر، بازگشت | provider selection, Hacker News fallback
+
+### LAW-BASEPROG-NEWS-03 — فید فقط با enabled و انتخاب provider
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فید وقتی ساخته می‌شود که هم `enabled` باشد هم نوعش در فهرست providerهای انتخابی باشد؛ نوع‌های شناخته‌شده: google و rss و gdelt و guardian و newsapi و eventregistry؛ نوع ناشناخته بی‌صدا رد می‌شود.
+- جای زندگی: `baseProg/internal/services/news/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فید، فعال‌سازی | feed catalog, enabled provider
+
+### LAW-BASEPROG-NEWS-04 — provider مجوزدار بدون کلید رد می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: guardian و newsapi و eventregistry کلید را از متغیر محیطیِ نام‌برده در پیکربندی می‌گیرند؛ کلید خالی یعنی آن فید با log رد می‌شود، نه خطای شروع. کلید به‌صورت پارامتر query به URL اضافه می‌شود.
+- جای زندگی: `baseProg/internal/services/news/service.go`، `baseProg/internal/services/news/licensed_api.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کلید مجوزدار | licensed provider, provider key env
+
+### LAW-BASEPROG-NEWS-05 — سقف هر فید و شکل candidate
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر provider حداکثر `MaxItemsPerFeed` و در نبودش 100 candidate می‌دهد؛ candidate بدون عنوان یا بدون URL رد می‌شود (guardian این چک را ندارد و بعدتر در پردازش رد می‌شود). کشور/زبان/ناشر/مجوز از فید می‌آید، مگر GDELT و eventregistry که در نبود مقدار فید از خود پاسخ می‌گیرند.
+- جای زندگی: `baseProg/internal/services/news/rss.go`، `baseProg/internal/services/news/gdelt.go`، `baseProg/internal/services/news/licensed_api.go`، `baseProg/internal/services/news/discovery.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestRSSProviderParsesRSSAndMetadata، TestGDELTProviderParsesMetadata
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سقف فید، نامزد خبر | per-feed limit, candidate
+
+### LAW-BASEPROG-NEWS-06 — Google News همان RSS است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: provider گوگل فقط پوسته‌ای روی rssProvider است و نامش `google:<feed-id>` می‌شود؛ رمزگشایی لینک گوگل در این بخش نیست و به redirect در استخراج تکیه دارد. RSS و Atom و RDF هر سه پارس می‌شوند و خلاصه از markup پاک می‌شود.
+- جای زندگی: `baseProg/internal/services/news/google_news.go`، `baseProg/internal/services/news/rss.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestRSSProviderParsesRDFTopLevelItems
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: گوگل نیوز، خوراک | Google News, RSS, Atom
+
+### LAW-BASEPROG-NEWS-07 — هویت مقاله از URL نرمال‌شده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: شناسه مقاله SHA-256 روی URL نرمال‌شده است: fragment حذف، host کوچک، پارامترهای utm و gclid و fbclid حذف. اگر canonical پیدا شود هویت از canonical است، وگرنه از URL کشف. تکراری‌ها در یک چرخه یکی می‌شوند و نسخه extracted بر metadata_only ترجیح دارد.
+- جای زندگی: `baseProg/internal/services/news/discovery.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestCatalogFetcherDeduplicatesNormalizedURLs
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: شناسه مقاله، تکراری | article identity, canonical URL, dedupe
+
+### LAW-BASEPROG-NEWS-08 — شکست جزئی provider چرخه را نمی‌کشد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: خطای یک provider فقط وقتی کل چرخه را خطا می‌کند که هیچ candidateای نمانده باشد؛ خطای جزئی نه log می‌شود نه در پاسخ می‌آید. پردازش candidateها هم‌زمان با سقف concurrency (پیش‌فرض 8) است.
+- جای زندگی: `baseProg/internal/services/news/discovery.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestCatalogFetcherFailsWhenEveryProviderFails
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: شکست جزئی | partial provider failure
+
+### LAW-BASEPROG-NEWS-09 — استخراج متن کامل با robots و ادب میزبان
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: قبل از گرفتن صفحه: Resolve، بعد robots.txt همان origin (کش 24 ساعته، حداکثر 256 origin؛ 404 و 410 یعنی مجاز، هر خطای دیگر یعنی ممنوع)، بعد تأخیر per-host و فقط 1 درخواست هم‌زمان برای هر host. وضعیت‌ها: metadata_only و extracted و robots_denied و unsupported و failed و paywalled.
+- جای زندگی: `baseProg/internal/services/news/extractor.go`، `baseProg/internal/services/news/article.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestExtractorRespectsRobotsAndSanitizesHTML، TestExtractorAllowsMissingRobotsFile
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: استخراج متن، ربات | full text extraction, robots.txt, host delay
+
+### LAW-BASEPROG-NEWS-10 — آستانه متن و دیوار پرداخت
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فقط text/html و xhtml پذیرفته می‌شود؛ ریشه محتوا اولین article وگرنه main وگرنه body است؛ متن کمتر از 20 کلمه unsupported است؛ 4 نشانه متنی دیوار پرداخت (3 انگلیسی و 1 فارسی) وضعیت paywalled می‌دهد و متن ذخیره نمی‌شود؛ خلاصه خالی از 320 نویسه اول متن ساخته می‌شود.
+- جای زندگی: `baseProg/internal/services/news/extractor.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestExtractorDetectsPaywall
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دیوار پرداخت، خلاصه | paywall, content root, summary
+
+### LAW-BASEPROG-NEWS-11 — HTML ذخیره‌شده allowlist است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: content_html فقط از تگ‌های مجاز ساخته می‌شود؛ script و style و form و iframe و object و embed کامل حذف می‌شوند؛ تنها attributeها href با rel نوفالو و src و alt عکس‌اند و فقط http و https قبول است؛ متن escape می‌شود.
+- جای زندگی: `baseProg/internal/services/news/extractor.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestExtractorRespectsRobotsAndSanitizesHTML
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پاک‌سازی HTML | sanitized HTML, allowlist
+
+### LAW-BASEPROG-NEWS-12 — همه گرفتن‌های خارجی از safehttp مشترک
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فید، صفحه، robots و عکس همه از کلاینت مشترک `platform/safehttp` می‌گذرند (alias در این بخش)؛ سقف سند از همان‌جا و سقف عکس 10 مگابایت است. تست‌های این بخش رد کردن file و userinfo و پورت غیراستاندارد و IP خصوصی و redirect به خصوصی و سقف بدنه و نشت نکردن query در خطا را ثابت می‌کنند؛ خود پیاده‌سازی SSRF بیرون بخش D است. استثنا: Hacker News با http.Client ساده می‌گیرد.
+- جای زندگی: `baseProg/internal/services/news/safehttp.go`، `baseProg/internal/services/news/hackernews.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنا: Hacker News با http.Client ساده می‌گیرد.
+- تست و مدرک: TestSafeHTTPRejectsUnsafeURLs، TestSafeHTTPRedirectRevalidatesDestination، TestSafeHTTPBodyLimitAndSuccess، TestSafeRequestErrorDoesNotLeakQuerySecrets
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: SSRF، گرفتن امن | safehttp, SSRF protection
+
+### LAW-BASEPROG-NEWS-13 — عکس فقط og:image و فقط برای extracted
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: عکس فقط وقتی دانلود و در GridFS (`news_media`) ذخیره می‌شود که مقاله extracted باشد و og:image داشته باشد؛ شکست عکس مقاله را نمی‌کشد، فقط عکس خالی می‌شود. نوع اعلامی و نوع تشخیص‌داده‌شده هر دو باید jpeg یا png یا webp باشند.
+- جای زندگی: `baseProg/internal/services/news/discovery.go`، `baseProg/internal/services/news/extractor.go`، `baseProg/internal/services/news/media.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestMediaRejectsNonImageBeforeStorage
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: عکس خبر | og:image, GridFS media
+
+### LAW-BASEPROG-NEWS-14 — عکس با هش محتوا یکی می‌شود و کوچک می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کلید عکس SHA-256 بایت‌های دانلودشده است و همان عکس دوباره ذخیره نمی‌شود؛ استفاده دوباره تاریخ آپلود را تازه می‌کند. کوچک‌سازی: ضلع بلند حداکثر 1280 (پیش‌فرض)، کیفیت jpeg پیش‌فرض 80، شفافیت واقعی png می‌ماند، اگر نتیجه کوچک‌تر نشود اصل می‌ماند، تصویر بالای 40 مگاپیکسل قبل از decode رد می‌شود و تصویر decodeناشدنی همان‌طور که آمده ذخیره می‌شود.
+- جای زندگی: `baseProg/internal/services/news/media.go`، `baseProg/internal/services/news/media_resize.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestMediaGridFSDeduplicatesByDigest، TestMediaSaveShrinksAndRefreshesReusedFile، TestOptimizeDownscalesBigJPEG، TestOptimizeRefusesDecompressionBomb، TestOptimizeStoresUndecodableAsReceived
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کوچک‌سازی عکس، تکراری | image resize, dedupe by digest
+
+### LAW-BASEPROG-NEWS-15 — نگهداری عکس روزانه و جدا از متن
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اگر روزهای نگهداری مثبت باشد، agent روزانه (با نگهبان restart در Redis: حداقل فاصله 20 ساعت، سقف اجرا 2 ساعت) عکس‌های قدیمی‌تر را دسته‌ای 500تایی حذف می‌کند؛ اول ارجاع مقاله‌ها پاک می‌شود بعد فایل، و متن مقاله می‌ماند. صفر یعنی خاموش. برای خود مقاله‌ها هیچ انقضایی در این بخش نیست.
+- جای زندگی: `baseProg/internal/services/news/media_retention.go`، `baseProg/internal/services/news/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestRetentionDeletesOldImagesInBatchesAndClearsArticles، TestRetentionDisabledAtZeroDays
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نگهداری عکس، انقضا | media retention, expiry
+
+### LAW-BASEPROG-NEWS-16 — ذخیره اتمیک و تشخیص تغییر
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: upsert با FindOneAndReplace اتمیک است و فقط جدید/تغییرکرده برگردانده می‌شود؛ مقایسه روی کل Article است. ایندکس‌ها: متن روی title و publisher و summary و content_text با زبان none، published_at نزولی، language و country با تاریخ، و canonical_url یکتا وقتی خالی نیست.
+- جای زندگی: `baseProg/internal/services/news/store.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestUpsertAll
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ذخیره، تشخیص تغییر | atomic upsert, change detection, indexes
+
+### LAW-BASEPROG-NEWS-17 — فیلتر زبان و کشور و ناشر و وضعیت و تاریخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: latest و search فیلتر دقیق و حساس به بزرگی حروف روی language و country و publisher می‌گیرند؛ search علاوه بر آن q متنی و status و from و to و has_content و skip دارد. limit منفی خطای 400 است، بالای 200 بریده می‌شود و پیش‌فرض 100 است؛ skip سقف ندارد. پاسخ‌ها summary هستند و content_text و content_html در projection حذف می‌شوند؛ متن کامل فقط در item است.
+- جای زندگی: `baseProg/internal/services/news/service.go`، `baseProg/internal/services/news/store.go`، `baseProg/internal/services/news/article.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestSearchFiltersAndReturnsSummaries، TestArticleSummaryDoesNotExposeFullContent، TestItemReturnsFullContent، TestSearchRejectsNegativePagination
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فیلتر زبان کشور ناشر | language country publisher filter, summary vs full
+
+### LAW-BASEPROG-NEWS-18 — کش خواندن 10 ثانیه‌ای
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پاسخ latest و search در Redis با TTL برابر 10 ثانیه کش می‌شود و کلید همه فیلترها را دارد (کلید قدیمی بدون فیلتر جدا می‌ماند)؛ Redis نبودن یعنی خواندن مستقیم از Mongo. بعد از upsert هیچ ابطال کشی نیست.
+- جای زندگی: `baseProg/internal/services/news/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLatestUsesCache، TestLatestPopulatesCacheOnMiss، TestLatestNilCacheStillWorks، TestSearchCacheKeyIncludesEveryFilter، TestLatestCacheKeySeparatesFilters
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش خبر | Redis cache TTL
+
+### LAW-BASEPROG-NEWS-19 — رویداد فقط summary تغییرکرده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: بعد از هر چرخه موفق، فقط مقاله‌های جدید/تغییرکرده به‌صورت map از ArticleSummary روی `events.news.updated` منتشر می‌شوند؛ متن و HTML کامل در رویداد نیست و Publisher خالی یعنی بدون رویداد. سقف زمانی چرخه پیش‌فرض 30 ثانیه است.
+- جای زندگی: `baseProg/internal/services/news/agent.go`، `baseProg/internal/services/news/article.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestAgentEventExcludesFullContent
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رویداد خبر، بازنشر | events.news.updated, summary event
+
+### LAW-BASEPROG-NEWS-20 — Hacker News فقط metadata
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: مسیر Hacker News حداکثر 30 خبر برتر می‌گیرد، بدون عنوان و dead را رد می‌کند، برای پست متنی لینک بحث HN می‌گذارد، زبان را en و وضعیت را metadata_only ثابت می‌گذارد و شناسه‌اش عددی خود HN است، نه هش URL.
+- جای زندگی: `baseProg/internal/services/news/hackernews.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestFetchAll، TestFetchAllRespectsLimit
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: هکر نیوز | Hacker News metadata only
+
+### LAW-BASEPROG-NEWS-21 — خطای استخراج به مشتری نمی‌رسد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `extraction_error` در Mongo ذخیره می‌شود ولی با `json:"-"` از پاسخ حذف است و حداکثر 300 بایت بریده می‌شود؛ مشتری فقط extraction_status را می‌بیند.
+- جای زندگی: `baseProg/internal/services/news/article.go`، `baseProg/internal/services/news/extractor.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: خطای استخراج | extraction error hidden
+
+## بخش TRANSLATION
+
+### LAW-BASEPROG-TRANSLATION-01 — یک provider در هر استقرار، پیش‌فرض LibreTranslate
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فقط یک adapter فعال است: libretranslate (پیش‌فرض و خالی) یا google یا deepl؛ نام ناشناخته با log به libretranslate برمی‌گردد و شروع را نمی‌کشد. 3 endpoint: translate و detect و languages؛ هیچ agent پس‌زمینه‌ای نیست.
+- جای زندگی: `baseProg/internal/services/translation/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ارائه‌دهنده ترجمه | single provider, default libretranslate
+
+### LAW-BASEPROG-TRANSLATION-02 — بدون تنظیم صریح، fail-closed
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: LibreTranslate هیچ URL پیش‌فرضی ندارد و بدون endpoint تنظیم‌شده هر 3 عمل خطای «provider تنظیم نشده» می‌دهند؛ google و deepl بدون کلید محیطی همین‌طور. متن به هیچ instance عمومی پیش‌فرضی نمی‌رود.
+- جای زندگی: `baseProg/internal/services/translation/libretranslate.go`، `baseProg/internal/services/translation/google.go`، `baseProg/internal/services/translation/deepl.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLibreTranslateClientNotConfigured، TestGoogleTranslateClientNotConfigured، TestDeepLClientNotConfigured، TestNoLeakageWhenProviderNotConfigured
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تنظیم نشده، بسته | fail closed, no default endpoint
+
+### LAW-BASEPROG-TRANSLATION-03 — هیچ ذخیره پیش‌فرض و هیچ رویداد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس Mongo ندارد، چیزی persist نمی‌کند، Publisher دارد ولی عمداً هرگز صدا زده نمی‌شود و هیچ رویدادی منتشر نمی‌شود؛ کلیدهای provider فقط از env خوانده می‌شوند، نه از لایه پیکربندی.
+- جای زندگی: `baseProg/internal/services/translation/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestConfigNeverPublishesEvents
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نبود ذخیره، رویداد | no persistence, no events
+
+### LAW-BASEPROG-TRANSLATION-04 — متن و کلید در log و خطا و رویداد ممنوع
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر خطای ساخته‌شده در پکیج فقط نام provider و کد وضعیت و اندازه/تعداد دارد؛ بدنه پاسخ provider، متن درخواست و URL درخواست (که در google کلید دارد) دور انداخته می‌شود. شناسه درخواست 16 بایت تصادفی است و از متن مشتق نمی‌شود.
+- جای زندگی: `baseProg/internal/services/translation/translator.go`، `baseProg/internal/services/translation/model.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestNoLeakageOnProviderFailure، TestNoLeakageOnProviderSuccess، TestProviderHTTPClientErrorNeverContainsResponseBody، TestProviderHTTPClientErrorNeverContainsRequestURL، TestProviderHTTPClientMalformedJSONIsRedacted، TestLibreTranslateClientErrorRedaction، TestNewRequestIDIsRandomAndNotDerivedFromInput
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: حریم خصوصی، نشت | privacy, redacted errors, request id
+
+### LAW-BASEPROG-TRANSLATION-05 — کش متن فقط با override صریح
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کش Redis پیش‌فرض خاموش است و فقط وقتی فعال می‌شود که پیکربندی صریحاً حساس‌نبودن را اعلام کند و Redis باشد؛ فعال‌شدن با log هشدار اعلام می‌شود. کلید SHA-256 بدون نمک روی متن و source و target و provider با جداکننده 0x1f است و مقدار، نتیجه ترجمه به‌صورت JSON است؛ پرچم cached فقط وقتی همه قطعه‌ها از کش آمده باشند true است.
+- جای زندگی: `baseProg/internal/services/translation/service.go`، `baseProg/internal/services/translation/cache.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestCacheDisabledByDefaultMeansEveryCallHitsProvider، TestCacheEnabledSkipsRepeatedProviderCalls، TestCacheKeyDoesNotCollideAcrossFields، TestNoLeakageInRedisCache
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش حساس، هش | sensitive cache opt-in, hashed key
+
+### LAW-BASEPROG-TRANSLATION-06 — شکل درخواست: دقیقاً یکی از text و texts
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر دو یا هیچ‌کدام خطای 400 است؛ پاسخ تکی translated_text و دسته‌ای translated_texts دارد و هر دو با هم نمی‌آیند؛ قطعه‌ها پشت سر هم ترجمه می‌شوند و خطای یک قطعه کل درخواست را خطا می‌کند.
+- جای زندگی: `baseProg/internal/services/translation/model.go`، `baseProg/internal/services/translation/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestTranslateHappyPathSingleText، TestTranslateBatchTexts، TestTranslateRejectsMissingOrConflictingText، TestTranslateRequestSegments
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: قطعه، دسته‌ای | single vs batch segments
+
+### LAW-BASEPROG-TRANSLATION-07 — سقف اندازه و قطعه و UTF-8 قبل از provider
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اعتبارسنجی قبل از هر تماس provider است: قطعه خالی، تعداد بیش از سقف پیکربندی، مجموع بایت بیش از سقف پیکربندی و UTF-8 نامعتبر (از جمله U+FFFD جایگزین‌شده توسط json) خطای 400 می‌دهند و خطا فقط شمارش/اندازه دارد. مقدار سقف‌ها از پیکربندی بیرون بخش می‌آید و در این بخش پیش‌فرضی ندارد.
+- جای زندگی: `baseProg/internal/services/translation/model.go`، `baseProg/internal/services/translation/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestValidateSegments، TestTranslateEnforcesSizeAndSegmentLimits، TestNoLeakageOnCancellationAndBadInput
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: سقف ورودی | input limits, UTF-8 validation
+
+### LAW-BASEPROG-TRANSLATION-08 — زبان مبدأ و مقصد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: target اجباری و باید برچسب 2 تا 4 حرفی با زیربرچسب‌های مجاز و حداکثر 35 نویسه باشد و auto نباشد؛ source خالی یعنی auto. اگر allowlist مقصد تنظیم شده باشد، target بیرون آن 400 است (مقایسه بدون حساسیت به حروف).
+- جای زندگی: `baseProg/internal/services/translation/model.go`، `baseProg/internal/services/translation/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestValidLanguageTag، TestTranslateRejectsInvalidLanguages، TestTranslateEnforcesTargetAllowlist، TestNormalizeSource
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: برچسب زبان، فهرست مجاز | BCP-47 subset, target allowlist
+
+### LAW-BASEPROG-TRANSLATION-09 — تشخیص زبان فقط از provider
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: detect همیشه از provider می‌آید و از locale یا حدس ساخته نمی‌شود؛ در ترجمه با source برابر auto، detected_language و confidence از اولین قطعه‌ای که تشخیص داده پر می‌شود. google و libretranslate بالاترین confidence را برمی‌دارند.
+- جای زندگی: `baseProg/internal/services/translation/translator.go`، `baseProg/internal/services/translation/service.go`، `baseProg/internal/services/translation/google.go`، `baseProg/internal/services/translation/libretranslate.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestDetectHappyPath، TestDetectRejectsEmptyText، TestGoogleTranslateClientDetect، TestLibreTranslateClientDetectPivotsThroughTranslate
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تشخیص زبان | language detection, confidence
+
+### LAW-BASEPROG-TRANSLATION-10 — DeepL تشخیص را با ترجمه به EN می‌گیرد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: DeepL endpoint تشخیص جدا ندارد؛ detect یک ترجمه به EN انجام می‌دهد و فقط زبان تشخیص‌داده‌شده را نگه می‌دارد و confidence همیشه 0 است و ساخته نمی‌شود. سطح free و pro با متغیر محیطی tier انتخاب می‌شود و کلید در هدر Authorization می‌رود، نه URL.
+- جای زندگی: `baseProg/internal/services/translation/deepl.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestDeepLClientDetectPivotsThroughTranslate، TestDeepLClientTranslate، TestDeepLClientLanguages
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دیپ‌ال | DeepL detect pivot, auth header
+
+### LAW-BASEPROG-TRANSLATION-11 — کلید google در query و دفاع در خطا
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: google طبق قرارداد v2 کلید را پارامتر query می‌فرستد؛ آن URL هرگز log نمی‌شود و خطای http که URL را دارد دور انداخته می‌شود. قالب همیشه text است، نه html.
+- جای زندگی: `baseProg/internal/services/translation/google.go`، `baseProg/internal/services/translation/translator.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestGoogleTranslateRequestURLEmbedsKey، TestGoogleTranslateClientTranslate، TestGoogleTranslateClientLanguages
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کلید گوگل | Google provider key in query
+
+### LAW-BASEPROG-TRANSLATION-12 — تلاش دوباره محدود و سقف پاسخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ماشین مشترک provider: پاسخ حداکثر 2 مگابایت خوانده می‌شود؛ روی خطای شبکه و 429 و 5xx تا سقف تلاش پیکربندی با backoff نمایی از 200 میلی‌ثانیه تلاش دوباره می‌شود و 4xx دیگر تلاش دوباره ندارد؛ هر تلاش درخواست تازه می‌سازد و لغو context محترم است.
+- جای زندگی: `baseProg/internal/services/translation/translator.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestProviderHTTPClientRetriesOn5xxThenSucceeds، TestProviderHTTPClientDoesNotRetry4xx، TestProviderHTTPClientRespectsCancellation
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تلاش دوباره، سقف پاسخ | bounded retry, response cap
+
+### LAW-BASEPROG-TRANSLATION-13 — فهرست زبان‌ها در حافظه کش می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: languages متادیتای عمومی است و جدا از کش متن، در حافظه با TTL پیکربندی کش می‌شود؛ پاسخ provider و languages را دارد. google نام‌ها را با target برابر en می‌گیرد و deepl فقط زبان‌های مقصد را می‌گیرد.
+- جای زندگی: `baseProg/internal/services/translation/service.go`، `baseProg/internal/services/translation/google.go`، `baseProg/internal/services/translation/deepl.go`، `baseProg/internal/services/translation/libretranslate.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLanguagesHappyPathAndInProcessCache، TestLibreTranslateClientLanguages
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فهرست زبان | languages catalog cache
+
+### LAW-BASEPROG-TRANSLATION-14 — پاسخ خالی provider یعنی پاسخ بد، جز LibreTranslate
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: google و deepl پاسخ بدون ترجمه/تشخیص را خطای پاسخ بد می‌دهند؛ libretranslate متن ترجمه‌شده خالی را موفقیت حساب می‌کند و فقط detect خالی را خطا می‌دهد. هیچ‌کدام از 3 adapter در این repo با API واقعی زنده راستی‌آزمایی نشده‌اند و تست‌ها fixture هستند.
+- جای زندگی: `baseProg/internal/services/translation/google.go`، `baseProg/internal/services/translation/deepl.go`، `baseProg/internal/services/translation/libretranslate.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLibreTranslateClientTranslate
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پاسخ خالی | empty provider response, fixture only
+
+## بخش DICTIONARY
+
+### LAW-BASEPROG-DICTIONARY-01 — منبع اصلی MediaWiki، fallback فقط انگلیسی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ترتیب providerها mediawiki بعد dictionaryapi است و هرکدام با پیکربندی روشن/خاموش می‌شوند؛ dictionaryapi فقط برای en جواب می‌دهد و برای بقیه بدون تماس شبکه miss است. مشتری می‌تواند provider را pin کند و نام ناشناخته 400 است. 4 endpoint: lookup و search و languages و related.
+- جای زندگی: `baseProg/internal/services/dictionary/service.go`، `baseProg/internal/services/dictionary/dictionaryapi.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLookupUnknownProviderIs400، TestResolveProvidersPinsToNamedProviderOrReturnsAll، TestDictionaryAPILookupRejectsNonEnglishWithoutNetworkCall
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: منبع واژه‌نامه | mediawiki primary, english fallback
+
+### LAW-BASEPROG-DICTIONARY-02 — هرگز جایگزینی زبان دیگر
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: provider فقط برای همان زبان درخواستی جواب می‌دهد؛ نبود بلوک آن زبان miss است و از بلوک زبان دیگر پر نمی‌شود و ترجمه بی‌صدا انجام نمی‌شود. در mediawiki بلوک وقتی قبول است که کلید پاسخ یا نام زبان بلوک با زبان درخواستی یکی باشد.
+- جای زندگی: `baseProg/internal/services/dictionary/provider.go`، `baseProg/internal/services/dictionary/mediawiki.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestMediaWikiLookupNeverSubstitutesAnotherLanguage، TestMediaWikiLookupUnknownLanguageCodeIsProviderMiss، TestLookupFallsBackToNextProviderNeverSubstitutesLanguage
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جایگزینی زبان ممنوع | never substitute language
+
+### LAW-BASEPROG-DICTIONARY-03 — زبان‌ها از ثبت ثابت و فهرست استقرار
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ثبت ثابت 78 کد دارد و پیکربندی استقرار زیرمجموعه‌اش را انتخاب می‌کند (پیش‌فرض کد 17 کد: en و fa و ar و fr و de و es و it و pt و ru و zh و ja و ko و tr و nl و hi و ur و tl؛ all یعنی هر 78)؛ کد ناشناخته در پیکربندی بی‌صدا حذف می‌شود. lookup و related زبان بیرون فهرست را 400 می‌دهند و languages دقیقاً همان فهرست را مرتب برمی‌گرداند.
+- جای زندگی: `baseProg/internal/services/dictionary/languages.go`، `baseProg/internal/services/dictionary/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestParseLanguageSetCustomSubsetDropsUnknownCodes، TestParseLanguageSetAllSelectsEverything، TestLanguagesEndpointReturnsConfiguredWhitelist، TestValidateLanguageRejectsEmptyAndUnknown
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فهرست زبان واژه | language registry, whitelist
+
+### LAW-BASEPROG-DICTIONARY-04 — نرمال‌سازی واژه NFC و سقف 64
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: واژه trim و NFC می‌شود، حداکثر 64 rune و بدون نویسه کنترلی؛ شکل نمایشی بزرگی حروف را نگه می‌دارد و کلید ذخیره/کش lowercase است تا Cat و cat یکی شوند.
+- جای زندگی: `baseProg/internal/services/dictionary/entry.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestNormalizeWordUnicodeNormalizesPersianArabic، TestNormalizeWordCasingProducesSameKeyDifferentDisplay، TestNormalizeWordRejectsEmptyTooLongAndControlChars
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نرمال‌سازی واژه | NFC word normalization
+
+### LAW-BASEPROG-DICTIONARY-05 — هویت entry از منبع و زبان و واژه و نقش
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: شناسه `source:language:wordkey:pos` است و pos خالی unknown می‌شود؛ هر نقش دستوری یک سند جدا است. تغییر محتوا فقط با pos و definitions و examples و pronunciations و related سنجیده می‌شود و ترتیب لیست مهم است؛ revision و updated_at و license و attribution در تشخیص تغییر نیستند.
+- جای زندگی: `baseProg/internal/services/dictionary/entry.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestEntryIDDeterministicAndDistinguishesPOS، TestEntryIDEmptyPOSBecomesUnknown، TestContentEqualIgnoresBookkeepingFields، TestContentEqualIsOrderSensitive
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: هویت مدخل | entry identity, content equality
+
+### LAW-BASEPROG-DICTIONARY-06 — فقط متن ساده، بدون هیچ markup
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تعریف و مثال و related و عنوان جست‌وجو از HTML به متن گره‌های متنی تبدیل می‌شوند؛ هر element حذف می‌شود و script و style با محتوایشان می‌روند و parse ناموفق یعنی خالی (fail-closed). سقف‌ها: تعریف 20، مثال 10، related برابر 20، تلفظ 10، نتیجه جست‌وجو 50؛ تکراری و خالی حذف می‌شوند و مدخل بدون تعریف ساخته نمی‌شود.
+- جای زندگی: `baseProg/internal/services/dictionary/sanitize.go`، `baseProg/internal/services/dictionary/entry.go`، `baseProg/internal/services/dictionary/mediawiki.go`، `baseProg/internal/services/dictionary/dictionaryapi.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestSanitizePlainTextStripsScriptTagAndItsContent، TestSanitizePlainTextStripsOnErrorAttributePayload، TestSanitizeListDropsEmptiesDedupesAndCaps، TestMediaWikiLookupAllDefinitionsSanitizedAwayIsProviderMiss
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پاک‌سازی تعریف | plain text sanitization, caps
+
+### LAW-BASEPROG-DICTIONARY-07 — مجوز و انتساب همراه مدخل
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: mediawiki مجوز CC BY-SA 4.0 و انتساب Wiktionary با source_url و revision از Etag می‌گذارد؛ dictionaryapi مجوز پاسخ (پیش‌فرض CC BY-SA 3.0) و انتساب با اولین sourceUrl را نگه می‌دارد.
+- جای زندگی: `baseProg/internal/services/dictionary/mediawiki.go`، `baseProg/internal/services/dictionary/dictionaryapi.go`، `baseProg/internal/services/dictionary/entry.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestMediaWikiLookupParsesAndSanitizesRealShape، TestDictionaryAPILookupParsesRealShapeAndSanitizes
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مجوز، انتساب | license, attribution, revision
+
+### LAW-BASEPROG-DICTIONARY-08 — اول کش، بعد انبار، بعد provider زنده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: lookup و related اول Redis (30 ثانیه)، بعد Mongo و فقط اگر انبار خالی بود providerها را به ترتیب و با سقف زمانی مشترک صدا می‌زنند؛ نتیجه زنده upsert و در صورت تغییر منتشر می‌شود. مدخل موجود در انبار هرگز در مسیر درخواست تازه نمی‌شود.
+- جای زندگی: `baseProg/internal/services/dictionary/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLookupFetchesUpsertsAndPublishesOnFirstCall، TestLookupUsesOnlyLocalCache، TestLookupUnknownWordIs404
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش و انبار واژه | cache store provider order
+
+### LAW-BASEPROG-DICTIONARY-09 — کلید کش جدا برای نوع و زبان و provider
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کلید lookup و related از نوع و زبان و کلید واژه و provider ساخته می‌شود و کلید search از query کوچک‌شده و limit و skip؛ خطای Redis نادیده گرفته می‌شود (fail-open) و پاسخ منفی کش نمی‌شود.
+- جای زندگی: `baseProg/internal/services/dictionary/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestLookupCacheKeysDoNotCollideAcrossKindLanguageProvider
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کلید کش واژه | dictionary cache key
+
+### LAW-BASEPROG-DICTIONARY-10 — پیش‌گرم‌سازی فقط واژه‌های تنظیم‌شده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: agent همگام‌سازی فقط فهرست صریح واژه‌های محبوب را در زبان‌های همگام‌سازیِ داخل فهرست مجاز گرم می‌کند؛ هرکدام از واژه/زبان/provider خالی یعنی no-op؛ واژه نامعتبر رد می‌شود و اولین provider موفق برای آن زبان کافی است؛ سقف چرخه پیش‌فرض 2 دقیقه و کار پشت سر هم است.
+- جای زندگی: `baseProg/internal/services/dictionary/agent.go`، `baseProg/internal/services/dictionary/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestSyncAgentNoOpWithoutWordsLanguagesOrProviders، TestSyncAgentTriesFallbackProviderPerLanguage، TestSyncAgentSkipsInvalidWordsWithoutFailingTheRun
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پیش‌گرم‌سازی | pre-warm popular words, sync agent
+
+### LAW-BASEPROG-DICTIONARY-11 — رویداد مدخل کاملِ تغییرکرده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تغییر واقعی محتوا در sync یا lookup یا related روی `events.dictionary.updated` به‌صورت map از Entry کامل منتشر می‌شود؛ بازبینی revision یا زمان به‌تنهایی رویداد نمی‌سازد و Publisher خالی یعنی بدون رویداد.
+- جای زندگی: `baseProg/internal/services/dictionary/agent.go`، `baseProg/internal/services/dictionary/service.go`، `baseProg/internal/services/dictionary/store.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestSyncAgentFetchesUpsertsAndPublishesOnlyChanges، TestStoreUpsertAllDetectsContentChangesIgnoresBookkeeping
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رویداد واژه‌نامه | events.dictionary.updated
+
+### LAW-BASEPROG-DICTIONARY-12 — جست‌وجو فقط عنوان و فقط mediawiki
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: search روی action رسمی list=search مدیاویکی با پیشوند intitle است، نه scraping؛ عملگرهای جست‌وجو از query حذف و طولش به 64 rune محدود می‌شود؛ limit بالای 50 به 50 برمی‌گردد و skip با sroffset صفحه‌بندی می‌کند؛ mediawiki خاموش یعنی 400؛ پارامتر زبان ندارد و در انبار نمی‌نویسد.
+- جای زندگی: `baseProg/internal/services/dictionary/mediawiki.go`، `baseProg/internal/services/dictionary/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestMediaWikiSearchSanitizesTitlesDedupesAndCaps، TestMediaWikiSearchPaginatesViaOffset، TestSanitizeSearchQueryStripsOperatorsAndBoundsLength، TestSearchRequiresMediaWikiProvider
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جست‌وجوی واژه | title search, operator stripping
+
+### LAW-BASEPROG-DICTIONARY-13 — related خالی خطا نیست، واژه ناشناخته 404 است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: related مترادف/متضاد همه حس‌ها را dedupe می‌کند؛ واژه پیدا‌شده بدون related لیست خالی می‌دهد و فقط نبود خود واژه 404 است. mediawiki related و تلفظ نمی‌دهد، پس related عملاً از dictionaryapi می‌آید.
+- جای زندگی: `baseProg/internal/services/dictionary/service.go`، `baseProg/internal/services/dictionary/mediawiki.go`، `baseProg/internal/services/dictionary/dictionaryapi.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestRelatedDedupesAcrossSensesAndIsEmptyNotErrorWhenNoneExist، TestRelatedUnknownWordIs404
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: واژه مرتبط | related terms
+
+### LAW-BASEPROG-DICTIONARY-14 — گرفتن provider محدود و تلاش دوباره
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر دو provider پاسخ را تا 2 مگابایت می‌خوانند و روی 429 و 5xx و خطای شبکه حداکثر 4 تلاش با backoff نمایی از 200 میلی‌ثانیه دارند؛ 404 یعنی miss provider و 4xx دیگر تلاش دوباره ندارد؛ User-Agent تنظیم‌شده فرستاده می‌شود و URL از base پیکربندی و واژه PathEscape‌شده ساخته می‌شود، نه URL مشتری.
+- جای زندگی: `baseProg/internal/services/dictionary/mediawiki.go`، `baseProg/internal/services/dictionary/dictionaryapi.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestMediaWikiGetJSONRetries429ThenSucceeds، TestMediaWikiGetJSONGivesUpOn4xxWithoutRetry، TestDictionaryAPIRetries429ThenSucceeds، TestDictionaryAPILookup404IsProviderNotFound
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تلاش دوباره واژه | bounded fetch, retry
+
+### LAW-BASEPROG-DICTIONARY-15 — انبار Mongo با ایندکس واژه و زبان
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: مدخل‌ها در `dictionary_entries` با ایندکس word_key و language و source نگه داشته می‌شوند و ByWord مرتب بر اساس part_of_speech برمی‌گردد؛ upsert اتمیک است و فقط تغییر محتوایی را گزارش می‌کند. Mongo نبودن شروع سرویس را با log.Fatalf می‌کشد (news هم همین‌طور).
+- جای زندگی: `baseProg/internal/services/dictionary/store.go`، `baseProg/internal/services/dictionary/service.go`، `baseProg/internal/services/news/service.go`
+- چرا و منبع: برگه منشی D؛ حکم نهایی در D و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: TestStoreByWordFiltersByLanguageAndSource، TestStoreUpsertAllHandlesEmptyBatch
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: انبار واژه | Mongo entry store
+
+## بخش MOVIES
+
+### LAW-BASEPROG-MOVIES-01 — منبع و شکل ingestion از TMDB
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ایجنت هر چرخه اول snapshot سه لیست `/trending/movie/day` و `/movie/now_playing` و `/movie/upcoming` را (صفحه‌بندی تا `pageLimit` کانفیگ، پیش‌فرض کد 3 صفحه) می‌گیرد، پرچم‌های trending/upcoming/now_playing را روی هر فیلم OR می‌کند، بعد برای هر فیلم detail با `append_to_response=credits` می‌گیرد (شکست detail در snapshot بی‌صدا رد می‌شود و نسخه لیستی می‌ماند)؛ فیلم بدون id مثبت یا عنوان خالی رد می‌شود.
+- جای زندگی: `baseProg/internal/services/movies/tmdb.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestTMDBSnapshotAuthFlagsAndDetails`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فیلم، ترند، اکران | movie, trending, TMDB snapshot
+
+### LAW-BASEPROG-MOVIES-02 — کلید TMDB و نبودنش
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: توکن از envای که نامش در کانفیگ است (`TMDBTokenEnv`) خوانده و به صورت `Authorization: Bearer` فرستاده می‌شود؛ اگر توکن خالی باشد یا `tmdb` در `EnabledSources` نباشد، ایجنت ساخته نمی‌شود (`Agents()` nil) ولی endpointهای خواندن/جست‌وجوی محلی کامل کار می‌کنند؛ خود کلاینت هم با توکن خالی خطا می‌دهد.
+- جای زندگی: `baseProg/internal/services/movies/service.go`، `baseProg/internal/services/movies/tmdb.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (مسیر نبود توکن در New تست نشده)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: توکن، کلید، خاموش | token, ingestion disabled
+
+### LAW-BASEPROG-MOVIES-03 — چرخه ایجنت، cursor و overlap
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: timeout پیش‌فرض چرخه 2 دقیقه؛ فیلم‌هایی که از snapshot افتاده‌اند پرچم لیستشان پاک می‌شود (ModeResets)؛ اگر cursor قبلی هست، `/movie/changes` از cursor منهای overlap (پیش‌فرض 48 ساعت) تا پایان چرخه گرفته و detail هرکدام merge می‌شود (شکست یک detail کل چرخه را fail می‌کند)؛ ترتیب نوشتن: UpsertAll، RecordChanges، SetCursor، بعد publish فقط اگر تغییری هست.
+- جای زندگی: `baseProg/internal/services/movies/agent.go`، `baseProg/internal/services/movies/tmdb.go`، `baseProg/internal/services/movies/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestAgentPersistsCursorUsesOverlapAndBoundsEvent`, `TestModeResetsMoviesMissingFromSnapshot`, `TestTMDBChangedUsesOverlapDatesAndRejectsBadDetail`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کرسر، هم‌پوشانی، تغییرات | cursor, overlap, changes
+
+### LAW-BASEPROG-MOVIES-04 — endpointها و شکل پاسخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 6 endpoint: `latest` و `upcoming` و `trending` و `search` (هر چهارتا یک مسیر list مشترک با mode متفاوت؛ search و latest عملاً یکی‌اند) پاسخ `{count, movies:[MovieSummary]}` بدون overview/genres/credits؛ `item` با `{id}` فیلم کامل شامل `genres_json`/`credits_json` رشته‌ای؛ `changes` پاسخ `{count, changes:[ChangeRecord]}` با kind همیشه `updated`.
+- جای زندگی: `baseProg/internal/services/movies/service.go`، `baseProg/internal/services/movies/model.go`، `baseProg/internal/services/movies/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestHandlersReturnSummariesAndFullItem`, `TestItemNotFound`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: لیست، جزئیات، خلاصه | endpoint, summary, item
+
+### LAW-BASEPROG-MOVIES-05 — فیلتر و صفحه‌بندی list
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ورودی `q, language, region, genre, person, year, limit, skip` برای هر چهار endpoint لیستی (نه فقط latest)؛ limit/skip منفی 400، limit بالای 200 بریده می‌شود، پیش‌فرض store ‏100؛ year باید دقیقاً 4 رقم باشد؛ region بزرگ‌حرف می‌شود؛ اعداد به صورت رشته هم پذیرفته‌اند (flexInt/flexInt64).
+- جای زندگی: `baseProg/internal/services/movies/service.go`، `baseProg/internal/services/movies/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestHandlersValidatePaginationYearAndID`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فیلتر، صفحه‌بندی، سال | filter, pagination, year
+
+### LAW-BASEPROG-MOVIES-06 — جست‌وجو فقط محلی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `q` روی text index مونگو (title, original_title, cast_tokens, crew_tokens, genre_tokens با زبان none)؛ genre/person/year با regex escapeشده روی توکن‌ها/تاریخ؛ مرتب‌سازی پیش‌فرض release_date نزولی، trending با popularity نزولی، upcoming با release_date صعودی؛ هیچ handlerای در مسیر درخواست به TMDB وصل نمی‌شود.
+- جای زندگی: `baseProg/internal/services/movies/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestStoreQueryFiltersAndProjection`, `TestSearchUsesOnlyLocalCache`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جست‌وجوی محلی، متن | local search, text index
+
+### LAW-BASEPROG-MOVIES-07 — کش لیست
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کلید کش شامل endpoint و همه فیلترها و limit/skip است (`movies:<endpoint>:...`)، TTL ‏10 ثانیه، Redis اختیاری است و خطای کش یعنی رفتن سراغ Mongo؛ item و changes کش ندارند.
+- جای زندگی: `baseProg/internal/services/movies/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestListCacheKeyIncludesAllFilters`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش، ردیس | cache, redis, TTL
+
+### LAW-BASEPROG-MOVIES-08 — تشخیص تغییر و رویداد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تغییر یعنی تفاوت محتوایی بدون timestampها (SourceFetchedAt/UpdatedAt نادیده)؛ رویداد فقط summary فیلم‌های تغییریافته را دارد (overview/credits هرگز در رویداد نیست) و اگر publish nil یا تغییری نباشد رویدادی نیست؛ تاریخچه changes هم فقط summary نگه می‌دارد و سقف خواندنش 200 است.
+- جای زندگی: `baseProg/internal/services/movies/store.go`، `baseProg/internal/services/movies/agent.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestUpsertAllDetectsSemanticChanges`, `TestAgentPersistsCursorUsesOverlapAndBoundsEvent`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: رویداد، تغییر، خلاصه | event, updated, summary
+
+### LAW-BASEPROG-MOVIES-09 — نرمال‌سازی و attribution
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر رکورد `source:"tmdb"` و متن ثابت attribution TMDB دارد؛ poster/backdrop URL از `https://image.tmdb.org/t/p/original` + path ساخته می‌شود (باینری mirror نمی‌شود)؛ تاریخ نامعتبر خالی می‌شود؛ genres/cast/crew قبل از ذخیره sort می‌شوند تا مقایسه تغییر پایدار باشد و توکن‌های جست‌وجو از نام‌ها ساخته می‌شود ولی در JSON پاسخ نمی‌آید (`json:"-"`).
+- جای زندگی: `baseProg/internal/services/movies/tmdb.go`، `baseProg/internal/services/movies/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestTMDBRejectsMalformedJSONAndInvalidDates`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پوستر، منبع، انتساب | poster, attribution, normalize
+
+### LAW-BASEPROG-MOVIES-10 — retry و سقف پاسخ TMDB
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: حداکثر 4 تلاش؛ 429 و 5xx و خطای شبکه با backoff نمایی و احترام به `Retry-After` (ثانیه‌ای) retry می‌شوند، بقیه 4xx فوری fail؛ بدنه بالای 5MiB رد می‌شود؛ خطای شبکه از `url.Error` باز می‌شود تا URL (و کوئری) در خطا نیاید.
+- جای زندگی: `baseProg/internal/services/movies/tmdb.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestTMDBRetries429AndDecodes`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تلاش مجدد، محدودیت نرخ | retry, rate limit, 429
+
+## بخش MUSIC
+
+### LAW-BASEPROG-MUSIC-01 — منبع و پنجره افزایشی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ایجنت از MusicBrainz با کوئری Lucene ‏`date:[from TO to]` و scope اختیاری کانفیگ (`releaseScope` با AND) releaseها را صفحه‌ای 100تایی تا `maxPages` (پیش‌فرض کد 1 صفحه) می‌گیرد و برای هرکدام detail با `inc=recordings+artist-credits+labels+isrcs` می‌گیرد؛ detail ناموفق یا MBID نامعتبر بی‌صدا رد می‌شود.
+- جای زندگی: `baseProg/internal/services/music/musicbrainz.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFetchWindowPaginatesAndNormalizes`, `TestFetchWindowSkipsMalformedRelease`, `TestFetchWindowSkipsReleaseWithFailedDetailFetch`, `TestFetchWindowAppliesReleaseScope`, `TestFetchWindowStopsWhenPageEmpty`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: آلبوم، انتشار، موزیک‌برینز | release, MusicBrainz, window
+
+### LAW-BASEPROG-MUSIC-02 — فعال‌سازی و User-Agent الزامی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: provider خالی/`none`/ناشناخته یعنی ingestion خاموش و خواندن محلی سالم؛ ولی provider=musicbrainz با User-Agent خالی `log.Fatalf` است و کل پروسه می‌خوابد (برخلاف movies که نبود توکن فقط ingestion را خاموش می‌کند)؛ نرخ درخواست MusicBrainz ثابت 1 درخواست/ثانیه و غیرقابل تنظیم با کانفیگ است.
+- جای زندگی: `baseProg/internal/services/music/service.go`، `baseProg/internal/services/music/musicbrainz.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestGetJSONRequiresUserAgent`, `TestGetJSONSendsUserAgentAndThrottles`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: یوزر ایجنت، نرخ، فعال‌سازی | user agent, throttle, provider
+
+### LAW-BASEPROG-MUSIC-03 — cursor و overlap
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اجرای اول فقط پنجره overlap (پیش‌فرض 72 ساعت) را می‌گیرد، نه کل تاریخ؛ بعدها از cursor منهای overlap؛ timeout پیش‌فرض چرخه 5 دقیقه؛ ترتیب نوشتن releases بعد recordings بعد artists بعد RecordChanges بعد SetCursor بعد publish.
+- جای زندگی: `baseProg/internal/services/music/agent.go`، `baseProg/internal/services/music/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestAgentFirstRunBoundsWindowToOverlap`, `TestAgentSecondRunUsesOverlapFromCursor`, `TestAgentRestartResumesFromPersistedCursorAndIsIdempotent`, `TestCursorRoundTrip`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کرسر، افزایشی، شروع اول | cursor, incremental, first run
+
+### LAW-BASEPROG-MUSIC-04 — endpointها و شکل پاسخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 6 endpoint: `latest` و `search` (یک مسیر مشترک، عملاً یکی) پاسخ `{count, releases:[ReleaseSummary]}` بدون artist_credits_json/track_ids_json؛ `release` پاسخ `{release: Release کامل, tracks:[Recording]}`؛ `recording` و `artist` رکورد کامل؛ `changes` پاسخ `{count, changes}`.
+- جای زندگی: `baseProg/internal/services/music/service.go`، `baseProg/internal/services/music/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestLatestAndSearchReturnReleaseSummaries`, `TestReleaseReturnsFullReleaseAndTracks`, `TestRecordingHandler`, `TestArtistHandler`, `TestChangesHandler`, `TestReleaseNotFound`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: آلبوم، ترک، هنرمند | release, recording, artist, endpoint
+
+### LAW-BASEPROG-MUSIC-05 — شناسه MBID
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سه endpoint تکی فقط MBID با قالب UUID می‌پذیرند (کوچک‌حرف می‌شود)؛ غایب/نامعتبر 400، ناشناخته 404؛ همه شناسه‌های ذخیره‌شده هم lowercase‌اند.
+- جای زندگی: `baseProg/internal/services/music/service.go`، `baseProg/internal/services/music/musicbrainz.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestParseMBIDValidatesIDs`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: شناسه، ام‌بی‌آی‌دی | MBID, UUID, id
+
+### LAW-BASEPROG-MUSIC-06 — فیلتر list
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `q` و اگر خالی بود `title` و اگر خالی بود `album` متن آزاد روی text index (artist_names, title, label_names, cover_art_url)؛ artist/label با regex escapeشده جزئی؛ country باید 2 حرف باشد و بزرگ‌حرف می‌شود؛ language عیناً با مقدار ذخیره‌شده مقایسه می‌شود (مقدار ذخیره‌شده از text-representation موزیک‌برینز است، مثل eng)؛ from/to قالب YYYY-MM-DD یا YYYY-MM یا YYYY و مقایسه رشته‌ای روی date؛ isrc از راه recordings (حداکثر 500 رکورد) به release می‌رسد؛ limit سقف 200 و پیش‌فرض store ‏100، منفی 400.
+- جای زندگی: `baseProg/internal/services/music/service.go`، `baseProg/internal/services/music/store.go`، `baseProg/internal/services/music/musicbrainz.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestListValidatesPaginationCountryAndDate`, `TestListCapsLimitAt200`, `TestQueryReleasesFiltersByArtistCountryLanguageDate`, `TestQueryReleasesByISRCUsesRecordingIndex`, `TestQueryReleasesCapsLimit`, `TestNormalizeDate`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فیلتر، آی‌اس‌آرسی، کشور، زبان | filter, ISRC, country, language, date range
+
+### LAW-BASEPROG-MUSIC-07 — کاور فقط URL
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: از Cover Art Archive فقط URL جلد (front وگرنه اولین approved؛ thumbnail کوچک بر URL کامل مقدم است) در `cover_art_url` ذخیره می‌شود، باینری هرگز دانلود/ذخیره نمی‌شود؛ 404 یعنی «کاور ندارد» و خطا نیست؛ شکست lookup کل چرخه را fail نمی‌کند و فیلد خالی می‌ماند؛ سقف پاسخ 1MiB و retry مثل بقیه (4 تلاش، 429/5xx).
+- جای زندگی: `baseProg/internal/services/music/coverart.go`، `baseProg/internal/services/music/musicbrainz.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFrontArtReturns404AsNoErrorNoArt`, `TestFrontArtNormalizesFrontImageAndThumbnail`, `TestFrontArtFallsBackToFirstApprovedWhenNoFrontFlagged`, `TestFrontArtRetries429AndDecodes`, `TestFrontArtRejects4xxWithoutRetry`, `TestFrontArtRejectsInvalidMBID`, `TestFrontArtRejectsMalformedJSON`, `TestAttachCoverArtIsBestEffort`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کاور، جلد آلبوم، عکس | cover art, thumbnail, URL only
+
+### LAW-BASEPROG-MUSIC-08 — کش و رویداد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کش لیست 10 ثانیه با کلید شامل endpoint و همه فیلترها؛ رویداد `events.music.updated` فقط ReleaseSummaryهای تغییریافته (تغییر = تفاوت بدون UpdatedAt) و فقط برای releases است، تغییر recording/artist به‌تنهایی رویداد و رکورد changes نمی‌سازد.
+- جای زندگی: `baseProg/internal/services/music/service.go`، `baseProg/internal/services/music/agent.go`، `baseProg/internal/services/music/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestListCacheKeyIncludesAllFilters`, `TestListUsesOnlyLocalCache`, `TestAgentOnlyPublishesChangedReleases`, `TestUpsertReleasesDetectsNewUnchangedAndChanged`, `TestUpsertReleasesDeduplicatesByMBID`, `TestRecordChangesAndChangesPagination`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش، رویداد، تغییر | cache, event, updated
+
+### LAW-BASEPROG-MUSIC-09 — نرمال‌سازی رکوردها
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: release بدون MBID معتبر یا عنوان خالی رد می‌شود؛ artistها از creditهای release و recording جمع می‌شوند؛ trackIDs و ISRCها و artistIDs و labelها sort می‌شوند (ترتیب واقعی ترک‌ها حفظ نمی‌شود)؛ هر recording فقط یک release در `release_mbids_json` دارد؛ هیچ صدا/متن ترانه‌ای ذخیره نمی‌شود، فقط metadata و `source:"musicbrainz"`.
+- جای زندگی: `baseProg/internal/services/music/musicbrainz.go`، `baseProg/internal/services/music/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestNormalizeReleaseRejectsInvalidMBIDOrEmptyTitle`, `TestGetRecordingAndArtistRoundTrip`, `TestGetRecordingsByIDs`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ترک، ترتیب، نرمال | normalize, track order, metadata
+
+### LAW-BASEPROG-MUSIC-10 — retry و سقف پاسخ MusicBrainz
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 4 تلاش، 429/5xx/شبکه با backoff و `Retry-After` مثبت، بقیه 4xx فوری fail، بدنه بالای 5MiB رد، JSON خراب fail؛ در هر تلاش هم throttle ‏1 ثانیه‌ای اعمال می‌شود.
+- جای زندگی: `baseProg/internal/services/music/musicbrainz.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestGetJSONRetries429AndRetryAfter`, `TestGetJSONRetries5xxThenSucceeds`, `TestGetJSONRejects4xxWithoutRetry`, `TestGetJSONRejectsMalformedJSON`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تلاش مجدد، خطای منبع | retry, 429, 5xx
+
+## بخش JOKES
+
+### LAW-BASEPROG-JOKES-01 — سه منبع، بدون کلید
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: providerها از کانفیگ انتخاب می‌شوند: `corpus` (فایل محلی)، `jokeapi`، `icanhazdadjoke`؛ هیچ‌کدام کلید API نمی‌خواهند؛ اگر هیچ providerای فعال نباشد ایجنت هست ولی هیچ‌کاری نمی‌کند و فقط log می‌زند؛ نام provider ناشناخته بی‌صدا نادیده گرفته می‌شود.
+- جای زندگی: `baseProg/internal/services/jokes/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (انتخاب provider در New تست نشده)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: منبع، جوک، فعال‌سازی | provider, corpus, JokeAPI, dad joke
+
+### LAW-BASEPROG-JOKES-02 — داده محلی corpus
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فایل JSON با یک language و license و attribution برای کل فایل و لیست jokes (text یا setup+delivery، category اختیاری با پیش‌فرض general، safe اختیاری با پیش‌فرض true)؛ هر چرخه فایل دوباره خوانده می‌شود و ویرایش دستی بدون restart اثر می‌کند؛ language/license خالی یعنی خطای کل فایل؛ رکورد خالی یا setup بدون delivery رد می‌شود؛ attribution در رکورد ذخیره نمی‌شود (فقط license).
+- جای زندگی: `baseProg/internal/services/jokes/corpus.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestCorpusProviderParsesPersianUnicodeAndDefaults`, `TestCorpusProviderRejectsMissingLicenseOrLanguage`, `TestCorpusProviderSkipsEmptyRecords`, `TestCorpusProviderMissingFile`, `TestRealCorpusFileIsValidAndSafe`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جوک فارسی، فایل محلی، مجوز | local corpus, fa.json, license
+
+### LAW-BASEPROG-JOKES-03 — JokeAPI
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فقط زبان‌های cs/de/en/es/fr/pt (فارسی ندارد و زبان نامعتبر بی‌صدا رد می‌شود، بدون تماس شبکه)؛ amount سقف 10 و پیش‌فرض 10؛ وقتی unsafe ممنوع است `safe-mode` فرستاده می‌شود؛ پاسخ error خود JokeAPI (حتی با HTTP ‏400) یعنی «جوکی نیست» نه شکست fetch؛ وضعیت HTTP اصلاً چک نمی‌شود و retry هم نیست؛ سقف خواندن بدنه 2MiB+1 بدون چک صریح اندازه.
+- جای زندگی: `baseProg/internal/services/jokes/jokeapi.go`، `baseProg/internal/services/jokes/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestJokeAPIParsesWrappedShapeAndFieldsAllProvenance`, `TestJokeAPIRequestsSafeModeWhenConfigured`, `TestJokeAPIOmitsSafeModeWhenUnsafeAllowedAndPreservesUnsafeFlag`, `TestJokeAPISkipsUnsupportedLanguagesWithoutCallingRemote`, `TestJokeAPITreatsApplicationErrorAsEmptyNotFailure`, `TestJokeAPIRejectsMalformedJSON`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جوک انگلیسی، حالت امن | JokeAPI, safe-mode, language
+
+### LAW-BASEPROG-JOKES-04 — icanhazdadjoke
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: صفحه‌بندی `/search?limit=30` تا pages کانفیگ (پیش‌فرض کد 5) یا total_pages؛ همه با language=en و category=dad-joke و safe=true علامت می‌خورند (منبع فیلد ایمنی ندارد)؛ User-Agent اختیاری از کانفیگ؛ وضعیت غیر 2xx خطاست و retry نیست.
+- جای زندگی: `baseProg/internal/services/jokes/dadjoke.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestDadJokeProviderPaginatesUntilTotalPages`, `TestDadJokeProviderRespectsPageLimit`, `TestDadJokeProviderDedupesIdenticalTextAcrossPages`, `TestDadJokeProviderRejectsBadStatus`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جوک بابایی، انگلیسی، امن | dad joke, safe, pagination
+
+### LAW-BASEPROG-JOKES-05 — شناسه محتوایی و دیدوپ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: id هر جوک SHA-256 روی زبان کوچک‌حرف + متن نرمال‌شده (کوچک‌حرف، فاصله‌ها یکی) است؛ همان جوک از دو provider یا دو چرخه یک رکورد می‌شود و provider آخر (ترتیب corpus، jokeapi، dadjoke در merge) source/license/category/safe را بازنویسی می‌کند؛ نرمال‌سازی حروف فارسی/عربی (ی/ي، ک/ك، نیم‌فاصله) انجام نمی‌شود.
+- جای زندگی: `baseProg/internal/services/jokes/model.go`، `baseProg/internal/services/jokes/agent.go`، `baseProg/internal/services/jokes/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestCorpusProviderStableContentIDsAcrossRuns`, `TestUpsertAllDedupesAndDetectsChanges`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: شناسه، تکراری، هش | content id, SHA-256, dedup
+
+### LAW-BASEPROG-JOKES-06 — دروازه ایمنی و پذیرش
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در ingestion جوک خالی، بالای 2000 بایت، یا بدون language/category/source/license رد می‌شود و جوک unsafe وقتی `AllowUnsafe` خاموش است اصلاً ذخیره نمی‌شود؛ در خواندن هم فقط وقتی AllowUnsafe روشن **و** درخواست صریح `safe:false` باشد فیلتر ایمنی برداشته می‌شود، وگرنه همیشه فقط safe؛ `item` جوک unsafe را با همان 404 ناشناخته جواب می‌دهد تا وجودش لو نرود.
+- جای زندگی: `baseProg/internal/services/jokes/agent.go`، `baseProg/internal/services/jokes/service.go`، `baseProg/internal/services/jokes/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: فقط غیرمستقیم (`TestCategoriesSafeOnlyExcludesUnsafeOnlyCategories`, `TestRandomRespectsFilterAndCap`, `TestStoreSearchFiltersByLanguageCategoryAndSafetyViaElasticsearch`)؛ برای خود handlerها و resolveSafe و acceptable هیچ تستی نیست
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: امن، ناامن، سانسور، محتوا | safe, unsafe, moderation, allow unsafe
+
+### LAW-BASEPROG-JOKES-07 — endpointها و شکل پاسخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 4 endpoint: `random` پاسخ `{count, jokes}` با count پیش‌فرض 1 و سقف 10 و language پیش‌فرض از کانفیگ؛ `search` پاسخ `{count, jokes}` با limit سقف 200 و پیش‌فرض store ‏20 و language بدون پیش‌فرض؛ `item` یک Joke کامل با `{id}`؛ `categories` پاسخ `{count, categories}` مرتب‌شده؛ Joke یا text دارد یا setup+delivery، به‌همراه language/category/safe/source/license/updated_at.
+- جای زندگی: `baseProg/internal/services/jokes/service.go`، `baseProg/internal/services/jokes/model.go`، `baseProg/internal/services/jokes/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: handlerها تست ندارند؛ store: `TestRandomRespectsFilterAndCap`, `TestCategoriesSafeOnlyExcludesUnsafeOnlyCategories`, `TestGetHidesNothingAtStoreLayer`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تصادفی، دسته‌بندی، جوک | random, categories, endpoint
+
+### LAW-BASEPROG-JOKES-08 — search روی Elasticsearch، بقیه روی Mongo
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فقط search از ES (ایندکس `jokes`، آنالایزر persian + زیرفیلد standard، replicas صفر) می‌خواند و رکورد کامل را از Mongo hydrate می‌کند و ترتیب relevance را نگه می‌دارد؛ id یتیم ES بی‌صدا حذف می‌شود؛ ES نباشد search خطای 500 می‌دهد ولی random/item/categories سالم‌اند؛ ایندکس‌سازی هر چرخه برای همه جوک‌های پذیرفته‌شده تکرار می‌شود (self-healing) و best-effort است.
+- جای زندگی: `baseProg/internal/services/jokes/elastic.go`، `baseProg/internal/services/jokes/store.go`، `baseProg/internal/services/jokes/agent.go`، `baseProg/internal/services/jokes/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestEnsureJokesIndexCreatesWithPersianMappingWhenMissing`, `TestEnsureJokesIndexSkipsCreateWhenAlreadyExists`, `TestEnsureJokesIndexTreatsConcurrentCreateRaceAsSuccess`, `TestEnsureJokesIndexReturnsErrorOnOtherFailures`, `TestIndexJokesSendsBulkNDJSONWithActionAndDocPerJoke`, `TestIndexJokesNoopsOnNilClientOrEmptyMap`, `TestIndexJokesLogsAndDoesNotPanicOnServerError`, `TestIndexJokesLogsPerItemFailuresWithoutFailingTheCycle`, `TestEsQueryBodyBuildsMultiMatchAndFilters`, `TestEsQueryBodyMatchesAllWhenQueryEmpty`, `TestStoreSearchMatchesFreeTextQueryAndHydratesFullRecordFromMongo`, `TestStoreSearchDropsIDsElasticsearchHasThatMongoDoesnt`, `TestStoreSearchReturnsClearErrorWhenElasticsearchNotConfigured`, `TestStoreSearchReturnsErrorOnElasticsearchFailureResponse`, `TestElasticsearchIntegration_EnsureIndexBulkIndexAndSearchRoundTrip` (integration، بدون ES واقعی skip)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: جست‌وجو، الاستیک، فارسی | Elasticsearch, search, persian analyzer
+
+### LAW-BASEPROG-JOKES-09 — چرخه sync و رویداد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: timeout پیش‌فرض چرخه 1 دقیقه؛ شکست یک provider فقط log می‌شود و بقیه ادامه می‌دهند و اگر هیچ جوکی نماند Run با nil (موفق) برمی‌گردد؛ تغییر = تفاوت بدون UpdatedAt؛ رویداد `events.jokes.updated` نقشه کامل Jokeهای تغییریافته است (بدون سقف اندازه)؛ حذف جوک از منبع هیچ‌جا اعمال نمی‌شود (نه Mongo، نه ES).
+- جای زندگی: `baseProg/internal/services/jokes/agent.go`، `baseProg/internal/services/jokes/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برای خود syncAgent هیچ تستی نیست
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: همگام‌سازی، رویداد، حذف | sync, event, updated, deletion
+
+### LAW-BASEPROG-JOKES-10 — کش random/search
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر دو 10 ثانیه با کلید شامل همه فیلترها و safe (یا any) و count/limit/skip کش می‌شوند؛ یعنی random در پنجره 10 ثانیه‌ای برای همه صدا‌زننده‌های هم‌فیلتر همان جوک را برمی‌گرداند؛ item و categories کش ندارند.
+- جای زندگی: `baseProg/internal/services/jokes/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش، تصادفی تکراری | cache, random, TTL
+
+## بخش FORTUNE
+
+### LAW-BASEPROG-FORTUNE-01 — منبع گنجور، بدون کلید و بدون داده محلی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کل غزلیات حافظ از API عمومی Ganjoor (دسته ثابت 24، حدود 495 غزل) با یک درخواست فهرست + یک درخواست برای هر غزل و concurrency محدود (پیش‌فرض کد 8) sync می‌شود؛ کلید API ندارد و corpus محلی در مخزن نیست، پس قبل از اولین sync موفق همه endpointهای فال 404 می‌دهند.
+- جای زندگی: `baseProg/internal/services/fortune/ganjoor.go`، `baseProg/internal/services/fortune/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFetchAllOrdersAndNormalizesVerses`, `TestHafezEmptyCorpusReturnsNotFound`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: حافظ، گنجور، غزل | Hafez, Ganjoor, ghazal, corpus
+
+### LAW-BASEPROG-FORTUNE-02 — فقط متن اصیل، بدون تفسیر
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: فقط عنوان و بیت‌ها (مرتب با vOrder، خط خالی حذف) و source/source_url/license عمومی ذخیره می‌شود؛ فیلدهای تفسیر/خلاصه گنجور عمداً خوانده نمی‌شوند و `interpretation` همیشه nil و در JSON غایب است؛ id به شکل `ganjoor-<poem_id>` و order جایگاه در دیوان است.
+- جای زندگی: `baseProg/internal/services/fortune/ganjoor.go`، `baseProg/internal/services/fortune/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFetchAllOrdersAndNormalizesVerses`, `TestGetOmitsMissingInterpretation`, `TestItemReturnsDisclaimerAndCachesResponse`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تفسیر، تعبیر، متن اصیل | interpretation, public domain, verses
+
+### LAW-BASEPROG-FORTUNE-03 — disclaimer اجباری
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر پاسخ hafez/daily/item و about متن ثابت فارسی disclaimer فرهنگی/سرگرمی را دارد و هیچ ورودی‌ای نمی‌تواند حذفش کند؛ انتخاب کاربر (random/daily) هرگز ذخیره یا منتشر نمی‌شود.
+- جای زندگی: `baseProg/internal/services/fortune/model.go`، `baseProg/internal/services/fortune/service.go`، `baseProg/internal/services/fortune/agent.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestHafezReturnsDisclaimerAndMethod`, `TestDailySameSeedSameDateIsDeterministic`, `TestAboutIncludesDisclaimerSourceAndCount`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: هشدار، فرهنگی، سرگرمی | disclaimer, cultural, entertainment
+
+### LAW-BASEPROG-FORTUNE-04 — endpointها و شکل پاسخ
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 4 endpoint: `hafez` غزل تصادفی با method=random و selected_at؛ `daily` با seed اختیاری و method=daily و date تهران؛ `item` با `{id}` بدون method/date/selected_at؛ `about` اطلاعات ثابت منبع/مجوز/تعداد/روش‌ها/دلیل نبود تفسیر؛ شکل Fortune شامل id/poem_id/order/title/verses/source/source_url/license و فیلدهای انتخاب؛ content_hash در JSON نمی‌آید.
+- جای زندگی: `baseProg/internal/services/fortune/service.go`، `baseProg/internal/services/fortune/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestItemMissingIDIsBadRequest`, `TestItemUnknownIDIsNotFound`, `TestDailyEmptySeedIsValid`, `TestDailyRejectsInvalidJSON`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فال، روزانه، درباره | fortune, daily, about, endpoint
+
+### LAW-BASEPROG-FORTUNE-05 — انتخاب تصادفی بی‌طرف
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: hafez با crypto/rand و rejection sampling روی کل corpus مرتب‌شده انتخاب می‌کند، بدون seed و ورودی شخصی؛ corpus خالی 404.
+- جای زندگی: `baseProg/internal/services/fortune/select.go`، `baseProg/internal/services/fortune/service.go`، `baseProg/internal/services/fortune/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestRandomIndexBounds`, `TestHafezReturnsDisclaimerAndMethod`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: تصادفی، قرعه | random, crypto rand, unbiased
+
+### LAW-BASEPROG-FORTUNE-06 — انتخاب روزانه دترمینیستیک تهران
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: daily از SHA-256 روی `date|seed` ایندکس می‌سازد؛ همان seed و همان تاریخ تقویم تهران (منطقه زمانی کانفیگ، پیش‌فرض Asia/Tehran، نبود tzdata یعنی offset ثابت +03:30) همان غزل را می‌دهد و نیمه‌شب تهران عوض می‌شود؛ seed خالی یعنی فال مشترک همه؛ seed حداکثر 128 بایت (در کد len بایتی، نه کاراکتر) و هیچ‌جا ذخیره/log نمی‌شود و از هویت/کلید ساخته نمی‌شود.
+- جای زندگی: `baseProg/internal/services/fortune/select.go`، `baseProg/internal/services/fortune/calendar.go`، `baseProg/internal/services/fortune/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestDailyIndexBoundsAndDeterminism`, `TestDailyIndexRollsOverAcrossDates`, `TestDailyIndexVariesBySeed`, `TestValidateSeed`, `TestTehranDateRollover`, `TestLoadTehranLocationFallback`, `TestTehranDateFixedZoneFallback`, `TestDailyRejectsOverlongSeed`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: فال روزانه، تهران، بذر | daily, Tehran, seed, deterministic
+
+### LAW-BASEPROG-FORTUNE-07 — چرخه sync و بودجه زمانی جدا
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: fetch و store هرکدام timeout جدا (پیش‌فرض 5 دقیقه) می‌گیرند؛ شکست جزئی fetch غزل‌های موفق را برمی‌گرداند و فقط صفر موفق یا فهرست خالی خطاست (تعداد شکست‌ها log نمی‌شود)؛ retry برای گنجور نیست و سقف خواندن هر پاسخ 5MiB بدون چک صریح است.
+- جای زندگی: `baseProg/internal/services/fortune/agent.go`، `baseProg/internal/services/fortune/ganjoor.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestFetchAllPartialFailureStillReturnsSuccessfulPoems`, `TestFetchAllEmptyCatalogErrors`, `TestFetchAllAllPoemsFailErrors`, `TestGanjoorClientHonorsContextTimeout`, `TestAgentPropagatesFetchError`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: همگام‌سازی، شکست جزئی | sync, partial failure, timeout
+
+### LAW-BASEPROG-FORTUNE-08 — تشخیص تغییر، کش و رویداد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تغییر فقط با ContentHash (SHA-256 عنوان+بیت‌ها به ترتیب) سنجیده می‌شود؛ فقط وقتی تغییری هست کش corpus (`fortune:corpus`، TTL ‏10 دقیقه) باطل و `events.fortune.updated` با نقشه کامل غزل‌های تغییریافته منتشر می‌شود؛ کش item ‏1 ساعت است و با تغییر corpus باطل نمی‌شود؛ حذف غزل از گنجور اعمال نمی‌شود.
+- جای زندگی: `baseProg/internal/services/fortune/model.go`، `baseProg/internal/services/fortune/store.go`، `baseProg/internal/services/fortune/agent.go`، `baseProg/internal/services/fortune/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestCanonicalHashStable`, `TestCanonicalHashChangesWithContent`, `TestCanonicalHashPreservesPersianText`, `TestUpsertAllReportsNewAndUnchangedByContentHash`, `TestAgentPublishesOnlyOnChangeAndInvalidatesCache`, `TestGetAllAndCountPreserveOrderAndPersianText`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش، رویداد، هش محتوا | cache invalidation, event, content hash
+
+### LAW-BASEPROG-FORTUNE-09 — یکتایی order و poem_id
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: روی هر دو ایندکس unique هست و corpus همیشه با order صعودی خوانده می‌شود؛ همین ترتیب مبنای ایندکس random/daily است، پس تغییر اندازه یا ترتیب corpus نتیجه daily همان روز را عوض می‌کند.
+- جای زندگی: `baseProg/internal/services/fortune/store.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestGetAllAndCountPreserveOrderAndPersianText`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ترتیب دیوان، یکتا | order, unique index, divan
+
+## بخش WEATHER
+
+### LAW-BASEPROG-WEATHER-01 — درخواست‌محور، بدون ایجنت و رویداد و Mongo
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `Agents()` همیشه nil است، هیچ رویدادی منتشر نمی‌شود، ذخیره‌ای جز کش Redis نیست و هر endpoint مستقیم از Open-Meteo می‌خواند؛ provider ناشناخته در کانفیگ فقط log می‌شود و به open-meteo برمی‌گردد.
+- جای زندگی: `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: ندارد (nil بودن Agents و fallback provider تست نشده)
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: بدون ایجنت، درخواست‌محور | request-driven, no agent, no event
+
+### LAW-BASEPROG-WEATHER-02 — منبع بدون کلید
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سه میزبان Open-Meteo از کانفیگ (forecast/geocoding/air-quality) بدون هیچ کلید یا هدر احراز؛ فقط `Accept: application/json`.
+- جای زندگی: `baseProg/internal/services/weather/openmeteo.go`، `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestCurrentParsesUnitsAndWeatherCode`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اوپن‌متئو، بدون کلید | Open-Meteo, keyless
+
+### LAW-BASEPROG-WEATHER-03 — endpointها و ثبت مشروط air-quality
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: `geocode` و `current` و `forecast` همیشه؛ `air-quality` فقط وقتی در کانفیگ فعال باشد اصلاً ثبت می‌شود (خاموش یعنی endpoint وجود ندارد، نه خطای غیرفعال).
+- جای زندگی: `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestAirQualityEndpointOnlyRegisteredWhenEnabled`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کیفیت هوا، فعال‌سازی | air quality, endpoint gating
+
+### LAW-BASEPROG-WEATHER-04 — geocode
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: name اجباری، count پیش‌فرض 10 و سقف 50 (منفی/صفر یعنی 10، نه خطا)، language پیش‌فرض en و فقط با الگوی توکن حداکثر 35 کاراکتر چک می‌شود (نه دقیقاً 2 حرف)؛ پاسخ `{count, locations}` و نام مبهم چند نتیجه می‌دهد؛ نتیجه خراب provider (id/نام/مختصات نامعتبر) حذف می‌شود و نبود نتیجه خطا نیست؛ disclaimer ندارد.
+- جای زندگی: `baseProg/internal/services/weather/service.go`، `baseProg/internal/services/weather/openmeteo.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestGeocodeRequiresName`, `TestGeocodeReturnsAmbiguousResults`, `TestGeocodeCachesAcrossCalls`, `TestSearchReturnsAmbiguousResultsAndDropsMalformed`, `TestSearchNoResultsIsNotAnError`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مکان‌یابی، شهر، مختصات | geocode, location search, ambiguous
+
+### LAW-BASEPROG-WEATHER-05 — تعیین مکان
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: یا lat+lon با هم (lat در بازه 90- تا 90، lon در بازه 180- تا 180) یا location_id مثبت از geocode؛ اگر هر دو داده شوند lat/lon برنده است و location_id نادیده گرفته می‌شود (خطا نیست)؛ هیچ‌کدام یعنی 400؛ URL دلخواه از کاربر پذیرفته نمی‌شود.
+- جای زندگی: `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestResolveLocationRejectsOutOfRangeLatLon`, `TestResolveLocationRequiresLatLonOrLocationID`, `TestResolveLocationByIDUsesProviderAndCaches`, `TestLatLonTakesPrecedenceOverLocationID`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: عرض جغرافیایی، شناسه مکان | latitude, longitude, location_id
+
+### LAW-BASEPROG-WEATHER-06 — واحدها و timezone صریح
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: temperature_unit فقط celsius/fahrenheit (پیش‌فرض celsius)، wind_speed_unit فقط kmh/mph/ms/kn (پیش‌فرض kmh)، precipitation_unit فقط mm/inch (پیش‌فرض mm)، timezone پیش‌فرض auto و با الگوی توکن حداکثر 64 کاراکتر؛ واحدهای استفاده‌شده و timezone حل‌شده و utc_offset_seconds در پاسخ echo می‌شوند.
+- جای زندگی: `baseProg/internal/services/weather/service.go`، `baseProg/internal/services/weather/model.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestUnitsDefaultAndValidation`, `TestUnitsFahrenheitAndMphAccepted`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: واحد، سانتی‌گراد، فارنهایت، منطقه زمانی | units, celsius, fahrenheit, timezone
+
+### LAW-BASEPROG-WEATHER-07 — شکل پاسخ current/forecast/air-quality و disclaimer
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سه disclaimer ثابت غیراضطراری دارند؛ current پاسخ latitude/longitude/timezone/utc_offset_seconds/units/current/disclaimer؛ forecast به‌علاوه days و آرایه‌های موازی hourly/daily فقط با فیلدهای درخواستی؛ air-quality پاسخ air_quality با شاخص‌ها؛ کد هوای WMO خام همیشه کنار weather_text می‌آید و کد ناشناخته «unknown weather code» می‌شود.
+- جای زندگی: `baseProg/internal/services/weather/model.go`، `baseProg/internal/services/weather/service.go`، `baseProg/internal/services/weather/openmeteo.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestForecastAndCurrentCarryDisclaimer`, `TestWeatherTextNeverDropsUnknownCode`, `TestForecastPopulatesOnlyRequestedFields`, `TestAirQualityParsesFields`, `TestCurrentRejectsMalformedResponse`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: پیش‌بینی، دما، کد هوا، هشدار | forecast, current, weather code, disclaimer
+
+### LAW-BASEPROG-WEATHER-08 — سقف forecast و allow-list فیلدها
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: days پیش‌فرض 7، منفی 400، بالای 16 هم 400 (بریده نمی‌شود، با اینکه کامنت کد می‌گوید clamp)؛ hourly/daily/fields فقط از allow-list ثابت (6 فیلد ساعتی، 6 روزانه، 8 کیفیت هوا) با پیش‌فرض‌های مشخص و فیلد ناشناخته 400؛ تکراری‌ها حذف می‌شوند.
+- جای زندگی: `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestForecastCapsAtSixteenDays`, `TestForecastRejectsNegativeDays`, `TestForecastRejectsUnknownField`, `TestForecastDaysWithinRangeReachesProvider`, `TestAirQualityFieldAllowList`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: افق پیش‌بینی، فیلد مجاز | forecast days, allow-list, fields
+
+### LAW-BASEPROG-WEATHER-09 — کش fail-open با TTL ثابت
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: geocode و location_id ‏24 ساعت، current ‏5 دقیقه، forecast و air-quality ‏15 دقیقه؛ کلید شامل مختصات گرد‌شده تا 4 رقم اعشار و واحدها و timezone و فیلدها و days است؛ Redis نباشد یا خطا بدهد پاسخ تازه از provider می‌آید.
+- جای زندگی: `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestCurrentCacheKeySeparatesCoordinatesUnitsAndTimezone`, `TestForecastCacheKeySeparatesFieldsAndDays`, `TestFailsOpenWhenRedisUnavailable`, `TestGeocodeCachesAcrossCalls`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کش، تی‌تی‌ال، ردیس | cache, TTL, fail open
+
+### LAW-BASEPROG-WEATHER-10 — retry و نگاشت خطای provider
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: 4 تلاش برای شبکه/429/5xx با backoff، 4xx دیگر فوری؛ سقف بدنه 2MiB؛ خطای provider با reason خودش به صورت providerError برمی‌گردد و در service **همه** providerErrorها (از جمله 429/5xx بعد از retry و 404) به ErrBadRequest نگاشت می‌شوند، فقط خطای غیر-provider (شبکه/ decode) 500 می‌شود.
+- جای زندگی: `baseProg/internal/services/weather/openmeteo.go`، `baseProg/internal/services/weather/service.go`
+- چرا و منبع: برگه منشی E؛ حکم نهایی در E و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: `TestGetJSONRetries429ThenSucceeds`, `TestGetJSONDoesNotRetry400`, `TestGetJSONRejectsMalformedJSON`, `TestGetByIDReturnsProviderErrorOnUnknownID`, `TestProviderErrorMapsToBadRequest`, `TestProviderNetworkErrorIsNotBadRequest`
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: خطای منبع، تلاش مجدد | provider error, retry, bad request
+
+## بخش USE
+
+### LAW-BASEPROG-USE-01 — baseprog خانه مشترک همه پروژه‌های مالک است؛ نیاز مشترک یک بار آنجا ساخته می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: baseprog برای کل پروژه‌های مالک است؛ هر نیاز مشترک یک بار آنجا اضافه می‌شود و همه پروژه‌ها از همان استفاده می‌کنند. سیم‌کشی موازی، نسخه تکراری و ساخت دوباره همان قابلیت در پروژه مصرف‌کننده ممنوع است. تکرارهای موجود نقص‌اند، نه استثنا.
+- جای زندگی: `baseProg/cmd/server/main.go` — خانه مشترک در ثبت سرویس‌ها؛ سند حاکم laws/USAGE.md است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: تکرارهای موجود نقص‌اند، نه استثنا.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: خانه مشترک، نیاز مشترک، بدون سیم‌کشی موازی، بدون نسخه تکراری | shared home, single implementation, no parallel wiring, no duplicate
+
+### LAW-BASEPROG-USE-02 — استفاده فقط طبق قرارداد مصوب: هر سرویس و پروژه از baseprog فقط از مسیر مجاز استفاده می‌کند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سند قرارداد استفاده `laws/USAGE.md` مرجع رسمی است. هر سرویس یا پروژه فقط طبق قوانین مصوب از baseprog استفاده می‌کند و مسیر مجاز هر مصرف‌کننده در همان سند نام برده می‌شود؛ مسیری که در سند نیست مجاز نیست. نبود فایل سند در این چرخه نقص P1-42 است و ممنوعیت از همین حالا حاکم است.
+- جای زندگی: سند رسمی laws/USAGE.md؛ مسیر مجاز هر مصرف‌کننده همان‌جا نام برده می‌شود
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: سند قرارداد استفاده، مسیر مجاز مصرف‌کننده | usage rules, allowed consumer path, laws/USAGE.md
+
+### LAW-BASEPROG-USE-03 — قرارداد مصرف‌کننده نسخه‌دار است و این چرخه روی نسخه 1 قفل است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: قرارداد هر مصرف‌کننده نسخه‌دار است و نسخه این چرخه نسخه 1 است؛ مصرف‌کننده نسخه‌اش را صریح اعلام می‌کند و تغییر ناسازگار بدون نسخه تازه و انتشار قانون انجام نمی‌شود.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go` — نسخه v1 در subjectهای svc.v1 و بخش نسخه 1 در laws/USAGE.md
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: قرارداد نسخه‌دار، قفل نسخه، سازگاری | versioned contract, version pin, svc.v1, compatibility
+
+### LAW-BASEPROG-USE-04 — هویت مصرف‌کننده فقط از credential خودش می‌آید، هرگز از بدنه درخواست
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هویت مصرف‌کننده فقط از credential خودش می‌آید، نه از بدنه یا query. هر فیلد هویتی در بدنه یا نادیده گرفته می‌شود یا درخواست رد می‌شود؛ اعتماد به بدنه جعل هویت است.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/auth.go` — هویت HTTP از هدر؛ هویت NATS هنوز ساخته نشده و نقص است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: هویت از credential، نه از بدنه، جعل هویت | identity from credential, never from body, impersonation
+
+### LAW-BASEPROG-USE-05 — سهمیه و scope هر مصرف‌کننده جدا، صریح و پیش‌فرض بسته است
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: سهمیه plan در کد هست ولی scope نیست؛ مدل scope و پیش‌فرض بسته تصمیم مالک و ساخت می‌خواهد. برنامه ساخت: scope per service/endpoint در store کلید، چک در middleware، تست رد پیش‌فرض، انتشار به مصرف‌کننده‌ها.
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سهمیه و scope هر مصرف‌کننده جدا و صریح است و پیش‌فرض بسته است. سهمیه plan فعلی به‌تنهایی scope نیست؛ تا ساخته شدن scope، فروش یا واگذاری بیرونی بسته است.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go` — رکورد کلید امروز فقط plan دارد؛ scope هنوز ساخته نشده
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: سهمیه plan در کد هست ولی scope نیست؛ مدل scope و پیش‌فرض بسته تصمیم مالک و ساخت می‌خواهد. برنامه ساخت: scope per service/endpoint در store کلید، چک در middleware، تست رد پیش‌فرض، انتشار به مصرف‌کننده‌ها.
+- کلیدواژه: سهمیه، دامنه دسترسی، پیش‌فرض بسته | quota, scope, default deny, per-consumer limit
+
+### LAW-BASEPROG-USE-06 — کلید API مصرف‌کننده: فقط هدر، فقط هش در ذخیره، ساخت و لغو حسابرسی‌پذیر
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: کلید هر مصرف‌کننده فقط در هدر می‌آید، خام آن هرگز ذخیره و فهرست و لاگ نمی‌شود، ساخت و لغو آن حسابرسی‌پذیر است و کلید یک مصرف‌کننده هویت مصرف‌کننده دیگر نمی‌شود.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/core/transport/httpapi/auth.go` — ذخیره هش کلید و خواندن هدر
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کلید API، هدر کلید، هش کلید، لغو کلید | api key, key header, hashed key, key revocation
+
+### LAW-BASEPROG-USE-07 — نرخ TON در مسیر پولی با کهنگی بیش از 5 دقیقه fail-closed است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در مسیر پولی، نرخ TON از نماد gram با واحد صریح IRT خوانده می‌شود و اگر سن نرخ مؤثر بیش از 5 دقیقه باشد، یا نرخ نباشد، یا واحد و تازگی معلوم نباشد، مسیر fail-closed متوقف می‌شود. جایگزین حدسی، نرخ قبلی مصرف‌کننده و عدد ثابت ممنوع است. مصرف‌کننده هنگام مصرف مستقیم می‌خواند و فقط به رویداد تکیه نمی‌کند.
+- جای زندگی: `baseProg/internal/services/currency/service.go` — خواندن نماد gram در currency؛ گیت تازگی سمت مصرف‌کننده و اصلاح سن در currency لازم است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نرخ TON، مسیر پولی، کهنگی 5 دقیقه، توقف امن | ton rate, money path, 5 minute staleness, fail closed, gram IRT
+
+### LAW-BASEPROG-USE-08 — دور زدن baseprog ممنوع: نه Redis و Mongo و منبع بیرونی مستقیم، نه کپی قانون در مصرف‌کننده
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: دور زدن ممنوع است: اتصال مستقیم مصرف‌کننده به Redis و Mongo و منبع بیرونی برای همان نیاز، خواندن کلید خام و منبع داخلی، و کپی کردن متن قانون یا منطق baseprog در کد مصرف‌کننده ممنوع است. مصرف‌کننده به قانون ارجاع می‌دهد، آن را کپی نمی‌کند.
+- جای زندگی: سند laws/USAGE.md؛ هیچ مسیر مستقیمی به Redis و Mongo و منبع بیرونی برای مصرف‌کننده باز نیست
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دور زدن ممنوع، اتصال مستقیم ممنوع، کپی قانون ممنوع | no bypass, no direct redis, no direct mongo, no copied law
+
+### LAW-BASEPROG-USE-09 — مصرف‌کننده تازه اول سند استفاده و قوانین نسخه و رجیستری انتشار را می‌خواند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ترتیب خواندن مصرف‌کننده تازه: اول `laws/USAGE.md`، بعد قوانین همان نسخه، بعد `laws/PROPAGATION.md` و وضعیت خودش، بعد قرارداد endpoint و تست قرارداد. پیش از این ترتیب، اتصال تازه مجاز نیست.
+- جای زندگی: ترتیب خواندن در laws/USAGE.md و laws/PROPAGATION.md
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ترتیب خواندن مصرف‌کننده تازه، شروع مصرف‌کننده | new consumer reading order, onboarding order
+
+### LAW-BASEPROG-USE-10 — انتشار قانون: هر قانون مصوب به همه پروژه‌های استفاده‌کننده داده و در آن‌ها اعمال می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر قانون مصوب baseprog به همه پروژه‌های استفاده‌کننده داده و در آن‌ها اعمال می‌شود. رجیستری `laws/PROPAGATION.md` برای هر قانون، نسخه قانون، گیرنده‌ها و وضعیت اعمال هر گیرنده (applied یا pending یا blocked با دلیل) را نگه می‌دارد؛ قانون بدون وضعیت گیرنده کامل نیست.
+- جای زندگی: رجیستری laws/PROPAGATION.md
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: انتشار قانون، رجیستری انتشار، وضعیت اعمال گیرنده | law propagation, propagation registry, recipient applied status, laws/PROPAGATION.md
+
+### LAW-BASEPROG-USE-11 — قوانین نسخه 1 جدا نگه داشته می‌شوند و تاریخچه هیچ نسخه‌ای پاک نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه پروژه‌ها و سرویس‌های مصرف‌کننده baseprog و خود baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: قوانین هر نسخه جدا نگه داشته می‌شوند؛ نسخه این چرخه نسخه 1 است و نسخه تازه، متن نسخه قبلی را بازنویسی یا پاک نمی‌کند. تاریخچه قانون و انتشار پاک نمی‌شود.
+- جای زندگی: بخش نسخه 1 در laws/USAGE.md و تاریخچه همین رجیستری
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ، تاریخچه نسخه‌ها، بدون بازنویسی | , version history, no overwrite
+
+## بخش TELEGRAM
+
+### LAW-BASEPROG-TELEGRAM-09 — بخش اکانت‌های تلگرامی داخل baseprog است و مصرف‌کننده فقط نتیجه مجاز می‌گیرد
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: بخش اکانت‌های تلگرامی داخل baseprog است. مصرف‌کننده فقط نتیجه مجاز از قرارداد رسمی می‌گیرد، مثل وضعیت یا خروجی عملیات تأییدشده؛ خود اکانت و credential و session به مصرف‌کننده داده نمی‌شود.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست مستقیمی در برگه منشی برای این قانون ثبت نشده است؛ نبود تست نقص اثبات است، نه دلیل بی‌اعتباری هنجار.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: اکانت تلگرامی داخل baseprog، نتیجه مجاز، بخش اکانت | telegram accounts inside baseprog, authorized result only, account section
+
+### LAW-BASEPROG-TELEGRAM-10 — credential و session اکانت هرگز متن ساده و هرگز بیرون مسیر مجاز baseprog نمی‌رود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: credential و session هرگز متن ساده ذخیره یا جابه‌جا نمی‌شود و هرگز بیرون مسیر مجاز baseprog نمی‌رود؛ نه در لاگ، نه در پاسخ، نه در رویداد، نه در سند و گزارش. الگوی توکن بات فعلی مبنای ساخت اکانت نیست.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نشست مهرشده، اطلاعات ورود، هرگز متن ساده | sealed session, credential, never plaintext, never outside allowed path
+
+### LAW-BASEPROG-TELEGRAM-11 — اجاره اختصاصی اکانت: یک سرویس تا آزادسازی مالک یا همان سرویس مالک اجاره است
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: در کد فعلی هیچ lease نیست؛ طراحی مصوب مالک است. برنامه ساخت: مدل اجاره اختصاصی در بخش اکانت baseprog با قفل یکتا و تست واگذاری دوم.
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اجاره اختصاصی کامل یعنی یک اکانت فقط برای یک سرویس، مثل آنتی‌اسپم، تا وقتی مالک یا همان سرویس آزادش کند؛ در این مدت هیچ گیرنده دیگری ندارد.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: در کد فعلی هیچ lease نیست؛ طراحی مصوب مالک است. برنامه ساخت: مدل اجاره اختصاصی در بخش اکانت baseprog با قفل یکتا و تست واگذاری دوم.
+- کلیدواژه: اجاره اختصاصی اکانت، اختصاصی کامل، آزادسازی مالک | exclusive account lease, fully exclusive, owner release
+
+### LAW-BASEPROG-TELEGRAM-12 — اجاره مدت‌دار اکانت شروع و پایان دارد و در پایان خودکار آزاد می‌شود
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: در کد فعلی هیچ lease مدت‌دار نیست. برنامه ساخت: شروع/پایان، آزادسازی خودکار زمان‌بندی‌شده و تست انقضا با ساعت تستی.
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اجاره مدت‌دار شروع و پایان صریح دارد و در پایان خودکار آزاد می‌شود؛ ادامه کار پس از پایان بدون تمدید مجاز نیست.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: در کد فعلی هیچ lease مدت‌دار نیست. برنامه ساخت: شروع/پایان، آزادسازی خودکار زمان‌بندی‌شده و تست انقضا با ساعت تستی.
+- کلیدواژه: اجاره مدت‌دار، شروع و پایان، آزاد شدن خودکار | timed lease, start and end, automatic release
+
+### LAW-BASEPROG-TELEGRAM-13 — واگذاری هم‌زمان یک اکانت ممنوع است؛ درخواست دوم رد یا صف می‌شود
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: قفل واگذاری و سیاست رد/صف در کد نیست و انتخاب رد یا صف تصمیم مالک است. برنامه ساخت پس از تصمیم: قفل اتمیک per account و تست هم‌زمانی.
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: واگذاری هم‌زمان یک اکانت به دو گیرنده ممنوع است؛ درخواست دوم طبق تصمیم مالک یا رد می‌شود یا در صف می‌ماند و تا آزادسازی و امن‌سازی، تحویل نمی‌گیرد.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: قفل واگذاری و سیاست رد/صف در کد نیست و انتخاب رد یا صف تصمیم مالک است. برنامه ساخت پس از تصمیم: قفل اتمیک per account و تست هم‌زمانی.
+- کلیدواژه: واگذاری هم‌زمان ممنوع، درخواست دوم، رد یا صف | no simultaneous assignment, second request, reject or queue
+
+### LAW-BASEPROG-TELEGRAM-14 — چرخه اجاره: رزرو، تحویل، تمدید پیش از انقضا، لغو، انقضا و قطع گیرنده قبلی
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: چرخه رزرو تا قطع گیرنده قبلی در کد نیست. برنامه ساخت: ماشین حالت اجاره با گذارهای مجاز و تست هر گذار و لغو/انقضا.
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: چرخه اجاره رزرو، تحویل، تمدید پیش از انقضا، لغو، انقضا و قطع دسترسی گیرنده قبلی است؛ هر گذار وضعیت و زمان و هویت گیرنده را ثبت می‌کند و گذار بیرون این چرخه مجاز نیست.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: چرخه رزرو تا قطع گیرنده قبلی در کد نیست. برنامه ساخت: ماشین حالت اجاره با گذارهای مجاز و تست هر گذار و لغو/انقضا.
+- کلیدواژه: چرخه اجاره، رزرو و تحویل، تمدید پیش از انقضا، قطع گیرنده قبلی | lease lifecycle, reserve and deliver, renew before expiry, revoke previous holder
+
+### LAW-BASEPROG-TELEGRAM-15 — تحویل امن اکانت: امن‌سازی نشست پیش از واگذاری بعدی و هویت گیرنده از credential خودش
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: روش امن‌سازی نشست هنوز اثبات نشده و تصمیم امنیتی مالک می‌خواهد. برنامه ساخت: قطع نشست‌های قبلی/ورود دوباره طبق روش مصوب و تست اینکه گیرنده بعدی رد قبلی را نمی‌بیند.
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پیش از واگذاری بعدی، نشست امن‌سازی می‌شود تا گیرنده قبلی دیگر دسترسی نداشته باشد و گیرنده تازه رد و دسترسی قبلی را نبیند؛ هویت گیرنده از credential خودش می‌آید، نه از بدنه درخواست.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: روش امن‌سازی نشست هنوز اثبات نشده و تصمیم امنیتی مالک می‌خواهد. برنامه ساخت: قطع نشست‌های قبلی/ورود دوباره طبق روش مصوب و تست اینکه گیرنده بعدی رد قبلی را نمی‌بیند.
+- کلیدواژه: تحویل امن، امن‌سازی نشست، هویت گیرنده | secure handover, session sanitization, holder identity
+
+### LAW-BASEPROG-TELEGRAM-16 — سابقه حسابرسی اکانت و اجاره کامل و دست‌نخورده می‌ماند
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: سابقه حسابرسی اکانت/اجاره وجود ندارد. برنامه ساخت: رویداد حسابرسی append-only با هویت credential گیرنده و نگهداری مصوب مالک.
+- دامنه: سرویس telegram، نوتیفایر قیمت و بخش اکانت‌های تلگرامی baseprog. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سابقه حسابرسی هر اکانت و اجاره کامل می‌ماند: رزرو، تحویل، تمدید، لغو، انقضا، آزادسازی و امن‌سازی، با هویت گیرنده و زمان؛ سابقه پاک یا بازنویسی نمی‌شود.
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — سرویس telegram فعلی فقط نوتیفایر قیمت است؛ بخش اکانت و اجاره هنوز ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دستور مالک در حکم دادگاه اصلی؛ حکم نهایی در دستور مالک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
+- اشتباه نیازمند اصلاح: سابقه حسابرسی اکانت/اجاره وجود ندارد. برنامه ساخت: رویداد حسابرسی append-only با هویت credential گیرنده و نگهداری مصوب مالک.
+- کلیدواژه: حسابرسی اکانت، سابقه اجاره | account audit trail, lease history
+
+## بخش TRAFFIC
+
+### LAW-BASEPROG-TRAFFIC-01 — مصرف ترافیک هر پروژه جدا، دانلود و آپلود جدا
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: در baseprog ترافیک هر سرویس و هر درخواست لحاظ می‌شود. مصرف هر پروژه جدا از پروژه‌های دیگر، در دو سطل دانلود و آپلود و به واحد بایت اندازه‌گیری و به همان پروژه گزارش می‌شود که اینقدر دانلود و اینقدر آپلود مصرف شده است. هیچ سرویسی از اندازه‌گیری بیرون نیست؛ سرویس کم‌مصرف هم همان‌قدر که واقعاً جابه‌جا کرده شمرده می‌شود.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مصرف ترافیک، دانلود و آپلود پروژه | traffic usage, per-project download upload
+
+### LAW-BASEPROG-TRAFFIC-02 — بایت شمرده‌شده payload واقعی هر leg است؛ سربار پروتکل شمرده نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تعریف بخش 3.2 حاکم است: بدنه درخواست و پاسخ، دانلود از بیرون، آپلود به بیرون و تحویل فایل، به اندازه بایت واقعی جابه‌جاشده و شامل انتقال ناقص و هر retry. هدر و TLS و TCP/IP و سربار NATS و multipart شمرده نمی‌شود. جهت از دید baseprog است: دانلود ورودی، آپلود خروجی، با چهار leg بخش 3.1.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: بایت payload، سربار پروتکل، leg انتقال | payload bytes, protocol overhead excluded, transfer leg
+
+### LAW-BASEPROG-TRAFFIC-03 — دانلود بیرونی و تحویل به پروژه دو leg جدا هستند و هر leg فقط یک بار شمرده می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: رأی بخش 3.3 حاکم است. کش hit فقط leg تحویل دارد. leg منتهی به baseprog را فقط baseprog گزارش می‌کند و پروژه همان leg را در گزارش خودش نمی‌آورد. هیچ بایتی از یک leg دو بار در موجودی اثر نمی‌گذارد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دوباره‌شماری، مالکیت leg، کش hit | double counting, leg ownership, cache hit delivery only
+
+### LAW-BASEPROG-TRAFFIC-04 — نسبت دادن فقط از هویت credential است، نه ادعای بدنه
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: مصرف به پروژه و حساب و instanceای نسبت داده می‌شود که credential درخواست‌کننده به آن گره خورده است. هر فیلد هویتی در بدنه یا query یا نام فایل یا URL نادیده گرفته می‌شود یا درخواست رد می‌شود. مصرف هر پروژه جدا و با سابقه قابل حسابرسی نگه داشته می‌شود. ترافیک پس‌زمینه و مشترک پلتفرم به هیچ پروژه‌ای نسبت داده نمی‌شود و سطل جدا دارد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نسبت دادن مصرف، هویت credential، سطل پلتفرم | attribution from credential, never from body, platform bucket
+
+### LAW-BASEPROG-TRAFFIC-05 — هویت پروژه و instance در credential و context هر دو transport و مالک فایل CDN
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — در کد امروز کلید فقط plan دارد، NATS هیچ هویتی ندارد و فایل CDN مالک ندارد (بخش 2.1). برنامه ساخت: فیلد پروژه/instance در store کلید با مهاجرت کلیدهای موجود، هویت در context هر دو transport، مالک فایل در مدل CDN (هم‌مسیر با LAW-BASEPROG-CDN-09 draft)، تست جعل هویت از بدنه و تست رد درخواست بدون هویت در مسیر ترافیک‌بر.
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: رکورد کلید باید علاوه بر plan، پروژه و instance صاحب کلید را داشته باشد و auth همان هویت را در context بگذارد تا handler و اندازه‌گیری به آن برسند. روی NATS هویت از credential اتصال یا قرارداد امضاشده می‌آید، نه از بدنه. فایل CDN مالک پروژه‌ای دارد تا سرو عمومی آن به همان مالک نسبت داده شود. تا ساخته‌شدن این هویت، هیچ کسر ترافیکی از هیچ حسابی مجاز نیست، چون نسبت دادن حدسی از کسر نکردن بدتر است.
+- جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/services/cdn/store.go` — رکورد کلید و مدل فایل cdn؛ هویت پروژه و مالک فایل هنوز در آن‌ها نیست
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — در کد امروز کلید فقط plan دارد، NATS هیچ هویتی ندارد و فایل CDN مالک ندارد (بخش 2.1). برنامه ساخت: فیلد پروژه/instance در store کلید با مهاجرت کلیدهای موجود، هویت در context هر دو transport، مالک فایل در مدل CDN (هم‌مسیر با LAW-BASEPROG-CDN-09 draft)، تست جعل هویت از بدنه و تست رد درخواست بدون هویت در مسیر ترافیک‌بر.
+- کلیدواژه: هویت پروژه در کلید، مالک فایل، هویت NATS | project identity in credential, file owner, NATS identity
+
+### LAW-BASEPROG-TRAFFIC-06 — اندازه‌گیری بایت در همه مسیرها: HTTP و NATS و CDN خام و فچ و آپلود بیرونی
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — امروز هیچ اندازه‌گیری بایتی نیست. برنامه ساخت: شمارنده مشترک در transportها و safehttp و raw CDN، اول در حالت سایه (فقط اندازه‌گیری و گزارش داخلی، بدون کسر) تا عددها با اندازه فایل و لاگ شبکه تطبیق داده شوند، بعد اتصال به کسر؛ تست Range و abort و retry و کش hit و پاسخ خطا.
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اندازه‌گیری با شمارنده خواندن و نوشتن روی خود جریان انجام می‌شود، نه با حدس از Content-Length. مسیرهای مشمول: بدنه درخواست و پاسخ HTTP و NATS، آپلود و سرو خام CDN شامل Range و قطع وسط سرو، فچ بیرونی از safehttp و هر کلاینت بیرونی سرویس‌ها، و آپلود به مقصد بیرونی. انتقال قطع‌شده بایت واقعی تا لحظه قطع را ثبت می‌کند. شکست اندازه‌گیری در مسیر فایل و بیرونی یعنی توقف همان عملیات، نه ادامه بی‌حساب؛ metering تعداد درخواست فعلی جای این اندازه‌گیری را نمی‌گیرد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — امروز هیچ اندازه‌گیری بایتی نیست. برنامه ساخت: شمارنده مشترک در transportها و safehttp و raw CDN، اول در حالت سایه (فقط اندازه‌گیری و گزارش داخلی، بدون کسر) تا عددها با اندازه فایل و لاگ شبکه تطبیق داده شوند، بعد اتصال به کسر؛ تست Range و abort و retry و کش hit و پاسخ خطا.
+- کلیدواژه: شمارنده جریان، اندازه‌گیری بایت مسیرها | stream byte counter, measure all paths, range abort
+
+### LAW-BASEPROG-TRAFFIC-07 — سابقه حسابرسی هر عملیات و گزارش تجمیعی با شناسه یکتا
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — امروز فقط شمارنده روزانه تعداد درخواست در Redis هست، بدون سابقه و بدون TTL. برنامه ساخت: ذخیره ماندگار سابقه با شناسه یکتا و outbox گزارش، نگهداری طبق تصمیم مالک در بخش 10، تست تجمیع بدون گم‌شدن بایت.
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر عملیات ترافیک‌بر یک سابقه دارد: شناسه عملیات، پروژه و instance، سرویس و endpoint، leg و جهت، بایت، زمان UTC و نتیجه (کامل، ناقص، ردشده). درخواست‌های کوچک JSON می‌توانند در پنجره حداکثر 60 ثانیه به‌ازای پروژه و سرویس و endpoint تجمیع شوند، به شرط نگه‌داشتن تعداد درخواست و جمع بایت؛ leg فایل و بیرونی هرگز با عملیات دیگر قاطی نمی‌شود. سابقه پاک یا بازنویسی نمی‌شود و اصلاح فقط با سابقه جبرانی است.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — امروز فقط شمارنده روزانه تعداد درخواست در Redis هست، بدون سابقه و بدون TTL. برنامه ساخت: ذخیره ماندگار سابقه با شناسه یکتا و outbox گزارش، نگهداری طبق تصمیم مالک در بخش 10، تست تجمیع بدون گم‌شدن بایت.
+- کلیدواژه: سابقه حسابرسی عملیات، تجمیع پنجره‌ای | audit record per operation, window aggregation
+
+### LAW-BASEPROG-TRAFFIC-08 — پروژه فقط مصرف خودش را می‌بیند و گزارش مصرف حق اوست
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر پروژه حق دارد مصرف خودش را با تفکیک دانلود و آپلود و leg و سرویس و بازه زمانی ببیند و هیچ پروژه‌ای مصرف پروژه دیگر را نمی‌بیند، نه با حدس شناسه و نه با فیلتر بدنه. گزارش دوره‌ای روزانه و هشدار نزدیک‌شدن و عبور از موجودی به همان پروژه می‌رسد. عدد گزارش باید با سابقه حسابرسی و با کسر CreatorBot قابل تطبیق باشد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: دیدن مصرف خود، حریم بین پروژه‌ها | own consumption only, cross-project privacy
+
+### LAW-BASEPROG-TRAFFIC-09 — قرارداد رسمی خواندن مصرف و گزارش دوره‌ای
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — چنین قراردادی امروز نیست. برنامه ساخت: endpoint و subject خواندن مصرف، تجمیع روزانه، تست اینکه credential یک پروژه با هیچ فیلتری داده پروژه دیگر را نمی‌گیرد.
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: قرارداد نسخه‌دار در سند استفاده: خواندن مصرف خود با بازه زمانی و تفکیک دانلود و آپلود و leg و سرویس، روی همان مسیر مجاز مصرف‌کننده (HTTP و NATS طبق قرارداد او)، با زمان UTC و صفحه‌بندی سابقه. گزارش دوره‌ای روزانه به‌صورت رویداد یا خواندن تجمیع روزانه داده می‌شود و هشدار عبور از موجودی از مسیر CreatorBot می‌آید که عبور را همان لحظه کسر می‌فهمد. پاسخ قرارداد فقط داده همان credential را دارد و فیلد پروژه در درخواست پذیرفته نمی‌شود.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — چنین قراردادی امروز نیست. برنامه ساخت: endpoint و subject خواندن مصرف، تجمیع روزانه، تست اینکه credential یک پروژه با هیچ فیلتری داده پروژه دیگر را نمی‌گیرد.
+- کلیدواژه: قرارداد خواندن مصرف، گزارش روزانه | consumption read contract, daily report
+
+### LAW-BASEPROG-TRAFFIC-10 — یک مصرف، یک بار و یک جا کسر می‌شود: موجودی مشترک CreatorBot
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: baseprog موجودی جدا نمی‌سازد و خودش از هیچ حسابی کم نمی‌کند. مصرف اندازه‌گیری‌شده با `source=baseprog` و نام سرویس و تفکیک دانلود و آپلود و `report_id` یکتا به CreatorBot گزارش می‌شود؛ حساب از instance در سمت CreatorBot مشتق می‌شود و کسر فقط همان‌جا و یک بار از موجودی مشترک حساب انجام می‌شود، کنار مصرف خود بات‌ها. plan در baseprog (free و pro) سقف نرخ درخواست است و موجودی ترافیک نیست؛ این دو قاطی نمی‌شوند.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کسر یک‌جا، موجودی مشترک حساب، منبع baseprog | single deduction, shared account balance, source baseprog
+
+### LAW-BASEPROG-TRAFFIC-11 — ارسال گزارش با outbox ماندگار، تأیید و تطبیق
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — امروز baseprog هیچ گزارشی نمی‌فرستد و metering فعلی نتیجه INCR را هم چک نمی‌کند. برنامه ساخت: outbox با وضعیت ارسال و تأیید، فرستنده با retry و همان شناسه، تطبیق روزانه و هشدار اختلاف، تست قطعی CreatorBot وسط ارسال و تحویل دوباره.
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: گزارش مصرف پیش از ارسال در outbox ماندگار baseprog ثبت می‌شود و تا تأیید CreatorBot همان‌جا می‌ماند؛ retry همان `report_id` را می‌فرستد. گزارش گم‌شده یا تأییدنشده در تطبیق دوره‌ای بین سابقه baseprog و `traffic_reports` CreatorBot پیدا و دوباره فرستاده می‌شود. ارسال آتش‌وفراموش و شمارنده Redis بدون تأیید، برای چیزی که از موجودی کم می‌شود مجاز نیست. تجمیع ارسال برای درخواست‌های کوچک مجاز است، به شرطی که هر گزارش تجمیعی سابقه‌های زیر خودش را قابل ردیابی نگه دارد.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — امروز baseprog هیچ گزارشی نمی‌فرستد و metering فعلی نتیجه INCR را هم چک نمی‌کند. برنامه ساخت: outbox با وضعیت ارسال و تأیید، فرستنده با retry و همان شناسه، تطبیق روزانه و هشدار اختلاف، تست قطعی CreatorBot وسط ارسال و تحویل دوباره.
+- کلیدواژه: outbox گزارش، تأیید و تطبیق | report outbox, acknowledgement, reconciliation
+
+### LAW-BASEPROG-TRAFFIC-12 — موجودی ناکافی fail-closed است: رزرو پیش از مصرف و قطع در سقف
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار fail-closed و draft در سازوکار رزرو — دادگاه این دو را جدا ثبت می‌کند: ممنوعیت مصرف بی‌اعتبار از همین حالا حاکم است، ولی رزرو و اعتبار تکه‌ای و تسویه در هیچ‌کدام از baseprog و CreatorBot ساخته نشده و کسر فعلی CreatorBot پسینی و اجازه عبور می‌دهد (بخش 2.2). برنامه ساخت: قرارداد رزرو و تسویه و آزادسازی در CreatorBot با شناسه یکتا و انقضای رزرو، اعتبار تکه‌ای به‌ازای instance در baseprog، قطع سخت جریان در سقف رزرو، تست هم‌زمانی دو عملیات روی یک موجودی و تست اندازه نامعلوم و قطعی وسط انتقال. تا ساخته‌شدن رزرو، کسر ترافیک از حساب مشتری روشن نمی‌شود و اندازه‌گیری فقط سایه است.
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: مصرف ترافیک‌بر بدون اعتبار معتبر انجام نمی‌شود. اندازه معلوم (اندازه فایل، Content-Length معتبر، حجم اعلام‌شده آپلود) یعنی رزرو کل legهای عملیات پیش از شروع؛ موجودی ناکافی یعنی رد پیش از هر دانلود یا آپلود، با خطای صریح کمبود ترافیک و بدون شروع نیمه‌کاره. اندازه نامعلوم یعنی رزرو تکه‌ای: عملیات فقط تا سقف رزرو جاری جلو می‌رود، پیش از تمام‌شدن تکه رزرو تازه گرفته می‌شود و اگر نشد، انتقال همان‌جا قطع می‌شود؛ بایت واقعی تا لحظه قطع حساب و تسویه می‌شود، بخش استفاده‌نشده رزرو آزاد می‌شود و فایل ناقص به‌عنوان فایل کامل تحویل داده نمی‌شود. درخواست‌های کوچک از اعتبار تکه‌ای از پیش گرفته‌شده برای همان instance خرج می‌شوند تا برای هر JSON یک رفت‌وبرگشت رزرو لازم نباشد. اگر CreatorBot یا مسیر اعتبار در دسترس نباشد و اعتبار معتبر باقی نمانده باشد، دانلود و آپلود و فچ بیرونی و سرو فایل رد می‌شود؛ ادامه بی‌حساب به اسم در دسترس بودن مجاز نیست. خواندن وضعیت ترافیک و مسیر خرید و شارژ از این رد بیرون است تا مشتری بتواند موجودی‌اش را برگرداند.
+- جای زندگی: `baseProg/internal/core/transport/httpapi/metering.go` — metering فعلی فقط شمارنده تعداد درخواست است؛ اندازه‌گیری بایت و گزارش و رزرو هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: موجودی ناکافی، رزرو پیش از مصرف، قطع در سقف | insufficient balance fail-closed, reserve before consume, hard cap streaming
+
+### LAW-BASEPROG-TRAFFIC-13 — قانون ترافیک در نسخه جاری قرارداد استفاده و تابع انتشار است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: همه سرویس‌های baseprog و همه پروژه‌های مصرف‌کننده و موجودی مشترک CreatorBot. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: این قانون‌ها جزئی از نسخه جاری (نسخه 1) قرارداد استفاده‌اند، چون سند استفاده و رجیستری انتشار نسخه 1 هنوز منتشر و اعمال نشده‌اند؛ اگر گیرنده‌ای نسخه 1 را بدون ترافیک اعمال کرده باشد، ترافیک با نسخه مکمل تازه می‌آید و متن نسخه قبلی بازنویسی نمی‌شود. هر گیرنده در رجیستری انتشار وضعیت خودش را دارد: applied یا pending یا blocked با دلیل، و قانون بدون وضعیت گیرنده کامل نیست.
+- جای زندگی: بخش نسخه 1 در laws/USAGE.md و laws/PROPAGATION.md
+- چرا و منبع: دادگاه تخصصی ترافیک؛ حکم نهایی در دادگاه تخصصی ترافیک و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: نسخه قرارداد ترافیک، وضعیت گیرنده انتشار | traffic contract version, propagation recipient status
+
+## بخش STT
+
+### LAW-BASEPROG-STT-01 — تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس `stt` سرویس سیزدهم baseprog است و تبدیل ویس به متن نیاز مشترک همه پروژه‌هاست؛ یک بار به‌صورت مرکزی در baseprog ساخته می‌شود و همه پروژه‌ها و ربات‌ها از همان استفاده می‌کنند. ساخت موتور جدا، مدل جدا یا سیم‌کشی موازی تبدیل ویس در پروژه مصرف‌کننده ممنوع است و تکرار موجود نقص است، نه استثنا (امتداد LAW-BASEPROG-USE-01). این سرویس در قوانین، گراف مرکزی، داکیومنت استفاده `laws/USAGE.md`، نسخه جاری قرارداد استفاده و فهرست سرویس‌های baseprog ثبت می‌شود. در کد فعلی هنوز وجود ندارد و تا ساخته‌شدن، در هر فهرست با وضعیت ساخته‌نشده نشان داده می‌شود؛ هیچ سند یا فروش یا مصرف‌کننده‌ای آن را زنده فرض نمی‌کند.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: ساخت موتور جدا، مدل جدا یا سیم‌کشی موازی تبدیل ویس در پروژه مصرف‌کننده ممنوع است و تکرار موجود نقص است، نه استثنا (امتداد LAW-BASEPROG-USE-01).
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- کلیدواژه: تبدیل صدا به متن، سرویس مرکزی ویس، سرویس سیزدهم | speech to text, TinyASR, central stt service, thirteenth service
+
+### LAW-BASEPROG-STT-02 — موتور پیش‌فرض فارسی TinyASR مدل fa است؛ faster-whisper-small پیش‌فرض فارسی نیست
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: موتور پیش‌فرض تبدیل ویس فارسی، TinyASR فارسی تلگرام با مدل `fa` است، چون روی نمونه‌های فارسی تست محلی روشن بهتر بود: خطای کلمه مجموع 10.6% در برابر 61.4% برای faster-whisper-small، رم اوج 131 در برابر 653 مگابایت، مدل حدود 38 در برابر 464 مگابایت و پاسخ ویس کوتاه حدود 1.1 ثانیه. faster-whisper-small عمومی برای فارسی قابل استفاده نیست و پیش‌فرض هیچ مسیری نمی‌شود. فاین‌تیون فارسی large-v3-turbo تست نشده است و تا مقایسه نهایی با تصمیم مالک، هیچ ادعای برتری یا جایگزینی درباره آن ثبت نمی‌شود. زبان پیش‌فرض `fa` است؛ انگلیسی یا تشخیص خودکار زبان فقط وقتی وعده داده می‌شود که مدل و تست خودش را داشته باشد (مدل مشترک `en-fa` هنوز دانلود و تست نشده است). اسم خاص نقطه ضعف شناخته‌شده است؛ مصرف‌کننده متن شنیده‌شده را به کاربر نشان می‌دهد و جست‌وجو را با تطبیق تقریبی انجام می‌دهد، نه تطبیق دقیق.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: موتور پیش‌فرض فارسی، مدل fa، خطای کلمه | Persian default engine, fa model, word error rate, whisper small rejected
+
+### LAW-BASEPROG-STT-03 — مجوز GPL بایندینگ پایتون: فقط سرویس مرکزی، هرگز کانتینر مشتری
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: بایندینگ پایتون TinyASR مجوز GPL-3.0-or-later دارد و پخش‌کردنش داخل کانتینر مشتری تعهد حقوقی می‌سازد؛ پس موتور و بایندینگ و مدل فقط روی سرور پلتفرم در سرویس مرکزی `stt` می‌نشینند و هیچ جزء آن داخل کانتینر مشتری، ایمیج تحویلی به مشتری یا بسته قابل توزیع نمی‌رود. مصرف‌کننده فقط از قرارداد رسمی NATS با subject ‏`svc.v1.stt.transcribe` صدا می‌زند و نتیجه متنی می‌گیرد؛ خود موتور و مدل و فایل آن‌ها به مصرف‌کننده داده نمی‌شود. اعلام قبلی آپاچی بودن موتور Rust و مدل‌ها هنوز راستی‌آزمایی نشده است؛ پیش از هر توزیع، هر جابه‌جایی به بیرون سرور پلتفرم و هر تغییر شکل تحویل، مجوز دقیق هر جزء (بایندینگ، موتور، مدل `fa`، VAD و هر وابستگی) جداگانه بررسی و در سند مجوز سرویس ثبت می‌شود. تا آن بررسی، هیچ توزیعی مجاز نیست. این قانون جای مشاوره حقوقی را نمی‌گیرد و هر نتیجه بررسی مجوز که شکل تحویل را عوض کند، تصمیم مالک می‌خواهد.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: مجوز GPL، ممنوعیت کانتینر مشتری، بررسی مجوز هر جزء | GPL binding, no customer container, license review before distribution
+
+### LAW-BASEPROG-STT-04 — حریم خصوصی ویس: فقط همان درخواست، بعد حذف؛ روی سرور مشتری نمی‌نشیند
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ویس کاربر فقط برای همان درخواست تبدیل پردازش می‌شود و بلافاصله پس از پایان همان درخواست حذف می‌شود؛ در موفقیت، خطا، timeout و لغو، هر چهار حالت. ویس روی سرور مشتری ذخیره نمی‌شود: ربات مصرف‌کننده آن را فقط گذرا برای فرستادن به سرویس مرکزی می‌گیرد و نسخه محلی‌اش را همان لحظه پاک می‌کند، و در سرویس مرکزی هم هیچ ذخیره ماندگار، کش صدا، آموزش مدل روی ویس کاربر یا استفاده دوم از آن مجاز نیست. متن شنیده‌شده هم داده حساس کاربر است: در لاگ، سابقه حسابرسی، رویداد و گزارش نمی‌نشیند و فقط در پاسخ همان درخواست به همان مصرف‌کننده برمی‌گردد. سابقه مجاز فقط فراداده عملیاتی است: هویت instance، مدت و حجم صدا، زبان، کد نتیجه و تأخیر، بدون صدا و بدون متن. اگر روزی API بیرونی جای موتور مرکزی را بگیرد، این تغییر و ارسال ویس به بیرون باید پیش از فعال‌سازی در متن قوانین محصول به کاربر گفته شود و تصمیم مالک می‌خواهد؛ امروز چنین مسیری مجاز نیست.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: حذف ویس پس از پردازش، ننشستن روی سرور مشتری، متن در لاگ ممنوع | voice deleted after request, no storage on customer server, transcript never logged
+
+### LAW-BASEPROG-STT-05 — موازی‌سازی با worker جدا: threads=1 و تعداد worker برابر هسته واقعی
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر worker سرویس `stt` یک فرایند جدا با مدل خودش و `threads=1` است و تعداد worker برابر تعداد هسته واقعی سرور تنظیم می‌شود، نه بیشتر؛ روی ماشین تست با سهمیه حدود 1.5 هسته، 2 worker و حدود 449 ویس کوتاه در دقیقه بهترین بود و worker بیشتر فقط تأخیر و رم را بالا برد. ترد داخلی بیشتر از 1 ممنوع است، چون در تست کار CPU کل را 12% تا 33% و رم را از 128 تا حدود 180 مگابایت بالا برد و دقت را عوض نکرد. تنها استثنا ویس خیلی بلند با تأخیر حساس روی سرور خلوت است: آنجا تکه‌های 60 ثانیه‌ای یا بزرگ‌تر روی چند worker مجاز است، با برش روی سکوت و VAD، نه وسط کلمه و بدون هم‌پوشانی ساده، و با پذیرش حدود 3% اختلاف متن و حدود 10% CPU بیشتر؛ فعال‌کردن این استثنا تصمیم عملیاتی ثبت‌شده است، نه رفتار پیش‌فرض. رم هر worker حدود 110 تا 130 مگابایت مبنای ظرفیت‌بندی است و سقف worker از رم و هسته هر دو حساب می‌شود.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: تنها استثنا ویس خیلی بلند با تأخیر حساس روی سرور خلوت است: آنجا تکه‌های 60 ثانیه‌ای یا بزرگ‌تر روی چند worker مجاز است، با برش روی سکوت و VAD، نه وسط کلمه و بدون هم‌پوشانی ساده، و با پذیرش حدود 3% اختلاف متن و حدود 10% CPU بیشتر؛
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: یک ترد برای هر ورکر، ورکر برابر هسته، تکه‌کردن ویس بلند | threads equals 1, workers equal real cores, long voice chunking exception
+
+### LAW-BASEPROG-STT-06 — سهمیه و هویت و کسر اتمیک پیش از تبدیل، fail-closed
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار — ممنوعیت تبدیل بی‌هویت و بی‌سهمیه و دوباره‌شماری از همین حالا حاکم است، ولی هویت NATS و رزرو و تسویه در کد امروز نیست و در STT-10 ساخته می‌شود. تا ساخته‌شدن آن، سرویس پولی یا بیرونی روشن نمی‌شود.
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر درخواست تبدیل سهمیه per-instance دارد و هویت instance فقط از credential درخواست‌کننده می‌آید، نه از بدنه درخواست؛ هر فیلد هویتی در بدنه یا نادیده گرفته می‌شود یا درخواست رد می‌شود (امتداد LAW-BASEPROG-USE-04 و LAW-BASEPROG-TRAFFIC-04). پیش از شروع تبدیل، سهمیه به‌صورت اتمیک رزرو و کسر می‌شود تا دو درخواست هم‌زمان یک موجودی را دوبار خرج نکنند؛ مبنای رزرو مدت و حجم اعلام‌شده صداست و پس از پایان، تسویه با مقدار واقعی انجام و بخش استفاده‌نشده آزاد می‌شود. خطای سمت سرویس و timeout داخلی سهمیه را برمی‌گرداند؛ ورودی نامعتبر کاربر ترافیک واقعی جابه‌جاشده‌اش را دارد ولی سهمیه تبدیل مصرف نمی‌کند. اگر هویت یا سهمیه یا موجودی خوانده نشود یا کافی نباشد، تبدیل انجام نمی‌شود و خطای صریح برمی‌گردد؛ ادامه بی‌حساب به اسم در دسترس بودن ممنوع است. صف هم محدود است: وقتی صف پر است، درخواست با خطای روشن رد می‌شود، نه اینکه بی‌نهایت منتظر بماند. سهمیه تبدیل (ثانیه یا درخواست) و ترافیک بایتی دو حساب جدا هستند و قاطی نمی‌شوند: صدای ورودی leg دانلود و متن خروجی leg آپلود است، هر دو فقط یک بار و فقط توسط baseprog با `source=baseprog` گزارش می‌شوند و ربات مصرف‌کننده همان legها را در گزارش خودش نمی‌آورد؛ کسر ترافیک فقط یک جا و از موجودی مشترک CreatorBot انجام می‌شود (LAW-BASEPROG-TRAFFIC-03 و TRAFFIC-10 و TRAFFIC-12).
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: سهمیه هر اینستنس، کسر اتمیک پیش از تبدیل، صف محدود | per-instance quota, atomic debit before transcribe, bounded queue, fail-closed
+
+### LAW-BASEPROG-STT-07 — قرارداد رسمی NATS و شکل پاسخ و خطا و timeout
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — قرارداد هنوز ساخته نشده است. برنامه ساخت: تعریف درخواست و پاسخ و کدهای خطا در سند استفاده نسخه جاری، تست قرارداد با مصرف‌کننده نمونه، تست هر خطا و timeout و idempotency، و ثبت سقف مدت و حجم با تصمیم مالک در بخش 10.
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: تنها مسیر مجاز مصرف، قرارداد نسخه‌دار سند استفاده با subject ‏`svc.v1.stt.transcribe` است؛ مسیر HTTP یا اتصال مستقیم به worker یا مدل، مگر با ثبت صریح در سند استفاده، مجاز نیست. درخواست شناسه یکتای idempotency، زبان (`fa` پیش‌فرض)، قالب و مدت و حجم صدا و مهلت پاسخ دارد و سقف مدت و حجم صدا در قرارداد صریح است. پاسخ متن شنیده‌شده، زبان، مدت صدا و نسخه مدل را دارد؛ اطمینان یا بخش‌بندی زمانی فقط وقتی برمی‌گردد که موتور واقعاً تولیدش کند و عدد حدسی ساخته نمی‌شود. خطاها صریح و از هم قابل تشخیص‌اند: صدای نامعتبر، حجم یا مدت بیش از سقف، زبان پشتیبانی‌نشده، سهمیه ناکافی، صف پر، timeout و مدل در دسترس نیست؛ هر خطا با نگاشت خطای موجود transportها ناسازگار نمی‌شود (LAW-BASEPROG-CORE-03). timeout قرارداد از مدت صدا حساب می‌شود، نه عدد ثابت کور: ویس کوتاه پاسخ حدود 1 ثانیه‌ای تست را مبنا دارد و ویس بلند با نسبت پردازش حدود 0.035 طول صدا سنجیده می‌شود، به‌علاوه زمان صف؛ درخواست timeoutشده سهمیه‌اش طبق STT-06 تسویه و ویسش طبق STT-04 حذف می‌شود.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — قرارداد هنوز ساخته نشده است. برنامه ساخت: تعریف درخواست و پاسخ و کدهای خطا در سند استفاده نسخه جاری، تست قرارداد با مصرف‌کننده نمونه، تست هر خطا و timeout و idempotency، و ثبت سقف مدت و حجم با تصمیم مالک در بخش 10.
+- کلیدواژه: قرارداد ناتس تبدیل، کد خطا و مهلت پاسخ، متن شنیده‌شده | NATS transcribe contract, error codes, timeout by duration
+
+### LAW-BASEPROG-STT-08 — فرایند worker و صف محدود و حذف اثبات‌پذیر ویس
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هیچ‌کدام در کد امروز نیست. برنامه ساخت: استخر worker با سقف هسته و رم، صف محدود با عدالت per-instance، حذف ویس در همه مسیرهای پایان با تست، probe سلامت واقعی و تست سقوط worker وسط درخواست.
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس `stt` از یک لایه قرارداد و سهمیه و یک استخر worker جدا تشکیل می‌شود؛ هر worker فرایند جدا با مدل لودشده خودش و `threads=1` است و سقوط یک worker درخواست‌های بقیه را نمی‌کشد. صف انتظار محدود و با سقف صریح است و عدالت بین instanceها رعایت می‌شود تا یک مشتری پرمصرف صف را برای بقیه قفل نکند؛ رفتار صف پر رد صریح است، نه انتظار بی‌نهایت و نه افتادن بی‌صدا. ویس فقط در حافظه یا فضای موقت همان درخواست زندگی می‌کند و حذف آن در هر چهار پایان (موفقیت، خطا، timeout، لغو) با تست اثبات می‌شود؛ فایل موقت جامانده نقص امنیتی است. سلامت سرویس از آماده‌بودن واقعی workerها و مدل خوانده می‌شود، نه صرف پاسخ‌دادن پروسه؛ مدل لودنشده یعنی خطای صریح مدل در دسترس نیست، نه پاسخ خالی.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — هیچ‌کدام در کد امروز نیست. برنامه ساخت: استخر worker با سقف هسته و رم، صف محدود با عدالت per-instance، حذف ویس در همه مسیرهای پایان با تست، probe سلامت واقعی و تست سقوط worker وسط درخواست.
+- کلیدواژه: استخر ورکر، عدالت صف، حذف اثبات‌پذیر | worker pool, queue fairness, provable voice deletion
+
+### LAW-BASEPROG-STT-09 — مدل با هش pinشده و نسخه و سند مجوز هر جزء
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — مدل و بایندینگ محلی موجودند ولی pin و راستی‌آزمایی شروع و سند مجوز در baseprog ساخته نشده است. برنامه ساخت: ثبت نسخه و هش کامل هر جزء، چک هش هنگام شروع با رد fail-closed، سند مجوز هر جزء و رویه ارتقای مدل با تست مقایسه‌ای ثبت‌شده.
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: مدل `fa` و VAD و بایندینگ و موتور با نسخه و هش pinشده روی سرور پلتفرم می‌نشینند؛ مدل fa با SHA256 ثبت‌شده در کاتالوگ محلی (آغاز هش `aaec798b`) شناخته می‌شود و هش کامل پیش از استقرار در سند سرویس ثبت و هنگام شروع سرویس راستی‌آزمایی می‌شود. به‌روزرسانی مدل یا موتور تغییر نسخه‌دار است: مدل تازه اول روی نمونه‌های فارسی بخش 2 و نمونه اسم خاص و نویز سنجیده می‌شود و فقط با نتیجه ثبت‌شده جای مدل قبلی را می‌گیرد؛ تعویض بی‌صدای مدل ممنوع است. سند مجوز سرویس، مجوز دقیق هر جزء را جدا نگه می‌دارد و تا کامل‌شدن آن هیچ توزیعی انجام نمی‌شود (STT-03). دانلود مدل یا جزء تازه فقط یکجا و با تصمیم مالک انجام می‌شود؛ دانلود پراکنده و کارت اجازه پشت کارت ممنوع است.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — مدل و بایندینگ محلی موجودند ولی pin و راستی‌آزمایی شروع و سند مجوز در baseprog ساخته نشده است. برنامه ساخت: ثبت نسخه و هش کامل هر جزء، چک هش هنگام شروع با رد fail-closed، سند مجوز هر جزء و رویه ارتقای مدل با تست مقایسه‌ای ثبت‌شده.
+- کلیدواژه: هش پین‌شده مدل، ارتقای نسخه‌دار مدل، سند مجوز | pinned model hash, versioned model upgrade, license inventory
+
+### LAW-BASEPROG-STT-10 — سازوکار سهمیه و رزرو و گزارش ترافیک تبدیل
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هویت NATS و رزرو و گزارش در کد امروز نیست. برنامه ساخت: هویت credential و تست جعل هویت از بدنه، رزرو و تسویه اتمیک با تست هم‌زمانی دو درخواست روی یک موجودی، گزارش ترافیک با outbox موجود ترافیک و دوره سایه بدون کسر تا تطبیق تمیز شود.
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سازوکار اجرایی STT-06 ساخته می‌شود: هویت پروژه و instance در credential اتصال NATS، رزرو اتمیک سهمیه پیش از ورود به صف، تسویه و آزادسازی پس از پایان، برگشت سهمیه در خطای سرویس و گزارش legهای ترافیک با `source=baseprog` و شناسه یکتا به CreatorBot تا کسر فقط یک بار از موجودی مشترک انجام شود. این قانون پیش‌نیاز مشترک با LAW-BASEPROG-TRAFFIC-05 (هویت در credential) و TRAFFIC-11 (outbox و تأیید) و TRAFFIC-12 (رزرو و قطع در سقف) و LAW-BASEPROG-USE-05 (scope و سهمیه جدا) دارد و سازوکار موازی دوم برای همان کار ساخته نمی‌شود. تا این سازوکار و تطبیق سایه کامل نشود، تبدیل فقط داخلی و آزمایشی است و از حساب مشتری کم نمی‌شود و فروش یا واگذاری بیرونی بسته می‌ماند.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — هویت NATS و رزرو و گزارش در کد امروز نیست. برنامه ساخت: هویت credential و تست جعل هویت از بدنه، رزرو و تسویه اتمیک با تست هم‌زمانی دو درخواست روی یک موجودی، گزارش ترافیک با outbox موجود ترافیک و دوره سایه بدون کسر تا تطبیق تمیز شود.
+- کلیدواژه: رزرو سهمیه تبدیل، تسویه و آزادسازی، گزارش ترافیک صدا | quota reserve and settle, traffic report for voice, shadow period
+
+### LAW-BASEPROG-STT-11 — تست فارسی و معیار پذیرش و بازرس پیش از روشن‌شدن
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — تست روی سرور پلتفرم و بازرسی هنوز انجام نشده است. برنامه ساخت: مجموعه نمونه فارسی ثابت با متن مرجع، بنچمارک سرور واقعی، تست‌های منفی حریم و سهمیه و صف و تأیید بازرس با فایل خام نتیجه.
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: پیش از روشن‌شدن برای مصرف‌کننده واقعی، سرویس روی همان سرور پلتفرم سنجیده می‌شود، نه فقط ماشین تست: نمونه واقعی فارسی، اسم آهنگ و خواننده، تکه ترانه، جمله محاوره‌ای و نویز ملایم، ویس کوتاه و بلند و بار موازی به تعداد هسته سرور. معیار پذیرش از عددهای بخش 2 می‌آید: خطای کلمه نزدیک به 10.6% مجموع روی همان نمونه‌ها، پاسخ ویس کوتاه حدود 1 ثانیه در حالت گرم، رم هر worker حدود 110 تا 130 مگابایت و اشباع‌نشدن پیش از تعداد هسته واقعی. تست حذف ویس، جعل هویت از بدنه، سهمیه ناکافی، صف پر، timeout و سقوط worker جزو پذیرش است، نه کار بعدی. بازرس مستقل نتیجه را با مدرک خام تست تأیید می‌کند و بدون تأیید او سرویس روشن نمی‌شود؛ عدد بدون مدرک خام در سند نمی‌نشیند.
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — تست روی سرور پلتفرم و بازرسی هنوز انجام نشده است. برنامه ساخت: مجموعه نمونه فارسی ثابت با متن مرجع، بنچمارک سرور واقعی، تست‌های منفی حریم و سهمیه و صف و تأیید بازرس با فایل خام نتیجه.
+- کلیدواژه: معیار پذیرش فارسی، بنچمارک سرور واقعی، تأیید بازرس | Persian acceptance criteria, production benchmark, inspector approval
+
+### LAW-BASEPROG-STT-12 — ورود به گراف و سند استفاده و نسخه جاری و انتشار به مصرف‌کننده‌ها
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: سرویس مرکزی stt و همه مصرف‌کننده‌های تبدیل ویس. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس `stt` در گراف مرکزی گره خودش را دارد با یال به موتور و مدل `fa`، subject قرارداد، سهمیه و ترافیک، مجوز GPL و مصرف‌کننده‌هایش (نخست ربات موسیقی برای جست‌وجوی با ویس)؛ هیچ یالی به کانتینر مشتری وجود ندارد و همین نبودن، قانون STT-03 را در گراف نشان می‌دهد. قرارداد آن جزئی از نسخه جاری قرارداد استفاده است، چون سند استفاده و رجیستری انتشار نسخه 1 هنوز منتشر و اعمال نشده‌اند؛ اگر گیرنده‌ای نسخه 1 را بدون stt اعمال کرده باشد، stt با نسخه مکمل تازه می‌آید و متن نسخه قبلی بازنویسی نمی‌شود (LAW-BASEPROG-USE-03 و USE-10 و USE-11 و هم‌جهت با LAW-BASEPROG-TRAFFIC-13). فهرست سرویس‌های baseprog در همه سندها 13 سرویس می‌شود و `stt` تا ساخته‌شدن با وضعیت ساخته‌نشده در آن می‌نشیند. هر گیرنده در رجیستری انتشار وضعیت خودش را دارد: applied یا pending یا blocked با دلیل، و قانون بدون وضعیت گیرنده کامل نیست. مصرف‌کننده تازه اول سند استفاده و قوانین همین نسخه و وضعیت انتشار خودش را می‌خواند و بعد وصل می‌شود (LAW-BASEPROG-USE-09).
+- جای زندگی: `baseProg/internal/services/music/service.go` — سرویس stt هنوز در کد ساخته نشده؛ مصرف‌کننده نخست ربات موسیقی است و قرارداد در laws/USAGE.md می‌نشیند
+- چرا و منبع: دادگاه تخصصی stt؛ حکم نهایی در دادگاه تخصصی stt و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: گره گراف تبدیل، نسخه جاری قرارداد، فهرست 13 سرویس | graph node, current contract version, thirteen services list
+
+## بخش INTERNAL
+
+### LAW-BASEPROG-INTERNAL-01 — ارتباط داخلی سرویس‌ها مجاز و لازم است؛ فقط روی نقشه یال‌های مجاز (internal service communication, music to stt)
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: خود baseprog به چیزهای خودش نیاز دارد و سرویس‌های داخلی آن باید بتوانند با هم حرف بزنند و کارشان را انجام دهند؛ مثلا قسمت موزیک برای جست‌وجوی صوتی به سرویس تبدیل صدا وصل می‌شود. این ارتباط مجاز و لازم است و هیچ سرویسی نیازش را با ساخت نسخه جدا از سرویس دیگر یا سیم‌کشی موازی دور نمی‌زند. اما اجازه، نقشه‌مند است: هر سرویس داخلی فقط به سرویس‌هایی صدا می‌زند و فقط از سرویس‌هایی می‌خواند که نقشه بخش 3 این حکم با جهت و اجازه مشخص اجازه داده است. دسترسی همه‌به‌همه ممنوع است؛ نداشتن یال یعنی نداشتن اجازه، حتی اگر باس از نظر فنی راه بدهد. هر سرویس با هویت و اجازه مشخص خودش صدا می‌زند، نه با هویت پروسه و نه با هویت سرویس دیگر.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: ارتباط داخلی سرویس‌ها، نقشه یال‌های مجاز، همه‌به‌همه ممنوع | internal service communication, music to stt, allowed edge map, no all-to-all
+
+### LAW-BASEPROG-INTERNAL-02 — مسیر داخلی از مصرف‌کننده بیرونی جداست؛ subject و endpoint داخلی برای بیرونی باز نیست
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در جداسازی فنی — ممنوعیت از همین حالا حاکم است، ولی امروز جداسازی فقط پرچم `Internal` و نبود route HTTP است و روی باس هیچ جداسازی‌ای نیست (بخش 2.2). برنامه ساخت در بخش 7: فضای نام جدا برای endpoint داخلی یا فهرست deny صریح و تست‌شده در ACL، و انتقال رویداد سلامت منبع به فضای داخلی.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: مسیر داخلی و مسیر مصرف‌کننده بیرونی دو مسیر جدا با دو فضای نام و دو دسته credential جدا هستند. subjectهای `internal.*` و `admin.*` و endpointهای داخلی (امروز با پرچم `Internal`) برای هیچ مصرف‌کننده بیرونی باز نیستند: نه روی HTTP route می‌گیرند، نه روی باس با credential مصرف‌کننده قابل publish و subscribe و request هستند، و در سند استفاده هم به‌عنوان مسیر مصرف معرفی نمی‌شوند. رویدادی که رد منبع یا کلید خام یا داده داخلی حمل می‌کند، یا در فضای نام داخلی منتشر می‌شود یا اصلا منتشر نمی‌شود؛ انتشارش روی subject بیرونی‌نما ممنوع است. مصرف‌کننده بیرونی فقط همان سطح canonical سند استفاده را می‌بیند.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: جداسازی مسیر داخلی و بیرونی، فضای نام داخلی، endpoint داخلی برای بیرونی ممنوع | internal external separation, internal namespace, internal endpoint not for consumers
+
+### LAW-BASEPROG-INTERNAL-03 — هویت داخلی واقعی با creds هر سرویس و ACL سمت سرور؛ پرچم Internal و ادعای بدنه هویت نیست
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار — ممنوعیت اعتماد به باس بی‌هویت از همین حالا حاکم است، ولی در کد امروز یک اتصال مشترک بی‌هویت برای همه سرویس‌هاست و ACL سمت سرور وجود ندارد. فاصله کد با قانون و کار ساخت در بخش 7 با اولویت P0 آمده.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر سرویس داخلی credential خودش را دارد (creds جدا به‌ازای هر سرویس) و هویتش فقط از همان credential می‌آید؛ هیچ فیلد هویتی در بدنه درخواست یا رویداد اعتماد نمی‌شود و پرچم `Internal` فقط نشانه طبقه‌بندی endpoint است، نه هویت و نه اجازه. سرور NATS با ACL سمت سرور، برای هر هویت فقط publish و subscribe و request روی subjectهای نقشه یال‌ها را اجازه می‌دهد و بقیه را رد می‌کند؛ اتصال بی‌هویت (anonymous) روی باس تولید ممنوع است. این قانون نقص P0 باس بدون هویت را می‌بندد: رسیدن به باس دیگر معادل رسیدن به همه endpointها نیست. تا ساخته‌شدن آن، باس فقط شبکه داخلی مورد اعتماد فرض می‌شود، هیچ مصرف‌کننده بیرونی روی آن نمی‌نشیند و این وضعیت در هر سند و فروش صریح گفته می‌شود، نه پنهان.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: هویت واقعی سرویس، creds هر سرویس، ACL سمت سرور، بستن نقص باس | per-service credentials, server-side ACL, anonymous bus forbidden, identity never from body
+
+### LAW-BASEPROG-INTERNAL-04 — کمترین اجازه روی هر یال: جهت و عمل مشخص، پیش‌فرض بسته
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: اجازه هر یال دقیق و کمینه است: خواننده رویداد حق انتشار روی همان subject را ندارد، صدا‌زننده خواندنی حق صدا زدن endpoint نوشتنی همان سرویس را ندارد و هیچ سرویسی به‌خاطر داشتن یک یال، یال دیگری را به ارث نمی‌برد. پیش‌فرض همه‌جا بسته است و بازشدن هر subject برای هر هویت باید در نقشه و ACL هر دو دیده شود. credential یک سرویس هویت سرویس دیگر نمی‌شود و قرض‌دادن اتصال یا closure یک سرویس به سرویس دیگر برای دور زدن نقشه ممنوع است.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: کمترین اجازه، جهت و عمل یال، پیش‌فرض بسته | least privilege per edge, publish subscribe direction, default deny
+
+### LAW-BASEPROG-INTERNAL-05 — زنجیره داخلی راه دور زدن مجوز و سهمیه و ترافیک نیست؛ مصرف نهایی یک بار به آغازگر نسبت داده می‌شود
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار انتساب زنجیره — ممنوعیت دور زدن از همین حالا حاکم است، ولی امروز هیچ هویت پروژه‌ای در هیچ حلقه‌ای نیست و metering بایتی هم ساخته نشده است. سازوکار در INTERNAL-06 و برنامه ساخت بخش 7.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: وقتی درخواست یک پروژه یا حساب از چند سرویس داخلی رد می‌شود، مجوز و سهمیه و ترافیک آن در هیچ حلقه‌ای گم یا دور زده نمی‌شود. مصرف نهایی و ترافیک legهای مرزی زنجیره به همان پروژه و حساب درخواست‌کننده آغازگر نسبت داده و فقط یک بار شمرده می‌شود، طبق قانون‌های ترافیک (`TRAFFIC-03` و `TRAFFIC-04` و `TRAFFIC-10`)؛ جابه‌جایی داخلی بین سرویس‌های خود baseprog leg تازه‌ای برای کسر نمی‌سازد، ولی کار سهمیه‌بر سرویس مقصد (مثل ثانیه تبدیل صدا یا ذخیره و فچ cdn) به همان آغازگر حساب می‌شود. زنجیره‌ای که آغازگرش خود پلتفرم است (ایجنت‌های دوره‌ای، نوتیفایر قیمت، گرم‌کردن تصویر) مصرف پلتفرم است و به هیچ پروژه‌ای سرشکن نمی‌شود. سرویس داخلی نمی‌تواند با صدا زدن سرویس دیگر، سقف نرخ یا scope یا موجودی آغازگر را دور بزند؛ اگر آغازگر اجازه یا موجودی ندارد، زنجیره در همان حلقه اول متوقف می‌شود و مصرف بی‌حساب به اسم داخلی‌بودن ممنوع است.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: انتساب مصرف زنجیره، دور زدن سهمیه ممنوع، مصرف پلتفرم | chain attribution, no quota bypass, platform bucket, counted once
+
+### LAW-BASEPROG-INTERNAL-06 — هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — چنین زمینه‌ای در کد امروز نیست و handler باس اصلا context هویتی نمی‌گیرد. برنامه ساخت در بخش 7: قالب زمینه و امضا و راستی‌آزمایی در transport، تست جعل و انقضا و استفاده دوباره، و سابقه حسابرسی زنجیره. تا ساخته‌شدن آن، هیچ کسر حسابی از زنجیره داخلی انجام نمی‌شود و مصرف فقط در سطل داخلی یا پلتفرم دیده می‌شود.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هویت پروژه و instance آغازگر در طول زنجیره داخلی حفظ و قابل حسابرسی است، ولی credential خود پروژه هرگز به سرویس‌های داخلی داده یا فوروارد نمی‌شود. حلقه ورودی پس از احراز هویت از credential، یک زمینه واگذاری محدود می‌سازد: شناسه یکتای درخواست و زنجیره، پروژه و instance آغازگر، دامنه اجازه، سقف مصرف و زمان انقضا، با امضای همان حلقه ورودی. هر حلقه بعدی زمینه را راستی‌آزمایی می‌کند، فقط در همان دامنه و تا همان سقف کار می‌کند و در سابقه حسابرسی، هویت سرویس خودش و شناسه زنجیره و آغازگر را ثبت می‌کند. زمینه جعلی، منقضی یا بیرون از دامنه یعنی رد درخواست. سرویس داخلی نمی‌تواند از زمینه یک زنجیره برای درخواست دیگری یا پروژه دیگری استفاده کند.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: draft — چنین زمینه‌ای در کد امروز نیست و handler باس اصلا context هویتی نمی‌گیرد. برنامه ساخت در بخش 7: قالب زمینه و امضا و راستی‌آزمایی در transport، تست جعل و انقضا و استفاده دوباره، و سابقه حسابرسی زنجیره. تا ساخته‌شدن آن، هیچ کسر حسابی از زنجیره داخلی انجام نمی‌شود و مصرف فقط در سطل داخلی یا پلتفرم دیده می‌شود.
+- کلیدواژه: زمینه واگذاری امضاشده، حفظ هویت در زنجیره، حسابرسی زنجیره | signed delegation context, origin identity propagation, chain audit, no credential forwarding
+
+### LAW-BASEPROG-INTERNAL-07 — خطا و تازگی در زنجیره: عدد حدسی ممنوع، خطا طبق قرارداد، مسیر پولی fail-closed
+- وضعیت: approved — تاریخ: 2026-12-31
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس صدا‌زننده وقتی سرویس مقصد خطا می‌دهد یا داده ندارد، عدد حدسی، قیمت قبلیِ برچسب‌خورده به‌عنوان تازه، متن شنیده‌شده ساختگی یا اطمینان جعلی نمی‌سازد. خطا با کد و معنای قرارداد همان یال برمی‌گردد و از هم قابل تشخیص است (داده نیست، ورودی خراب، سهمیه نیست، مقصد در دسترس نیست، timeout) و متن خام خطای داخلی به مصرف‌کننده بیرونی نمی‌رسد. داده کهنه فقط وقتی برگردانده می‌شود که سن و زمانش صریح همراهش باشد و قرارداد آن یال کهنگی را اجازه داده باشد؛ برگرداندن بی‌برچسب داده کهنه ممنوع است. هر یال مهلت پاسخ مشخص دارد و retry فقط برای عمل بی‌اثر جانبی یا با شناسه idempotency مجاز است. در مسیر پولی، نرخ هنگام مصرف مستقیم خوانده و تازگی‌اش سنجیده می‌شود و اگر نرخ نباشد یا کهنه‌تر از سقف قانون باشد، مسیر fail-closed متوقف می‌شود (`USE-07`)؛ رویداد به‌تنهایی مبنای پول نیست.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- کلیدواژه: عدد حدسی ممنوع، برچسب سن داده کهنه، خطای قراردادی یال | no fabricated numbers, stale data labeled, contract errors, money fail-closed
+
+### LAW-BASEPROG-INTERNAL-08 — یال داخل‌پروسه‌ای هم یال است: closure مستقیم جای قرارداد و چک را نمی‌گیرد
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در برگرداندن یال chart و cdn به قرارداد — ممنوعیت دور زدن قرارداد از همین حالا حاکم است و یال تازه با این شکل ساخته نمی‌شود. برنامه ساخت در بخش 7.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: ارتباط داخلی فقط روی باس نیست؛ closure تزریق‌شده و دسترسی مستقیم داخل یک پروسه هم یال داخلی حساب می‌شود و همان قانون‌ها را دارد: در نقشه ثبت می‌شود، فقط عمل مجاز خودش را انجام می‌دهد و چک مالک و سهمیه و حسابرسی قرارداد مقصد را دور نمی‌زند. نمونه امروز یال chart به cdn است که مستقیم به store می‌رسد و فایل را بدون مالک می‌گذارد؛ این شکل فقط تا برگشتن به مسیر قراردادی cdn (با مالک و حساب و همان چک‌های endpoint) تحمل می‌شود و الگوی ساخت یال تازه نیست. هیچ سرویسی store یا دیتابیس سرویس دیگر را مستقیم نمی‌خواند و نمی‌نویسد؛ نیاز تازه از قرارداد همان سرویس رد می‌شود.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: closure داخل‌پروسه‌ای، دور زدن قرارداد ممنوع، مالک فایل تصویر | in-process edge, no direct store access, contract bypass forbidden
+
+### LAW-BASEPROG-INTERNAL-09 — یال تازه اول قانون و گراف، بعد کد؛ نقشه و ACL و تست منفی با هم حرکت می‌کنند
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار رجیستری یال و تست منفی — امروز رجیستری مرکزی رویداد و یال وجود ندارد (`NATS-04` draft) و هیچ تست ACLای نیست. برنامه ساخت در بخش 7.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: هر یال تازه یا تغییر جهت و اجازه یال موجود، اول در قانون و نقشه یال‌ها و گراف مرکزی ثبت و در دادگاه یا چرخه قانون تصویب می‌شود، بعد کدش نوشته می‌شود؛ یالی که فقط در کد هست و در نقشه نیست، نقص است. نقشه یال‌ها، ACL سمت سرور و سند استفاده باید همیشه یک حرف بزنند و تغییر هرکدام بدون بقیه کامل نیست. برای هر یال تست مثبت (عمل مجاز کار می‌کند) و تست منفی (هویت دیگر و عمل دیگر رد می‌شود) لازم است و نبود تست منفی یعنی یال اثبات‌شده نیست. نسخه قرارداد استفاده که نقشه در آن عوض می‌شود طبق قانون‌های انتشار به همه مصرف‌کننده‌ها می‌رسد و متن نسخه قبلی بازنویسی نمی‌شود.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: ثبت یال پیش از کد، رجیستری یال‌ها، تست منفی اجازه | edge registry before code, negative ACL tests, graph entry
+
+### LAW-BASEPROG-INTERNAL-10 — یال موزیک به تبدیل صدا از حالا قانون دارد و تا ساخته‌شدن سرویس، زنده فرض نمی‌شود
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در قابلیت — ممنوعیت موتور جدا و زنده‌فرض‌کردن از همین حالا حاکم است؛ خود یال تا ساخت سرویس تبدیل صدا و جست‌وجوی صوتی موزیک draft است. ترتیب ساخت تابع پیش‌نیازهای `COURT-STT.md` است: هویت و سهمیه و رزرو و بررسی مجوز پیش از روشن‌شدن.
+- دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: جست‌وجوی صوتی موزیک فقط از یال نقشه به سرویس مرکزی تبدیل صدا انجام می‌شود: موزیک ویس کاربر را با هویت و سهمیه آغازگر می‌فرستد، متن می‌گیرد و جست‌وجو را با تطبیق تقریبی انجام می‌دهد؛ ساخت موتور یا مدل جدا در موزیک و نگه‌داشتن ویس و متن شنیده‌شده بیرون از همان درخواست ممنوع است (امتداد قانون‌های `STT-01` تا `STT-07`). تا وقتی سرویس تبدیل صدا ساخته و اثبات نشده، این یال در هر فهرست و سند با وضعیت ساخته‌نشده نشان داده می‌شود، جست‌وجوی صوتی وعده داده یا فروخته نمی‌شود و موزیک در نبود آن، نبود قابلیت را صریح می‌گوید، نه اینکه نتیجه حدسی بسازد.
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
+- چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
+- اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
+- کلیدواژه: جست‌وجوی صوتی موزیک، ویس کاربر و حذف آن، قابلیت ساخته‌نشده | voice search edge, transcript handling, unbuilt capability honesty
+
+## بخش API
+
+### LAW-BASEPROG-API-01 — ارکستر OTP با کلید مشتری و جایگزینی کانال
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: کلید پنل خود مشتری وصل شده باشد یا قرارداد رسمی فروش مجدد و نمایندگی با ارائه‌دهنده امضا شده باشد؛ قیمت کشور مقصد مشتری واقعی پیش از قیمت‌گذاری اشتراک خوانده شده باشد
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: ارکستر OTP با کلید مشتری و جایگزینی کانال. برنامه ساخت: قرارداد نسخه‌دار و قالب تأییدشده و محدودیت تلاش و عمر کد و سقف هزینه هر پروژه و مشتری و گزارش تحویل و مسیر جایگزین Telegram Gateway و تماس صوتی و TOTP و ایمیل و ضد سوءاستفاده و حداقل نگهداری شماره و کد. شرط شروع: کلید پنل خود مشتری وصل شده باشد یا قرارداد رسمی فروش مجدد و نمایندگی با ارائه‌دهنده امضا شده باشد؛ قیمت کشور مقصد مشتری واقعی پیش از قیمت‌گذاری اشتراک خوانده شده باشد
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: کلید پنل خود مشتری وصل شده باشد یا قرارداد رسمی فروش مجدد و نمایندگی با ارائه‌دهنده امضا شده باشد؛ قیمت کشور مقصد مشتری واقعی پیش از قیمت‌گذاری اشتراک خوانده شده باشد
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: کلید پنل خود مشتری وصل شده باشد یا قرارداد رسمی فروش مجدد و نمایندگی با ارائه‌دهنده امضا شده باشد؛ قیمت کشور مقصد مشتری واقعی پیش از قیمت‌گذاری اشتراک خوانده شده باشد
+- کلیدواژه: کد یک‌بارمصرف، تایید شماره، پیامک خدماتی | otp orchestrator, phone verification, customer key
+
+### LAW-BASEPROG-API-02 — ایمیل تراکنشی مشترک با دامنه تأییدشده و سرکوب آدرس بد
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: دامنه و SPF و DKIM و DMARC آماده و سیاست احراز مشتری و سقف سخت ارسال تصویب شده باشد؛ شرایط ارائه‌دهنده برای ارسال از طرف مشتری خوانده و ثبت شده باشد
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: ایمیل تراکنشی مشترک با دامنه تأییدشده و سرکوب آدرس بد. برنامه ساخت: قالب و صف ارسال و webhook تحویل و bounce و complaint و سرکوب آدرس بد و زیردامنه جدا هر مشتری و سهمیه و بررسی محتوا و گزارش مصرف هر پروژه. شرط شروع: دامنه و SPF و DKIM و DMARC آماده و سیاست احراز مشتری و سقف سخت ارسال تصویب شده باشد؛ شرایط ارائه‌دهنده برای ارسال از طرف مشتری خوانده و ثبت شده باشد
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: دامنه و SPF و DKIM و DMARC آماده و سیاست احراز مشتری و سقف سخت ارسال تصویب شده باشد؛ شرایط ارائه‌دهنده برای ارسال از طرف مشتری خوانده و ثبت شده باشد
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: دامنه و SPF و DKIM و DMARC آماده و سیاست احراز مشتری و سقف سخت ارسال تصویب شده باشد؛ شرایط ارائه‌دهنده برای ارسال از طرف مشتری خوانده و ثبت شده باشد
+- کلیدواژه: ایمیل تراکنشی، بازیابی حساب، رسید اشتراک | transactional email, verified domain, bounce suppression
+
+### LAW-BASEPROG-API-03 — درگاه هوش مصنوعی متنی با مدل پیش‌فرض ارزان و سقف سخت هزینه
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: سقف هزینه و سطح کیفیت هر پلن اشتراک تصویب شده باشد و شرایط ارائه‌دهنده برای عرضه محصول به کاربر نهایی و ممنوعیت فروش کلید ثبت شده باشد؛ بدون سقف شروع نمی‌شود
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: درگاه هوش مصنوعی متنی با مدل پیش‌فرض ارزان و سقف سخت هزینه. برنامه ساخت: مسیریابی مدل و سقف توکن و هزینه هر اشتراک و هر مشتری و ثبت مصرف و کش پاسخ تکراری و فیلتر ورودی و خروجی و مسیر جایگزین هنگام قطعی و تست کیفیت فارسی روی نمونه واقعی ربات‌ها. شرط شروع: سقف هزینه و سطح کیفیت هر پلن اشتراک تصویب شده باشد و شرایط ارائه‌دهنده برای عرضه محصول به کاربر نهایی و ممنوعیت فروش کلید ثبت شده باشد؛ بدون سقف شروع نمی‌شود
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: سقف هزینه و سطح کیفیت هر پلن اشتراک تصویب شده باشد و شرایط ارائه‌دهنده برای عرضه محصول به کاربر نهایی و ممنوعیت فروش کلید ثبت شده باشد؛ بدون سقف شروع نمی‌شود
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: سقف هزینه و سطح کیفیت هر پلن اشتراک تصویب شده باشد و شرایط ارائه‌دهنده برای عرضه محصول به کاربر نهایی و ممنوعیت فروش کلید ثبت شده باشد؛ بدون سقف شروع نمی‌شود
+- کلیدواژه: هوش مصنوعی متنی، خلاصه‌سازی، دسته‌بندی پیام | ai gateway, cheap default model, hard cost cap
+
+### LAW-BASEPROG-API-04 — متن به گفتار فارسی با صدای مجاز و سهمیه نویسه
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: مجوز تجاری مدل و صدا کتبی روشن باشد و رضایت صاحب هر صدای شبیه‌سازی‌شده گرفته شده باشد؛ مسیر OEM بیرونی فقط با مشتری کافی برای پلن Scale و تصمیم مالک
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: متن به گفتار فارسی با صدای مجاز و سهمیه نویسه. برنامه ساخت: انتخاب صدای مجاز و سهمیه نویسه و صف تولید و کش امن متن تکراری و حذف فایل و تست تلفظ فارسی و نام‌ها و اعداد. شرط شروع: مجوز تجاری مدل و صدا کتبی روشن باشد و رضایت صاحب هر صدای شبیه‌سازی‌شده گرفته شده باشد؛ مسیر OEM بیرونی فقط با مشتری کافی برای پلن Scale و تصمیم مالک
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: مجوز تجاری مدل و صدا کتبی روشن باشد و رضایت صاحب هر صدای شبیه‌سازی‌شده گرفته شده باشد؛ مسیر OEM بیرونی فقط با مشتری کافی برای پلن Scale و تصمیم مالک
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: مجوز تجاری مدل و صدا کتبی روشن باشد و رضایت صاحب هر صدای شبیه‌سازی‌شده گرفته شده باشد؛ مسیر OEM بیرونی فقط با مشتری کافی برای پلن Scale و تصمیم مالک
+- کلیدواژه: متن به گفتار، خواندن خبر، صدای ربات | text to speech, licensed voice, character quota
+
+### LAW-BASEPROG-API-05 — OCR متصل به فایل cdn با سهمیه واحد و حذف روشن
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: مالکیت و مستأجر فایل cdn ساخته شده باشد و شرایط ارائه‌دهنده برای نگهداری و نمایش نتیجه خوانده شده باشد
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: OCR متصل به فایل cdn با سهمیه واحد و حذف روشن. برنامه ساخت: صف پردازش و سقف اندازه و صفحه و سهمیه واحد هر قابلیت و ثبت نتیجه و اطمینان و اتصال نتیجه به فایل cdn و نگهداری و حذف تابع مالکیت فایل و تست فارسی و دست‌خط و جدول و سند اسکن‌شده. شرط شروع: مالکیت و مستأجر فایل cdn ساخته شده باشد و شرایط ارائه‌دهنده برای نگهداری و نمایش نتیجه خوانده شده باشد
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: مالکیت و مستأجر فایل cdn ساخته شده باشد و شرایط ارائه‌دهنده برای نگهداری و نمایش نتیجه خوانده شده باشد
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: مالکیت و مستأجر فایل cdn ساخته شده باشد و شرایط ارائه‌دهنده برای نگهداری و نمایش نتیجه خوانده شده باشد
+- کلیدواژه: خواندن متن عکس، سند و رسید، استخراج متن تصویر | ocr, document text extraction, cdn file
+
+### LAW-BASEPROG-API-06 — امتیاز ریسک ثبت‌نام از ایمیل و شماره و IP، بدون مسدودسازی تک‌نشانه
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: اول نسخه خودساخته روی ترافیک واقعی پروژه‌های مالک سنجیده شده باشد؛ خرید IPinfo یا Abstract فقط با شرایط نمایش و نگهداری روشن و attribution لازم در محصول
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: امتیاز ریسک ثبت‌نام از ایمیل و شماره و IP، بدون مسدودسازی تک‌نشانه. برنامه ساخت: نسخه خودساخته بررسی ایمیل و شماره و نشانه‌های IP و کش کوتاه‌مدت نتیجه و سهمیه هر پروژه و امتیاز ریسک داخلی با دلیل تصمیم و راه اعتراض و سنجش نرخ خطای واقعی. شرط شروع: اول نسخه خودساخته روی ترافیک واقعی پروژه‌های مالک سنجیده شده باشد؛ خرید IPinfo یا Abstract فقط با شرایط نمایش و نگهداری روشن و attribution لازم در محصول
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: اول نسخه خودساخته روی ترافیک واقعی پروژه‌های مالک سنجیده شده باشد؛ خرید IPinfo یا Abstract فقط با شرایط نمایش و نگهداری روشن و attribution لازم در محصول
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: اول نسخه خودساخته روی ترافیک واقعی پروژه‌های مالک سنجیده شده باشد؛ خرید IPinfo یا Abstract فقط با شرایط نمایش و نگهداری روشن و attribution لازم در محصول
+- کلیدواژه: اعتبارسنجی ایمیل و شماره، تشخیص VPN و پروکسی، ضد ثبت‌نام جعلی | validation, ip risk score, vpn proxy detection
+
+### LAW-BASEPROG-API-07 — جعبه‌ابزار قطعی ایرانی و تقویم شمسی داخل اشتراک پایه
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: جدول رسمی تعطیلات و اوقات و مسئول به‌روزرسانی سالانه آن مشخص شده باشد؛ مجوز بیرونی نمی‌خواهد
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: جعبه‌ابزار قطعی ایرانی و تقویم شمسی داخل اشتراک پایه. برنامه ساخت: اعتبارسنجی چک‌رقمی و تبدیل تاریخ و جدول تعطیلات و اوقات شرعی نگهداری‌شده خودمان و نرمال‌سازی ی و ک و عدد به حروف و نام‌گذاری روشن که استعلام هویت نیست و تست روی فرم‌های واقعی پنل‌ها. شرط شروع: جدول رسمی تعطیلات و اوقات و مسئول به‌روزرسانی سالانه آن مشخص شده باشد؛ مجوز بیرونی نمی‌خواهد
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: جدول رسمی تعطیلات و اوقات و مسئول به‌روزرسانی سالانه آن مشخص شده باشد؛ مجوز بیرونی نمی‌خواهد
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: جدول رسمی تعطیلات و اوقات و مسئول به‌روزرسانی سالانه آن مشخص شده باشد؛ مجوز بیرونی نمی‌خواهد
+- کلیدواژه: کد ملی و شبا و کارت، تقویم شمسی و تعطیلات، نرمال‌سازی فارسی | iranian toolkit, jalali calendar, offline validation
+
+### LAW-BASEPROG-API-08 — لینک کوتاه و QR پویا روی دامنه خود مالک با ضد فیشینگ
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: دامنه و سیاست تخلف و قطع سریع تصویب شده باشد؛ خرید Bitly و QR TIGER برای هسته انجام نمی‌شود
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: لینک کوتاه و QR پویا روی دامنه خود مالک با ضد فیشینگ. برنامه ساخت: رکورد لینک و مسیر تغییر مسیر و آمار کلیک و اسکن و بررسی مقصد و ضد فیشینگ و اسپم و سقف ساخت و گزارش تخلف و قطع سریع لینک بد و QR ثابت و پویا روی همان لینک داخلی. شرط شروع: دامنه و سیاست تخلف و قطع سریع تصویب شده باشد؛ خرید Bitly و QR TIGER برای هسته انجام نمی‌شود
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: دامنه و سیاست تخلف و قطع سریع تصویب شده باشد؛ خرید Bitly و QR TIGER برای هسته انجام نمی‌شود
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: دامنه و سیاست تخلف و قطع سریع تصویب شده باشد؛ خرید Bitly و QR TIGER برای هسته انجام نمی‌شود
+- کلیدواژه: لینک کوتاه، QR پویا، آمار کلیک و اسکن | short link, dynamic qr, click stats
+
+### LAW-BASEPROG-API-09 — تبدیل فایل و رسانه و PDF و اسکرین‌شات با موتور خود baseprog
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: اجازه و مالکیت و مستأجر cdn ساخته شده باشد و مدل امنیت فایل ناشناس و سقف منابع تصویب و تست شده باشد؛ بدون آن شروع نمی‌شود
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: تبدیل فایل و رسانه و PDF و اسکرین‌شات با موتور خود baseprog. برنامه ساخت: صف کار و امنیت فایل ناشناس و جداسازی پردازش و سقف CPU و حجم و زمان و حذف خودکار ورودی و خروجی و سهمیه هر اشتراک و اتصال فایل به cdn. شرط شروع: اجازه و مالکیت و مستأجر cdn ساخته شده باشد و مدل امنیت فایل ناشناس و سقف منابع تصویب و تست شده باشد؛ بدون آن شروع نمی‌شود
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: اجازه و مالکیت و مستأجر cdn ساخته شده باشد و مدل امنیت فایل ناشناس و سقف منابع تصویب و تست شده باشد؛ بدون آن شروع نمی‌شود
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: اجازه و مالکیت و مستأجر cdn ساخته شده باشد و مدل امنیت فایل ناشناس و سقف منابع تصویب و تست شده باشد؛ بدون آن شروع نمی‌شود
+- کلیدواژه: تبدیل فایل، PDF، اسکرین‌شات | media conversion, pdf tools, screenshot
+
+### LAW-BASEPROG-API-10 — داده ورزشی زنده با کش مشترک و بدون odds
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: تأیید کتبی شرایط نمایش و عرضه همان پلن ارائه‌دهنده گرفته شده باشد و صفحه رسمی قیمت پیش از خرید دوباره دیده شده باشد؛ odds بیرون از این قانون است
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: داده ورزشی زنده با کش مشترک و بدون odds. برنامه ساخت: کش مشترک نتیجه زنده و زمان‌بندی فراخوانی بر اساس مسابقه زنده و نرمال‌سازی لیگ‌ها و سهمیه روزانه و هشدار نزدیک شدن به سقف و نمونه‌برداری درستی لیگ‌های کم‌اهمیت و فارسی‌سازی نام‌ها. شرط شروع: تأیید کتبی شرایط نمایش و عرضه همان پلن ارائه‌دهنده گرفته شده باشد و صفحه رسمی قیمت پیش از خرید دوباره دیده شده باشد؛ odds بیرون از این قانون است
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: تأیید کتبی شرایط نمایش و عرضه همان پلن ارائه‌دهنده گرفته شده باشد و صفحه رسمی قیمت پیش از خرید دوباره دیده شده باشد؛ odds بیرون از این قانون است
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: تأیید کتبی شرایط نمایش و عرضه همان پلن ارائه‌دهنده گرفته شده باشد و صفحه رسمی قیمت پیش از خرید دوباره دیده شده باشد؛ odds بیرون از این قانون است
+- کلیدواژه: نتیجه زنده فوتبال، جدول و برنامه بازی، هشدار گل | live football data, shared cache, no odds
+
+### LAW-BASEPROG-API-11 — API امتیاز آنتی‌اسپم گروه تلگرام با دلیل و راه اعتراض
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: موتور داخلی روی گروه واقعی سنجیده شده باشد و سیاست فهرست مشترک و اعتراض تصویب شده باشد؛ خرید Akismet بیرون از این قانون و بعداً است
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: API امتیاز آنتی‌اسپم گروه تلگرام با دلیل و راه اعتراض. برنامه ساخت: امتیاز توضیح‌پذیر روی موتور آنتی‌اسپم مالک و فهرست مشترک با دلیل و تاریخ و راه حذف و اعتراض و گزارش مدیر و اجازه مدیر گروه برای داده گروه و اقدام نهایی دست مدیر. شرط شروع: موتور داخلی روی گروه واقعی سنجیده شده باشد و سیاست فهرست مشترک و اعتراض تصویب شده باشد؛ خرید Akismet بیرون از این قانون و بعداً است
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: موتور داخلی روی گروه واقعی سنجیده شده باشد و سیاست فهرست مشترک و اعتراض تصویب شده باشد؛ خرید Akismet بیرون از این قانون و بعداً است
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: موتور داخلی روی گروه واقعی سنجیده شده باشد و سیاست فهرست مشترک و اعتراض تصویب شده باشد؛ خرید Akismet بیرون از این قانون و بعداً است
+- کلیدواژه: آنتی‌اسپم گروه، امتیاز اسپم فارسی، فهرست مشترک | telegram antispam score, shared blocklist, appeal
+
+### LAW-BASEPROG-API-12 — نقشه و آدرس خودمیزبان و ایرانی با کلید مشتری، در باندل داده محلی
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: برای نقشه ایرانی قرارداد یا کلید خود مشتری با ارائه‌دهنده مجاز باشد و برای جهان نمونه خودمیزبان بالا آمده باشد؛ پاس‌تروی Google و Nominatim عمومی ممنوع است
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: نقشه و آدرس خودمیزبان و ایرانی با کلید مشتری، در باندل داده محلی. برنامه ساخت: نمونه خودمیزبان OSM و به‌روزرسانی داده و لایه یکدست آدرس و کد پستی و کش مجاز و سهمیه هر پروژه و کمینه نگهداری آدرس مشتری و تست آدرس فارسی شهرهای هدف. شرط شروع: برای نقشه ایرانی قرارداد یا کلید خود مشتری با ارائه‌دهنده مجاز باشد و برای جهان نمونه خودمیزبان بالا آمده باشد؛ پاس‌تروی Google و Nominatim عمومی ممنوع است
+- جای زندگی: سرویس تازه تصویب‌شده؛ هنوز در کد ساخته نشده و جای ساختش داخل baseprog است
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: برای نقشه ایرانی قرارداد یا کلید خود مشتری با ارائه‌دهنده مجاز باشد و برای جهان نمونه خودمیزبان بالا آمده باشد؛ پاس‌تروی Google و Nominatim عمومی ممنوع است
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: برای نقشه ایرانی قرارداد یا کلید خود مشتری با ارائه‌دهنده مجاز باشد و برای جهان نمونه خودمیزبان بالا آمده باشد؛ پاس‌تروی Google و Nominatim عمومی ممنوع است
+- کلیدواژه: نقشه و آدرس، تبدیل مختصات، کد پستی و مسیر | self-hosted geo, iranian address, customer key map
+
+### LAW-BASEPROG-API-13 — ارتقای currency و chart: تاریخچه تمیز و هشدار و وب‌هوک با زمان و منبع هر قیمت
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: بازنویسی ذخیره currency و رفتن chart داخل currency تمام شده باشد و تکلیف مجوز هر منبع نرخ روشن باشد؛ CoinGecko و Twelve Data فقط با ماشه ردیف‌های 19 و 20
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: ارتقای currency و chart: تاریخچه تمیز و هشدار و وب‌هوک با زمان و منبع هر قیمت. برنامه ساخت: تاریخچه تمیز و هشدار قیمت و وب‌هوک و خروجی نمودار داخل currency پس از رفتن chart به آن و برچسب زمان و منبع و کهنگی و گیت تازگی مسیر پولی طبق USE-07 و بدون توصیه خرید و فروش. شرط شروع: بازنویسی ذخیره currency و رفتن chart داخل currency تمام شده باشد و تکلیف مجوز هر منبع نرخ روشن باشد؛ CoinGecko و Twelve Data فقط با ماشه ردیف‌های 19 و 20
+- جای زندگی: `baseProg/internal/services/currency/service.go` — ارتقای سرویس موجود؛ قابلیت تازه هنوز ساخته نشده
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: بازنویسی ذخیره currency و رفتن chart داخل currency تمام شده باشد و تکلیف مجوز هر منبع نرخ روشن باشد؛ CoinGecko و Twelve Data فقط با ماشه ردیف‌های 19 و 20
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: بازنویسی ذخیره currency و رفتن chart داخل currency تمام شده باشد و تکلیف مجوز هر منبع نرخ روشن باشد؛ CoinGecko و Twelve Data فقط با ماشه ردیف‌های 19 و 20
+- کلیدواژه: هشدار قیمت، تاریخچه نرخ، طلا و کریپتو | price alerts, clean history, source and freshness label
+
+### LAW-BASEPROG-API-14 — ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: بازنویسی ذخیره news در صف یک‌یکی رسیده باشد و حالت مجوز منبع‌ها روشن باشد؛ متن کامل بدون مجوز خبرگزاری عرضه نمی‌شود
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع. برنامه ساخت: جست‌وجو و دسته‌بندی و خلاصه ساخته خودمان و ترجمه و تیتر و پیوند و نام منبع و حالت مجوز هر منبع در قرارداد مصرف‌کننده. شرط شروع: بازنویسی ذخیره news در صف یک‌یکی رسیده باشد و حالت مجوز منبع‌ها روشن باشد؛ متن کامل بدون مجوز خبرگزاری عرضه نمی‌شود
+- جای زندگی: `baseProg/internal/services/news/service.go` — ارتقای سرویس موجود؛ قابلیت تازه هنوز ساخته نشده
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: بازنویسی ذخیره news در صف یک‌یکی رسیده باشد و حالت مجوز منبع‌ها روشن باشد؛ متن کامل بدون مجوز خبرگزاری عرضه نمی‌شود
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: بازنویسی ذخیره news در صف یک‌یکی رسیده باشد و حالت مجوز منبع‌ها روشن باشد؛ متن کامل بدون مجوز خبرگزاری عرضه نمی‌شود
+- کلیدواژه: خبر حرفه‌ای، خلاصه خبر، ترجمه خبر | news search, own summary, source link
+
+### LAW-BASEPROG-API-15 — ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: نوبت weather در صف یک‌یکی رسیده باشد و شرایط attribution و نمایش منبع خوانده شده باشد؛ سرویس جدا ساخته نمی‌شود
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather. برنامه ساخت: هشدار و پیش‌بینی دقیقه‌ای و ساعتی و تاریخچه و کیفیت هوا و کش بر اساس مکان و زمان و جلوگیری از فراخوانی برای هر کاربر و فارسی‌سازی. شرط شروع: نوبت weather در صف یک‌یکی رسیده باشد و شرایط attribution و نمایش منبع خوانده شده باشد؛ سرویس جدا ساخته نمی‌شود
+- جای زندگی: `baseProg/internal/services/weather/service.go` — ارتقای سرویس موجود؛ قابلیت تازه هنوز ساخته نشده
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: نوبت weather در صف یک‌یکی رسیده باشد و شرایط attribution و نمایش منبع خوانده شده باشد؛ سرویس جدا ساخته نمی‌شود
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: نوبت weather در صف یک‌یکی رسیده باشد و شرایط attribution و نمایش منبع خوانده شده باشد؛ سرویس جدا ساخته نمی‌شود
+- کلیدواژه: هشدار آب‌وهوا، پیش‌بینی ساعتی، کیفیت هوا | weather alerts, hourly forecast, environment bundle
+
+### LAW-BASEPROG-API-16 — صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره
+- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: قرارداد مصرف‌کننده telegram و سیاست اولویت و سقف ستاره تصویب شده باشد؛ خرید بیرونی ندارد
+- دامنه: سرویس‌های تازه و ارتقاهای تصویب‌شده دادگاه API و مصرف‌کننده‌های آن‌ها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
+- قانون: سرویس تصویب‌شده دادگاه API: صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره. برنامه ساخت: صف مشترک همه ربات‌ها و اولویت پیام تراکنشی بر تبلیغاتی و رعایت retry_after و حذف کاربر مسدودکننده و سقف هزینه ستاره هر پروژه و ثبت مصرف. شرط شروع: قرارداد مصرف‌کننده telegram و سیاست اولویت و سقف ستاره تصویب شده باشد؛ خرید بیرونی ندارد
+- جای زندگی: `baseProg/internal/services/telegram/service.go` — ارتقای سرویس موجود؛ قابلیت تازه هنوز ساخته نشده
+- چرا و منبع: دادگاه API؛ حکم نهایی در دادگاه API و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
+- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
+- تست و مدرک: تست قرارداد نسخه‌دار و تست منفی هویت و سهمیه پیش از روشن‌شدن؛ شرط شروع: قرارداد مصرف‌کننده telegram و سیاست اولویت و سقف ستاره تصویب شده باشد؛ خرید بیرونی ندارد
+- اشتباه نیازمند اصلاح: draft — هنوز در کد نیست و طبق LAW-BASEPROG-USE-05 فروش بیرونی تا scope و سهمیه بسته است؛ شرط شروع: قرارداد مصرف‌کننده telegram و سیاست اولویت و سقف ستاره تصویب شده باشد؛ خرید بیرونی ندارد
+- کلیدواژه: صف ارسال تلگرام، محدودیت ارسال، پخش پولی | telegram send queue, rate limits, star cap

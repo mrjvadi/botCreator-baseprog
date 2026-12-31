@@ -1,0 +1,117 @@
+{
+  "nodes": [
+    {
+      "id": "registry",
+      "kind": "registry",
+      "title": "rules-skill/templates/project-laws",
+      "keywords": "رجیستری قوانین | laws registry"
+    },
+    {
+      "id": "pack-board",
+      "kind": "skill",
+      "title": "pack-board",
+      "keywords": ""
+    },
+    {
+      "id": "pack-court",
+      "kind": "skill",
+      "title": "pack-court",
+      "keywords": ""
+    },
+    {
+      "id": "pack-graph",
+      "kind": "skill",
+      "title": "pack-graph",
+      "keywords": ""
+    },
+    {
+      "id": "pack-inspector",
+      "kind": "skill",
+      "title": "pack-inspector",
+      "keywords": ""
+    },
+    {
+      "id": "pack-models",
+      "kind": "skill",
+      "title": "pack-models",
+      "keywords": ""
+    },
+    {
+      "id": "pack-project-onboarding",
+      "kind": "skill",
+      "title": "pack-project-onboarding",
+      "keywords": ""
+    },
+    {
+      "id": "pack-rules",
+      "kind": "skill",
+      "title": "pack-rules",
+      "keywords": ""
+    },
+    {
+      "id": "pack-secretaries",
+      "kind": "skill",
+      "title": "pack-secretaries",
+      "keywords": ""
+    },
+    {
+      "id": "pack-specialists",
+      "kind": "skill",
+      "title": "pack-specialists",
+      "keywords": ""
+    }
+  ],
+  "edges": [
+    {
+      "from": "pack-board",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-court",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-graph",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-inspector",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-models",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-project-onboarding",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-rules",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-secretaries",
+      "to": "registry",
+      "kind": "reads"
+    },
+    {
+      "from": "pack-specialists",
+      "to": "registry",
+      "kind": "reads"
+    }
+  ],
+  "counts": {
+    "nodes": 10,
+    "edges": 9,
+    "laws": 0,
+    "skills": 9
+  }
+}
