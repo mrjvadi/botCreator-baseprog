@@ -3580,6 +3580,186 @@
       "source": "LAWS.md"
     },
     {
+      "id": "LAW-BASEPROG-NIL-01",
+      "kind": "law",
+      "title": "نیل ایجنت سرویس مشترک چهاردهم baseprog است و مرز پلتفرم ربات جدا می‌ماند | nil agent is the fourteenth shared baseprog service and the bot-platform boundary stays separate",
+      "title_fa": "نیل ایجنت سرویس مشترک چهاردهم baseprog است و مرز پلتفرم ربات جدا می‌ماند | nil agent is the fourteenth shared baseprog service and the bot-platform boundary stays separate",
+      "title_en": "",
+      "keywords": "نیل ایجنت، انتقال نیل، سرویس مشترک، مرز پلتفرم | nil agent, nil transfer, shared service, platform boundary",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-02",
+      "kind": "law",
+      "title": "قرارداد رسمی svc.v1.nil با chat و status و usage و policy و settings | official svc.v1.nil contract with chat status usage policy and settings",
+      "title_fa": "قرارداد رسمی svc.v1.nil با chat و status و usage و policy و settings | official svc.v1.nil contract with chat status usage policy and settings",
+      "title_en": "",
+      "keywords": "قرارداد نیل، چت نیل، وضعیت نیل، مصرف نیل | nil contract, nil chat, nil status, nil usage, nil policy, nil settings",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-03",
+      "kind": "law",
+      "title": "هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL",
+      "title_fa": "هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL",
+      "title_en": "",
+      "keywords": "هویت credential نیل، envelope امضاشده، یال busid، ACL نیل | nil credential identity, signed envelope, busid edges, nil ACL",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-04",
+      "kind": "law",
+      "title": "جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine",
+      "title_fa": "جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine",
+      "title_en": "",
+      "keywords": "جداسازی پروژه نیل، حافظه هر پروژه، بانک دانش، قرنطینه دانش | nil project isolation, per-project memory, knowledge bank, knowledge quarantine",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-05",
+      "kind": "law",
+      "title": "قوانین سه بخش مالک فقط با خروجی نسخه‌دار زنده منتقل می‌شود و بند حذف‌شده هرگز برنمی‌گردد | owner three-section policy moves only by versioned live export and the deleted clause never returns",
+      "title_fa": "قوانین سه بخش مالک فقط با خروجی نسخه‌دار زنده منتقل می‌شود و بند حذف‌شده هرگز برنمی‌گردد | owner three-section policy moves only by versioned live export and the deleted clause never returns",
+      "title_en": "",
+      "keywords": "قوانین مالک نیل، سه بخش قوانین، خروجی نسخه‌دار، بند حذف‌شده | nil owner policy, three policy sections, versioned export, deleted clause",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-06",
+      "kind": "law",
+      "title": "کلید ارائه‌دهنده مهرشده و write-only و هرگز به مصرف‌کننده نمی‌رسد | provider key sealed write-only and never reaches the consumer",
+      "title_fa": "کلید ارائه‌دهنده مهرشده و write-only و هرگز به مصرف‌کننده نمی‌رسد | provider key sealed write-only and never reaches the consumer",
+      "title_en": "",
+      "keywords": "کلید ارائه‌دهنده نیل، کلید مهرشده، write-only | nil provider key, sealed key, write-only key",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-07",
+      "kind": "law",
+      "title": "سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id",
+      "title_fa": "سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id",
+      "title_en": "",
+      "keywords": "سهمیه نیل، سقف هزینه، رزرو و تسویه، کسر یک جا، موجودی مشترک | nil quota, cost cap, reserve and settle, single deduction, shared balance, report_id",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-08",
+      "kind": "law",
+      "title": "ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate",
+      "title_fa": "ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate",
+      "title_en": "",
+      "keywords": "ابزار تازه نیل، دستور تازه، پروژه تازه، manifest | new nil tool, new command, new project, tool manifest",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-09",
+      "kind": "law",
+      "title": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
+      "title_fa": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
+      "title_en": "",
+      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-10",
+      "kind": "law",
+      "title": "زمینه واگذاری امضاشده جای Owner در بدنه nilops را می‌گیرد | signed delegation context replaces the Owner field in the nilops body",
+      "title_fa": "زمینه واگذاری امضاشده جای Owner در بدنه nilops را می‌گیرد | signed delegation context replaces the Owner field in the nilops body",
+      "title_en": "",
+      "keywords": "واگذاری امضاشده نیل، Owner بدنه، nilops | nil signed delegation, body owner claim, nilops",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-11",
+      "kind": "law",
+      "title": "کانال تلگرام عمومی با توکن هر پروژه و زمینه پروژه و متن بدون بریدگی | general Telegram channel with per-project token project context and untruncated text",
+      "title_fa": "کانال تلگرام عمومی با توکن هر پروژه و زمینه پروژه و متن بدون بریدگی | general Telegram channel with per-project token project context and untruncated text",
+      "title_en": "",
+      "keywords": "تلگرام نیل، کانال عمومی، زمینه پروژه، بدون بریدگی | nil Telegram channel, project context, no truncation",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-12",
+      "kind": "law",
+      "title": "مانیتورینگ نیل فقط خواندنی از بروکر هر پروژه است و منبع حقیقت پروژه می‌ماند | nil monitoring is read-only through each project broker and the project stays source of truth",
+      "title_fa": "مانیتورینگ نیل فقط خواندنی از بروکر هر پروژه است و منبع حقیقت پروژه می‌ماند | nil monitoring is read-only through each project broker and the project stays source of truth",
+      "title_en": "",
+      "keywords": "مانیتورینگ نیل، گزارش روزانه، بروکر خواندنی، دوره سایه | nil monitoring, daily report, read-only broker, shadow period",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-13",
+      "kind": "law",
+      "title": "CRM مشترک فقط اشتراک مالک و در این انتقال فقط اسکلت با داده جعلی | shared CRM sells only the owner subscription and this transfer builds only a fake-data skeleton",
+      "title_fa": "CRM مشترک فقط اشتراک مالک و در این انتقال فقط اسکلت با داده جعلی | shared CRM sells only the owner subscription and this transfer builds only a fake-data skeleton",
+      "title_en": "",
+      "keywords": "CRM نیل، تیکت، پشتیبانی، پیگیری اشتراک | nil CRM, ticket, support, subscription follow-up",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-14",
+      "kind": "law",
+      "title": "API مدیریت عمومی نیل در baseprog-admin و پنل پلتفرم فقط آداپتور قرارداد رسمی | general nil management API in baseprog-admin and platform panel only as official-contract adapter",
+      "title_fa": "API مدیریت عمومی نیل در baseprog-admin و پنل پلتفرم فقط آداپتور قرارداد رسمی | general nil management API in baseprog-admin and platform panel only as official-contract adapter",
+      "title_en": "",
+      "keywords": "API مدیریت نیل، پنل نیل، baseprog-admin | nil management API, nil panel, baseprog-admin",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-15",
+      "kind": "law",
+      "title": "شبیه‌ساز و دروازه تست هر قابلیت و بررسی چندنفره و skip قرمز است | simulator and test gate for every capability with multi-role review and red skip",
+      "title_fa": "شبیه‌ساز و دروازه تست هر قابلیت و بررسی چندنفره و skip قرمز است | simulator and test gate for every capability with multi-role review and red skip",
+      "title_en": "",
+      "keywords": "شبیه‌ساز نیل، دروازه تست، تست منفی، skip قرمز | nil simulator, test gate, negative tests, red skip",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-16",
+      "kind": "law",
+      "title": "شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data",
+      "title_fa": "شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data",
+      "title_en": "",
+      "keywords": "شرایط P0 نیل، استفاده واقعی، انتقال محلی، داده جعلی | nil P0 conditions, real use, local transfer, fake data",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-17",
+      "kind": "law",
+      "title": "عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics",
+      "title_fa": "عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics",
+      "title_en": "",
+      "keywords": "عملیات نیل، صف ماندگار، برش انتقال، پشتیبان و بازیابی | nil operations, durable queue, transfer cutover, backup and restore",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NIL-18",
+      "kind": "law",
+      "title": "قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted",
+      "title_fa": "قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted",
+      "title_en": "",
+      "keywords": "قانون نیل در گراف، انتشار نیل، dissent متخصص | nil law in graph, nil propagation, specialist dissent",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
       "id": "usage-contract",
       "kind": "doc",
       "title": "سند رسمی قرارداد استفاده از baseprog",
@@ -4770,6 +4950,96 @@
     },
     {
       "from": "LAW-BASEPROG-NEWS-22",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-01",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-02",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-03",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-04",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-05",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-06",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-07",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-08",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-09",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-10",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-11",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-12",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-13",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-14",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-15",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-16",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-17",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-NIL-18",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -6815,6 +7085,16 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-NIL-01",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
+      "to": "LAW-BASEPROG-NIL-18",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-QUOTA-01",
       "kind": "governed_by"
     },
@@ -8605,6 +8885,16 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-NIL-01",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
+      "to": "LAW-BASEPROG-NIL-18",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-QUOTA-01",
       "kind": "includes_law"
     },
@@ -9320,9 +9610,9 @@
     }
   ],
   "counts": {
-    "nodes": 371,
-    "edges": 1124,
-    "laws": 357,
+    "nodes": 389,
+    "edges": 1146,
+    "laws": 375,
     "skills": 11
   }
 }

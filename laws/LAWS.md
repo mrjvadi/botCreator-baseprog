@@ -2,15 +2,15 @@
 
 ## پروفایل پروژه
 - نام پروژه: baseprog (botCreator-baseprog) — خانه مشترک سرویس‌های همه پروژه‌های مالک
-- مدل: پروژه کامل چندبخشی؛ 13 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده) و پنل عملیات جدا baseprog-admin
+- مدل: پروژه کامل چندبخشی؛ 14 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده و nil ایجنت مشترک ساخته‌نشده داخل baseprog) و پنل عملیات جدا baseprog-admin
 - زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
 - مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
-- شمار قوانین خاص این رجیستری: 301 قانون؛ 264 approved و 37 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 357 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- شمار قوانین خاص این رجیستری: 319 قانون؛ 282 approved و 37 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 375 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
 - تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
 
 ## ترتیب خواندن
 0. rules-skill/laws/ — قوانین عمومی حاکم (GENERAL-LAWS.md و SECURITY-LAWS.md و DATABASE-SECURITY-LAWS.md و FILE-PACKAGE-LAWS.md و PANEL-UIUX-LAWS.md) پیش از قانون خاص خوانده می‌شوند
-1. laws/PROJECT.md — برگه پروژه و وضعیت واقعی 13 سرویس
+1. laws/PROJECT.md — برگه پروژه و وضعیت واقعی 14 سرویس
 2. laws/USAGE.md — سند رسمی قرارداد استفاده و قوانین نسخه 1
 3. همین رجیستری laws/LAWS.md — متن حاکم هر قانون
 4. laws/PROPAGATION.md — وضعیت اعمال نسخه 1 در هر گیرنده
@@ -403,6 +403,25 @@
 - LAW-BASEPROG-API-14 — ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع — draft
 - LAW-BASEPROG-API-15 — ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather — draft
 - LAW-BASEPROG-API-16 — صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره — draft
+
+- LAW-BASEPROG-NIL-01 — نیل ایجنت سرویس مشترک چهاردهم baseprog است و مرز پلتفرم ربات جدا می‌ماند | nil agent is the fourteenth shared baseprog service and the bot-platform boundary stays separate — approved
+- LAW-BASEPROG-NIL-02 — قرارداد رسمی svc.v1.nil با chat و status و usage و policy و settings | official svc.v1.nil contract with chat status usage policy and settings — approved
+- LAW-BASEPROG-NIL-03 — هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL — approved
+- LAW-BASEPROG-NIL-04 — جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine — approved
+- LAW-BASEPROG-NIL-05 — قوانین سه بخش مالک فقط با خروجی نسخه‌دار زنده منتقل می‌شود و بند حذف‌شده هرگز برنمی‌گردد | owner three-section policy moves only by versioned live export and the deleted clause never returns — approved
+- LAW-BASEPROG-NIL-06 — کلید ارائه‌دهنده مهرشده و write-only و هرگز به مصرف‌کننده نمی‌رسد | provider key sealed write-only and never reaches the consumer — approved
+- LAW-BASEPROG-NIL-07 — سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id — approved
+- LAW-BASEPROG-NIL-08 — ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate — approved
+- LAW-BASEPROG-NIL-09 — کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command — approved
+- LAW-BASEPROG-NIL-10 — زمینه واگذاری امضاشده جای Owner در بدنه nilops را می‌گیرد | signed delegation context replaces the Owner field in the nilops body — approved
+- LAW-BASEPROG-NIL-11 — کانال تلگرام عمومی با توکن هر پروژه و زمینه پروژه و متن بدون بریدگی | general Telegram channel with per-project token project context and untruncated text — approved
+- LAW-BASEPROG-NIL-12 — مانیتورینگ نیل فقط خواندنی از بروکر هر پروژه است و منبع حقیقت پروژه می‌ماند | nil monitoring is read-only through each project broker and the project stays source of truth — approved
+- LAW-BASEPROG-NIL-13 — CRM مشترک فقط اشتراک مالک و در این انتقال فقط اسکلت با داده جعلی | shared CRM sells only the owner subscription and this transfer builds only a fake-data skeleton — approved
+- LAW-BASEPROG-NIL-14 — API مدیریت عمومی نیل در baseprog-admin و پنل پلتفرم فقط آداپتور قرارداد رسمی | general nil management API in baseprog-admin and platform panel only as official-contract adapter — approved
+- LAW-BASEPROG-NIL-15 — شبیه‌ساز و دروازه تست هر قابلیت و بررسی چندنفره و skip قرمز است | simulator and test gate for every capability with multi-role review and red skip — approved
+- LAW-BASEPROG-NIL-16 — شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data — approved
+- LAW-BASEPROG-NIL-17 — عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics — approved
+- LAW-BASEPROG-NIL-18 — قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted — approved
 
 ## مدخل قوانین
 
@@ -3811,4 +3830,240 @@
 - اشتباه نیازمند اصلاح: جلو رفتن ReceivedAt در بازنویسی داخلی، طبق حکم دادگاه.
 - کلیدواژه: تازه‌سازی ظاهری، گیت پول نرخ | apparent freshness, money rate gate
 - اصلاحیه 2026-12-31 (موج 0 اصلاح، فقط commit محلی و بدون push): پیاده‌سازی بسته شد. `Store.UpsertAll` فقط مسیر تحویل واقعی منبع است و نشان تأیید را جلو می‌برد؛ carry-over کاتالوگ و reassert biquote و quote مشتق (usdt-peg و fiat و قیمت محصول) با `Store.UpsertPreserving` نشان قبلی را حفظ می‌کنند، مشتق سن قدیمی‌ترین ورودی مؤثر را به ارث می‌برد و ورودی با سن نامعلوم سن مشتق را نامعلوم می‌کند، بازنویسی کهنه‌تر از تأیید ذخیره‌شده رد می‌شود و TTL هش از زمان تأیید حساب می‌شود. سن تبدیل فقط از نرخ‌های واقعاً مشارکت‌کننده حساب می‌شود (B2-P1-08)؛ کیفیت `warning` و سلامت stale/offline یا منبع غیرفعال یا سلامت ناخوانا در مسیر پولی fail-closed است تا تصمیم مالک 5 دادگاه؛ NaN و Inf در مرز کیفیت و store رد می‌شود و یک quote خراب batch سالم را نمی‌اندازد (B2-P1-07). timestamp منبع به‌تنهایی ملاک سن نیست (در منبع poll یعنی آخرین تغییر و poll تأییدکننده مشاهده واقعی است) ولی timestamp گمشده یا ناخوانا یا آینده در مسیر پولی رد است. تست منفی هر مسیر تازه‌سازی ظاهری در `apparent_freshness_test.go` است.
+
+## اصلاحیه دادگاه انتقال نیل ایجنت 2026-12-31
+
+
+### LAW-BASEPROG-NIL-01 — نیل ایجنت سرویس مشترک چهاردهم baseprog است و مرز پلتفرم ربات جدا می‌ماند | nil agent is the fourteenth shared baseprog service and the bot-platform boundary stays separate
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Nil is one logical, project-scoped, stateful shared service inside baseprog. The shared side owns the agent core and run loop, token and time budgets, the fixed prompt, the model client and sealed provider keys, general tools, knowledge bank, memory, learning, profile, settings, store and migrations with project_id, the general management API, and the general Telegram conversation channel with a separate bot token per project. The bot-platform side keeps nilopsd, the nilops contract, platform NATS roles, panel hub identity, the platform button and text editor, the sealed panel token, the operations-owner list, and wallet and the shared balance. Agent logic lives in exactly one place; after cutover CreatorBot keeps only adapters and its operations broker, never a second agent. The two trust levels never merge: the web-reading agent holds no wallet, creator, or platform key and reaches a platform only through its fixed-catalog broker. Compile-time local replace dependencies on CreatorBot modules are replaced by the versioned baseprog contract. Nil is not built inside baseprog yet and its code still lives in CreatorBot; this law governs from now and absence of implementation is a defect, not permission and not a claim of being live.
+- توضیح (Explanation): One shared agent is the owner's direction and the only way every project connects once instead of wiring a copy; keeping the broker separate caps the damage of a captured web-reading agent at catalog reads and owner-confirmed changes.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: نیل ایجنت، انتقال نیل، سرویس مشترک، مرز پلتفرم | nil agent, nil transfer, shared service, platform boundary
+
+
+### LAW-BASEPROG-NIL-02 — قرارداد رسمی svc.v1.nil با chat و status و usage و policy و settings | official svc.v1.nil contract with chat status usage policy and settings
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): The official contract is svc.v1.nil.chat for one question run, svc.v1.nil.status, svc.v1.nil.usage for the caller's own project usage, svc.v1.nil.policy.get and svc.v1.nil.policy.put for the owner's three policy sections with version control, and svc.v1.nil.settings.get and svc.v1.nil.settings.put for project settings. Full management of people, groups, knowledge, learned data, and providers stays on the internal baseprog-admin API and is never opened to an external consumer; there is no external HTTP route for nil until a separate court verdict. Every request carries a unique request_id and idempotency key; a retry with the same key returns the prior answer and usage record and never counts usage twice. Errors follow the shared sentinel contract and never carry raw internal error text, source names, keys, or policy text. A chat reply carries the text, tools used, model tokens, download and upload bytes per leg, and the usage record id.
+- توضیح (Explanation): A fixed small contract is what a new project connects to; management surfaces stay internal so a consumer credential can never become an operator credential.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: قرارداد نیل، چت نیل، وضعیت نیل، مصرف نیل | nil contract, nil chat, nil status, nil usage, nil policy, nil settings
+
+
+### LAW-BASEPROG-NIL-03 — هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Identity comes only from the credential: each project NKey or API key is bound to project_id and, where needed, instance_id, with explicit scope separated at least for chat, read, policy, and settings. A project, owner, user, or customer field in the body is data only, never the basis of permission or usage attribution, and an identity field in the body of an effectful command is rejected, never trusted. Every nil message carries a signed envelope with identity, subject, timestamp, nonce, body hash, expiry, and a signed delegation context for operator actions, verified with per-recipient replay rejection under LAW-BASEPROG-INTERNAL-12. Edges are registered in busid and the server ACL is generated from that registry: a project reaches only its own nil subjects and inbox, nil reaches only its registered internal edges to baseprog services and the two nilops subjects of the CreatorBot project, default deny, no all-to-all, and anonymous connection is forbidden.
+- توضیح (Explanation): Core NATS does not tell a subscriber who published, so the signed envelope binds every claim to the credential and the ACL stops an identity reaching subjects outside its edges at all.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: هویت credential نیل، envelope امضاشده، یال busid، ACL نیل | nil credential identity, signed envelope, busid edges, nil ACL
+
+
+### LAW-BASEPROG-NIL-04 — جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Every scoped record carries project_id and, where needed, instance_id, with composite keys, composite foreign keys, and forced row level security under an application role without BYPASSRLS and a runtime role separate from migration; a WHERE project_id filter in code alone is never sufficient. The agent database and the sensitive operations database for confirmations and append-only audit stay separate, and the conversation process has no login to the operations database. Memory, context, and knowledge are separate per project and the scope filter applies before retrieval, ranking, and prompt assembly. Legacy shared knowledge and learned data are quarantined with the origin project as the default scope until classified; promotion to a shared scope is explicit, without personal data, confirmed, and audited. Personal facts never enter the shared bank and no private fact is spoken in a group. Person and conversation identifiers are channel-neutral from the start, and merging one person across projects is explicit, consented, and audited.
+- توضیح (Explanation): Today nil is single-project, so one missing project column would mix every project's memory and knowledge; database-level isolation makes the boundary provable instead of promised.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: جداسازی پروژه نیل، حافظه هر پروژه، بانک دانش، قرنطینه دانش | nil project isolation, per-project memory, knowledge bank, knowledge quarantine
+
+
+### LAW-BASEPROG-NIL-05 — قوانین سه بخش مالک فقط با خروجی نسخه‌دار زنده منتقل می‌شود و بند حذف‌شده هرگز برنمی‌گردد | owner three-section policy moves only by versioned live export and the deleted clause never returns
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): The owner's live policy is the three versioned sections persona.rules, persona.learning_guide, and persona.review_guide stored in the live database, not text in any repository. A versioned export of all three sections from the live environment, with version, hash, and change history, is a precondition of transferring the real policy, and that export becomes the baseprog baseline word for word. Sample documents and sample prompts are never the baseline and are never applied automatically. A clause the owner deleted himself is never restored, and no improving rewrite is applied to the fixed prompt or the three owner sections; the priority order of fixed rules, operator policy, persona, group rules, standing requests, and learned data is preserved. Until the export, local transfer with fake data and an empty or explicitly labelled sample prompt is allowed for skeleton, contract, isolation tests, and the simulator only; its answers are never treated as the owner's real nil behavior, never reach a real user, sample policy is never written to the live database, and real cutover stays forbidden.
+- توضیح (Explanation): The repository cannot prove the owner's saved policy text or version, so only the live export can be the baseline; anything else would silently replace the owner's own edited rules.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: قوانین مالک نیل، سه بخش قوانین، خروجی نسخه‌دار، بند حذف‌شده | nil owner policy, three policy sections, versioned export, deleted clause
+
+
+### LAW-BASEPROG-NIL-06 — کلید ارائه‌دهنده مهرشده و write-only و هرگز به مصرف‌کننده نمی‌رسد | provider key sealed write-only and never reaches the consumer
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Model provider keys for chat, image, speech, transcribe, and vision are sealed with a location and kind label, stored write-only, and only has_key is ever shown. Changing the base URL or kind of a provider that holds a key requires entering the key again, so a key is never sent to a new address. A provider key never appears in any reply, error, log, audit record, model context, tool, or exported file, and never reaches a consumer, project, or customer; reselling a raw key or raw model pass-through is forbidden and the consumer receives only the contract result. During transfer keys move only sealed under the baseprog seal key. The output leak filter is the last layer; the first layer is that the model and tools hold no secret at all. Provider errors carry only a class, never raw provider text.
+- توضیح (Explanation): Sealed write-only keys are the proven current design; keeping the key unreachable from model, tools, and consumers is what makes a shared agent safe to connect projects to.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: کلید ارائه‌دهنده نیل، کلید مهرشده، write-only | nil provider key, sealed key, write-only key
+
+
+### LAW-BASEPROG-NIL-07 — سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Three separate accounts per project never mix: model quota, monetary model cost cap, and download and upload traffic bytes per leg. Caps per request, project, instance, customer, whole platform, and provider are checked before any model call; zero means closed, never unlimited, an unknown plan is rejected, and unlimited exists only by explicit owner decision with a separate hard cap. Estimated tokens, tool cost class, and leg traffic are reserved atomically before a run and settled to actuals after it, releasing the remainder; a service-side failure returns the reservation. Existing per-person, group, and learning quotas remain and extend to project quota, never replace it. Fail-closed governs every effectful or costly path: unknown identity, scope, cap, or balance, unavailable audit, invalid signed context, and a stale money-path rate stop the run with an explicit error, while status reading and the buy and top-up path stay open. Actual model tokens are priced from the fixed price recorded in source; the subscription price is fixed in TON in source with local display from the current rate, and the product sold is the nil subscription itself. Traffic counts real payload per leg, external download, delivery, CDN upload, and CDN serving each once in one place, internal chains never bypass quota or traffic, and final usage is attributed once to the initiating project with file ownership from the credential. Baseprog builds no second balance or ledger: usage is reported to the CreatorBot shared balance with source=baseprog, a unique report_id, and a durable outbox, deducted only there and only once with dedup on report_id; settle and release never deduct. Until reserve, reconciliation, and the wallet receiver are proven, measurement is shadow, nothing is deducted from a customer, and enforcement stays off.
+- توضیح (Explanation): A shared agent without per-project caps and single deduction is shared cost with no owner; reserve before the model call is the only point where overspend can still be stopped.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: سهمیه نیل، سقف هزینه، رزرو و تسویه، کسر یک جا، موجودی مشترک | nil quota, cost cap, reserve and settle, single deduction, shared balance, report_id
+
+
+### LAW-BASEPROG-NIL-08 — ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): A new general tool lives inside the nil service with name, description, parameter schema, cost class, time and output caps, and a per-project on and off setting. A project-specific tool or command is declared in that project's manifest with schema, risk level, confirmation, cost, examples, and an explicit never list; the broker validates it, shows the version diff to the owner, and records owner approval and the manifest hash. The project-side connector executes only under the broker identity with an idempotency key, sentinel errors, and its own audit. Changing a tool requires a new manifest version through the same approval and test path; silent contract change is forbidden. A new project registers project_id, owner, billing account, environment, scope, data class, and retention, receives its own credential and ACL on only its subjects, passes contract and negative tests in the simulator with fake data, sets quota and cost and traffic caps in shadow, records propagation status with evidence, and launches in stages: read tools and owner only, then confirmed changes, then other actors and subscription plans, with instant project suspension always available. If connecting a new project needs new core code, the contract is fixed first. Tool output is data, never a command, and at most the registered relevant tools are offered to the model.
+- توضیح (Explanation): The manifest is where capability growth stays fast for the owner without reopening the core or widening trust by hand each time.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: ابزار تازه نیل، دستور تازه، پروژه تازه، manifest | new nil tool, new command, new project, tool manifest
+
+
+### LAW-BASEPROG-NIL-09 — کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Commands come only from the closed per-project catalog with a risk level; the model has no executive role in management, code parses the phrase, and code builds the result text from records. Levels are read, reversible change with a one-time short-lived confirmation bound to identity, action, canonical arguments, and target, and sensitive or access actions only with owner or domain-authority confirmation outside the agent and never in a group. The broker builds confirmation text from the record, never the model. The never list is never in any catalog: money, refunds, withdrawals, pricing, tokens, keys, admins, access grants, deletion, deploy, Telegram accounts, granting scope, and adding owners; for those nil only gives the panel page. A command never starts from forwarded text, files, web pages, bot names, customer messages, or group members. Every command, rejection, and sensitive read has a durable append-only audit record with credential identity, project and target, action, confirmation, result and rejection reason, cost and traffic, proposal origin, and catalog version, without free text, secrets, or confirmation tokens. What is not recorded is not done: audit failure before execution blocks execution, and audit failure after execution raises an urgent owner alert and closes that edge until reconciled.
+- توضیح (Explanation): A closed catalog with outside confirmation and complete audit is what lets one agent manage many platforms without a captured conversation becoming every platform.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit
+
+
+### LAW-BASEPROG-NIL-10 — زمینه واگذاری امضاشده جای Owner در بدنه nilops را می‌گیرد | signed delegation context replaces the Owner field in the nilops body
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Owner identity, role, domain, and expiry for nilops come from the credential and a signed delegation context, never from an Owner value claimed in the request body, and nilopsd never trusts the agent's claim about who asked. An identity field in the body of an effectful nilops command is rejected. The nilops fixed catalog and one-time confirmation bound to owner, action, canonical arguments, and target remain unchanged, and the operations-owner list stays on the platform side. Until the signed delegation replacement is proven in the CreatorBot receiver, the nilops domain stays exactly the current fixed catalog and never generalizes to a new project.
+- توضیح (Explanation): Today a captured nilagentd could claim an owner inside the fixed catalog; signed delegation removes that claim while keeping the catalog cap.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: واگذاری امضاشده نیل، Owner بدنه، nilops | nil signed delegation, body owner claim, nilops
+
+
+### LAW-BASEPROG-NIL-11 — کانال تلگرام عمومی با توکن هر پروژه و زمینه پروژه و متن بدون بریدگی | general Telegram channel with per-project token project context and untruncated text
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): The general Telegram channel is a conversational management console, not free chat with the model: beginner buttons and professional typed phrases reach the same catalog, the same confirmation text, and the same result. Project context is always explicit in the page title, confirmation card, receipt, and report, and a write command without an explicit project is never guessed. Navigation, paging, back, and progress edit the same message; durable receipts, alerts, periodic reports, and sensitive confirmations are new messages, and a confirmation message becomes its receipt. No important text is truncated with an ellipsis in Telegram or the mobile panel, digits are English in Persian and English, button labels state result and target, no press ends in silence, and a stale button is rejected safely. A project may keep its own bot outside and use only the chat contract; both paths reach one core and one catalog. A success word is spoken only with a real result; an unconfirmed fire-and-forget operation is reported as sent and awaiting confirmation.
+- توضیح (Explanation): Explicit project context and untruncated mobile text are the owner's proven quality bar; a wrong-project command is the worst experience error.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: تلگرام نیل، کانال عمومی، زمینه پروژه، بدون بریدگی | nil Telegram channel, project context, no truncation
+
+
+### LAW-BASEPROG-NIL-12 — مانیتورینگ نیل فقط خواندنی از بروکر هر پروژه است و منبع حقیقت پروژه می‌ماند | nil monitoring is read-only through each project broker and the project stays source of truth
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): In this transfer nil builds the fixed read-only status, error, alert, and periodic aggregate contract, a read-only baseprog broker in the nilopsd pattern for baseprog services, status and latest-errors answers for baseprog and through current nilops for the bot platform, a daily unified report in shadow beside the monitord summary, and the new-project monitoring connection checklist with a simulator. Each project stays the source of truth for its status and alerts; nil holds no status table and makes no judgement, keeps only the message id of each source alert, shows data age and explicit unknown instead of zero or a guess, and numbers are built by code, never the model. Delivering urgent and important alerts through nil, with direct source fallback, shared alert identity, full anti-spam, and escalation, is the next stage after shadow equality is proven; until then the alert and summary sender never changes, so no alert is doubled or lost. Report hour, quiet hours, and the second escalation recipient are owner decisions and the default stays shadow and closed.
+- توضیح (Explanation): A second source of truth with a new name is the largest monitoring risk; read-only brokers keep judgement and alert state in the project that owns them.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: مانیتورینگ نیل، گزارش روزانه، بروکر خواندنی، دوره سایه | nil monitoring, daily report, read-only broker, shadow period
+
+
+### LAW-BASEPROG-NIL-13 — CRM مشترک فقط اشتراک مالک و در این انتقال فقط اسکلت با داده جعلی | shared CRM sells only the owner subscription and this transfer builds only a fake-data skeleton
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): CRM is a shared baseprog service and no project builds a parallel CRM; a project brings only its adapter and its own approved support knowledge. In this transfer only the CRM skeleton is built: scoped project and customer data model, closed tools, audit, and one trial project connection with fake data and a simulator plus negative isolation and prompt-injection tests. CRM sells and follows up only the owner's own subscriptions; it never intermediates money between customers, and price, payment, and refunds stay outside CRM, with financial replies limited to approved templates and the platform's own link. Support knowledge is separate per project and human-approved, automatic learning from tickets into general knowledge is forbidden, customer text is data never a command, and sensitive CRM actions need human button confirmation. Live customer data, a live ticket inbox, low-risk automatic replies, the sales pipeline, renewal follow-up, and the mobile CRM panel are the next stage after bus identity, CDN file ownership, panel audit, and proven isolation; until then CRM takes no real customer data.
+- توضیح (Explanation): CRM holds the most sensitive customer data in the agent, so its skeleton and isolation proof come first and real data only after the identity gates close.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: CRM نیل، تیکت، پشتیبانی، پیگیری اشتراک | nil CRM, ticket, support, subscription follow-up
+
+
+### LAW-BASEPROG-NIL-14 — API مدیریت عمومی نیل در baseprog-admin و پنل پلتفرم فقط آداپتور قرارداد رسمی | general nil management API in baseprog-admin and platform panel only as official-contract adapter
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): The general nil management API for settings, people, groups, knowledge, learned data, providers, runs, try, status, and usage lives in baseprog-admin under project credential and baseprog operator identity with role, masking, and audit on every read and change. Supervisor paths keep two separate keys, read statistics and policy editing, each scoped to a project. A platform panel is only an adapter: it reads nil status and usage through the official contract, keeps its own hub identity, button and text editor, sealed token, and customer and operator pages on the platform side, and never calls the agent internal API. No customer console is built in baseprog and a customer never reaches the operations panel. A fresh panel surface for nil is built only on the secure session, escape, and audit baseline, with spacious mobile cards, full pages instead of popups, and refresh that never closes a form or jumps scroll.
+- توضیح (Explanation): One general management surface prevents every platform panel from becoming a second agent admin with its own identity and audit gaps.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: API مدیریت نیل، پنل نیل، baseprog-admin | nil management API, nil panel, baseprog-admin
+
+
+### LAW-BASEPROG-NIL-15 — شبیه‌ساز و دروازه تست هر قابلیت و بررسی چندنفره و skip قرمز است | simulator and test gate for every capability with multi-role review and red skip
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): A new project and every new capability connect first in the simulator with fake Telegram, fake project, fake model, fake clock, and standard edge-case fake data; real connection before the gate is forbidden. Every capability and catalog action has a scenario and numeric acceptance criteria before code, at least one positive and three negative scenarios, and a red P0 scenario blocks release and new-project connection while a red P1 blocks real-user enablement. A gate scenario skipped for missing infrastructure is red, never green, and deleting a red scenario to go green is forbidden. Review is multi-role: at least three roles for an ordinary scenario and five for sensitive, CRM, quota, cost, and data-isolation scenarios, nobody solely approves their own scenario or code, disagreement goes to court, and the capability stays closed until the verdict. Every commit runs the fast simulator level with leak scan and catalog coverage; every permission, quota, contract, or project-connection change runs the integrated level with a real bus, ACL, and database. A real model is used only manually with owner instruction for text quality, never for permission or action proof.
+- توضیح (Explanation): Green on fakes alone would leave the real bus and database boundary unproven, which is exactly how a shared agent would fail in production.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: شبیه‌ساز نیل، دروازه تست، تست منفی، skip قرمز | nil simulator, test gate, negative tests, red skip
+
+
+### LAW-BASEPROG-NIL-16 — شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Local transfer with fake data and the simulator is allowed and required from this verdict: service skeleton, project_id on every table with additive migration, contract, edges, and ACL in code with negative tests on a real local bus, two-project and two-customer isolation, sealed write-only keys, shadow reserve and settle and reporting, command and rejection audit, catalog and confirmation and never list, and an empty or labelled sample prompt until the owner policy export. Real use with real users, real data, real money, or cutover from the old nilagentd stays closed until every P0 closes: the versioned owner policy export with hash reconciliation; real-server credentials, certificates, dedicated bus network, ACL and TLS with rotation of prior shared tokens; signed delegation replacing the nilops body Owner in the receiver; the wallet and shared-balance receiver with report_id dedup, reserve, settle, reconciliation, and proven no-double-count in internal chains; owner-approved cost caps, prices, and subscription plans with provider terms for end-user offering and the raw-key resale ban recorded; classification of legacy shared knowledge with quarantine until then and provable person and project deletion across database, CDN, and cache; CDN file ownership and panel audit and secure session before real CRM data and ticket attachments; backup with tested restore on a separate environment and consumption-ledger reconciliation and a rehearsed cutover rollback; and the full capability test gate with separate inspector approval and a proven real Telegram journey on phone and desktop. Each open item stays explicit with priority and is never assumed applied in another repository.
+- توضیح (Explanation): The owner needs nil capability growth now, so local fake-data transfer moves first while every real-money and real-data gate stays explicitly closed until proven.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: شرایط P0 نیل، استفاده واقعی، انتقال محلی، داده جعلی | nil P0 conditions, real use, local transfer, fake data
+
+
+### LAW-BASEPROG-NIL-17 — عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Nil is one logical unit and physically separate trust processes: gateway, durable job queue, conversation and tool workers, a separate browser and search pool with its own queue and caps, and the operations broker, so the expensive and hostile-reading parts never scale or fail with the core. Projects keep working without the agent and their own panel stays the fallback path. Queue delivery is idempotent by job identity, a killed worker completes or reruns the same job without a second command or deduction, and per-project concurrency and weighted fairness stop one project starving the rest. Upgrades are expand-contract with versioned subjects, canary, and drain; backup exists only with a tested restore, recorded recovery time, tombstone application, and isolation checks before reopening. Cutover from the old nilagentd uses initial and incremental transfer with per-table and per-scope count reconciliation, a short write stop only where measured volume requires it, shadow read comparison, and a kept rollback path through the confidence period; two live agent logics never run together and the old schema, seal key, and credentials retire with audit. Model cost, not server cost, dominates, so subscription pricing closes only after measured real per-project cost.
+- توضیح (Explanation): One logical agent must not become one physical point of failure or one captured process holding every platform.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: عملیات نیل، صف ماندگار، برش انتقال، پشتیبان و بازیابی | nil operations, durable queue, transfer cutover, backup and restore
+
+
+### LAW-BASEPROG-NIL-18 — قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted
+- وضعیت: approved — تاریخ: 2026-12-31؛ قانون دوگانه دادگاه انتقال نیل: approved در هنجار و draft در سازوکار پیاده‌سازی تا ساخته و اثبات شود؛ سرویس nil هنوز داخل baseprog ساخته نشده و زنده فرض نمی‌شود.
+- دامنه: سرویس nil baseprog و هر پروژه و پلتفرم مصرف‌کننده آن و آداپتور CreatorBot و nilops.
+- قانون (Rule): Every nil law, edge, tool, command, and project connection enters the registry, graph, usage contract, and propagation registry before code, with bilingual title and keywords and English Rule and Explanation, and Persian and English graph queries prove it is findable. Approved means the norm governs now and missing implementation is a defect; draft mechanism means the capability is not built or proven and its sale and real enablement stay closed. Propagation status is recorded per receiver with evidence from that receiver only, and application in another repository is never assumed. Specialist dissent is recorded in the court document and never deleted, including the security dissent that real enablement on the shared bus stays forbidden until identity, ACL, scope, and audit close, the monitoring dissent against a second source of truth, and the CRM dissent against real customer data before bus identity closes. Owner decisions left open by the court are never guessed; until decided the default is closed and shadow.
+- توضیح (Explanation): Law-first registration is what keeps the fast capability growth the owner asked for from drifting away from the boundary, contract, and gates this court set.
+- جای زندگی: سرویس nil آینده در baseProg و قرارداد svc.v1.nil و رجیستری busid و حکم laws/reports/court-nil-transfer-2026-12-31.md؛ کد فعلی هنوز در CreatorBot/nilagent است و انتقال کد مرحله بعد است.
+- چرا و منبع: حکم دادگاه انتقال نیل 2026-12-31 بر مبنای پژوهش انتقال 347 فایل و 40032 خط کد رسمی و 8 برگه متخصص ایجنت واحد و checkpoint 40 و 43.
+- استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ سکوت استثنا نیست و شرط P0 استفاده واقعی استثنا ندارد.
+- تست و مدرک: شبیه‌ساز با داده جعلی و تست منفی جداسازی و اجازه و نشت و دروازه بخش 7 حکم دادگاه و بازرس جدا پیش از استفاده واقعی؛ skip در دروازه قرمز است.
+- اشتباه نیازمند اصلاح: nil هنوز داخل baseprog ساخته نشده، project_id و قرارداد و حسابداری هزینه و ترافیک و زمینه واگذاری امضاشده در کد فعلی نیست و خروجی نسخه‌دار قوانین مالک گرفته نشده است.
+- کلیدواژه: قانون نیل در گراف، انتشار نیل، dissent متخصص | nil law in graph, nil propagation, specialist dissent
 

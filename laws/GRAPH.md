@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 371
-- قانون: 357
+- گره: 389
+- قانون: 375
 - اسکیل: 11
-- یال: 1124
+- یال: 1146
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
@@ -364,6 +364,24 @@
 - `LAW-BASEPROG-ADMIN-19` (law) — نشست امن و دامنه پنل عملیات سطح بالاتر
 - `LAW-BASEPROG-NEWS-22` (law) — ماتریس اجرای مجوز بازنشر خبر
 - `LAW-BASEPROG-CURRENCY-32` (law) — تازه‌سازی ظاهری گیت پول را دور نمی‌زند
+- `LAW-BASEPROG-NIL-01` (law) — نیل ایجنت سرویس مشترک چهاردهم baseprog است و مرز پلتفرم ربات جدا می‌ماند | nil agent is the fourteenth shared baseprog service and the bot-platform boundary stays separate
+- `LAW-BASEPROG-NIL-02` (law) — قرارداد رسمی svc.v1.nil با chat و status و usage و policy و settings | official svc.v1.nil contract with chat status usage policy and settings
+- `LAW-BASEPROG-NIL-03` (law) — هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL
+- `LAW-BASEPROG-NIL-04` (law) — جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine
+- `LAW-BASEPROG-NIL-05` (law) — قوانین سه بخش مالک فقط با خروجی نسخه‌دار زنده منتقل می‌شود و بند حذف‌شده هرگز برنمی‌گردد | owner three-section policy moves only by versioned live export and the deleted clause never returns
+- `LAW-BASEPROG-NIL-06` (law) — کلید ارائه‌دهنده مهرشده و write-only و هرگز به مصرف‌کننده نمی‌رسد | provider key sealed write-only and never reaches the consumer
+- `LAW-BASEPROG-NIL-07` (law) — سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id
+- `LAW-BASEPROG-NIL-08` (law) — ابزار و دستور و پروژه تازه فقط از manifest و رجیستری و دروازه دادگاه | new tool command and project only through manifest registry and court gate
+- `LAW-BASEPROG-NIL-09` (law) — کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command
+- `LAW-BASEPROG-NIL-10` (law) — زمینه واگذاری امضاشده جای Owner در بدنه nilops را می‌گیرد | signed delegation context replaces the Owner field in the nilops body
+- `LAW-BASEPROG-NIL-11` (law) — کانال تلگرام عمومی با توکن هر پروژه و زمینه پروژه و متن بدون بریدگی | general Telegram channel with per-project token project context and untruncated text
+- `LAW-BASEPROG-NIL-12` (law) — مانیتورینگ نیل فقط خواندنی از بروکر هر پروژه است و منبع حقیقت پروژه می‌ماند | nil monitoring is read-only through each project broker and the project stays source of truth
+- `LAW-BASEPROG-NIL-13` (law) — CRM مشترک فقط اشتراک مالک و در این انتقال فقط اسکلت با داده جعلی | shared CRM sells only the owner subscription and this transfer builds only a fake-data skeleton
+- `LAW-BASEPROG-NIL-14` (law) — API مدیریت عمومی نیل در baseprog-admin و پنل پلتفرم فقط آداپتور قرارداد رسمی | general nil management API in baseprog-admin and platform panel only as official-contract adapter
+- `LAW-BASEPROG-NIL-15` (law) — شبیه‌ساز و دروازه تست هر قابلیت و بررسی چندنفره و skip قرمز است | simulator and test gate for every capability with multi-role review and red skip
+- `LAW-BASEPROG-NIL-16` (law) — شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data
+- `LAW-BASEPROG-NIL-17` (law) — عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics
+- `LAW-BASEPROG-NIL-18` (law) — قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted
 - `usage-contract` (doc) — سند رسمی قرارداد استفاده از baseprog
 - `version-1` (version) — قوانین نسخه 1
 - `pack-board` (skill) — pack-board
