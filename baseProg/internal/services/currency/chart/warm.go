@@ -126,7 +126,10 @@ func (w *warmer) warm(ctx context.Context, imageURL, caption string) error {
 	endpoint := fmt.Sprintf("%s/bot%s/sendPhoto", w.apiBaseURL, w.token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return err
+		// The raw error carries the endpoint URL, token included
+		// (a control character in the token lands here): never
+		// return or log it (C-P1-09, same rule as telegram/bot.go).
+		return fmt.Errorf("sendPhoto: create request failed")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
@@ -134,25 +137,28 @@ func (w *warmer) warm(ctx context.Context, imageURL, caption string) error {
 	if err != nil {
 		// The token is only ever in the URL, and Go puts the URL in this
 		// error — so it is deliberately not included in what gets logged.
+		// The upload leg was still attempted: record it (below), then
+		// report the failure. Warming stays best-effort for the chart,
+		// but a traffic-record failure is logged explicitly, never
+		// silently dropped and never with the token.
+		w.recordWarmTraffic(ctx, int64(len(form.Encode())), 0)
 		return fmt.Errorf("sendPhoto: request failed")
 	}
 	defer resp.Body.Close()
 
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	// Both legs count on every outcome, not only success: the form
+	// went up and the response came down either way.
+	w.recordWarmTraffic(ctx, int64(len(form.Encode())), int64(len(raw)))
 	var body struct {
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		return fmt.Errorf("sendPhoto: unreadable response (%s)", resp.Status)
 	}
 	if !body.OK {
-		return fmt.Errorf("sendPhoto: %s", strings.ReplaceAll(body.Description, w.token, "[redacted]"))
-	}
-	if w.traffic != nil {
-		_, _ = w.traffic.Record(ctx, traffic.Operation{
-			Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-warm",
-			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalUpload, Bytes: int64(len(form.Encode()))}},
-		})
+		return fmt.Errorf("sendPhoto: %s", w.redact(body.Description))
 	}
 	return nil
 }
@@ -167,5 +173,37 @@ func (s *Service) warmImage(ctx context.Context, q Quote, img Image) {
 	caption := fmt.Sprintf("%s — %s %s", strings.ToUpper(q.Symbol), formatNumber(q.Price), strings.ToUpper(q.Currency))
 	if err := s.warm.warm(ctx, img.URL, caption); err != nil {
 		log.Printf("chart: could not warm %s (%v) — its first preview may not render", q.Symbol, err)
+	}
+}
+
+// redact masks the bot token (raw and URL-escaped forms) in any
+// text that could reach an error or a log.
+func (w *warmer) redact(s string) string {
+	if w.token == "" {
+		return s
+	}
+	s = strings.ReplaceAll(s, w.token, "[redacted]")
+	if esc := url.PathEscape(w.token); esc != w.token {
+		s = strings.ReplaceAll(s, esc, "[redacted]")
+	}
+	return s
+}
+
+// recordWarmTraffic records the warm legs in the platform bucket.
+// A record failure does not fail the chart (warming is best-effort)
+// but is always logged explicitly, token-redacted.
+func (w *warmer) recordWarmTraffic(ctx context.Context, upload, download int64) {
+	if w.traffic == nil {
+		return
+	}
+	legs := []traffic.LegBytes{{Leg: traffic.LegExternalUpload, Bytes: upload}}
+	if download > 0 {
+		legs = append(legs, traffic.LegBytes{Leg: traffic.LegExternalDownload, Bytes: download})
+	}
+	if _, err := w.traffic.Record(ctx, traffic.Operation{
+		Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-warm",
+		Legs: legs,
+	}); err != nil {
+		log.Printf("chart: record chart-warm traffic: %s", w.redact(err.Error()))
 	}
 }

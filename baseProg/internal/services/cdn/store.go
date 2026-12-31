@@ -66,16 +66,22 @@ type Store struct {
 	dir   string
 	quota int64
 
+	// mu guards only the small in-memory state (quota, in-flight
+	// reservations, source index). It is never held across a file
+	// copy or a directory scan, so a slow streaming upload cannot
+	// block list/get/delete or a chart save (round 2).
 	mu        sync.Mutex
 	index     map[string]Meta // owner+"\x00"+normalized source URL -> meta
 	indexInit bool
+	reserved  map[string]int64 // owner -> bytes reserved by in-flight saves
+	gen       int64            // bumped on every publish/delete; guards quota scans
 }
 
 func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("cdn: create storage dir: %w", err)
 	}
-	s := &Store{dir: dir, quota: DefaultOwnerQuotaBytes, index: map[string]Meta{}}
+	s := &Store{dir: dir, quota: DefaultOwnerQuotaBytes, index: map[string]Meta{}, reserved: map[string]int64{}}
 	if n, err := s.SweepOrphans(time.Hour); err != nil {
 		log.Printf("cdn: orphan sweep: %v", err)
 	} else if n > 0 {
@@ -179,13 +185,22 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 	if owner == "" {
 		owner = PlatformOwner
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Reserve quota up front when the size is known; the copy
+	// itself runs with no store lock held.
+	reserved := int64(0)
 	if knownSize >= 0 {
-		if err := s.checkQuotaLocked(owner, knownSize); err != nil {
+		if err := s.reserveQuota(owner, knownSize); err != nil {
 			return Meta{}, err
 		}
+		reserved = knownSize
 	}
+	release := func() {
+		if reserved > 0 {
+			s.releaseQuota(owner, reserved)
+			reserved = 0
+		}
+	}
+	defer release()
 	id, err := newID()
 	if err != nil {
 		return Meta{}, err
@@ -198,11 +213,19 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 		return Meta{}, fmt.Errorf("cdn: create shard dir: %w", err)
 	}
 	// Exclusive create: an id collision can never overwrite a file.
+	// The file is invisible to list/get until the meta sidecar is
+	// published, so copying outside the lock exposes nothing.
 	f, err := os.OpenFile(dataPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return Meta{}, fmt.Errorf("cdn: create file: %w", err)
 	}
-	size, copyErr := io.Copy(f, r)
+	// An unknown-size stream is capped at the owner quota while
+	// copying: one file can never grow past the whole quota.
+	copyFrom := r
+	if knownSize < 0 {
+		copyFrom = io.LimitReader(r, s.Quota()+1)
+	}
+	size, copyErr := io.Copy(f, copyFrom)
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil {
 		os.Remove(dataPath)
@@ -211,10 +234,16 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 		}
 		return Meta{}, fmt.Errorf("cdn: write file: %w", closeErr)
 	}
-	if size != knownSize {
-		if err := s.checkQuotaLocked(owner, size); err != nil {
-			os.Remove(dataPath)
-			return Meta{}, err
+	if size != reserved {
+		// Unknown size (or a short/long known stream): claim the
+		// difference atomically before publishing, so concurrent
+		// uploads cannot jointly overshoot the quota.
+		if size > reserved {
+			if err := s.reserveQuota(owner, size-reserved); err != nil {
+				os.Remove(dataPath)
+				return Meta{}, err
+			}
+			reserved = size
 		}
 	}
 	meta := Meta{ID: id, Filename: filename, ContentType: contentType, Size: size,
@@ -229,10 +258,68 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 		return Meta{}, fmt.Errorf("cdn: write meta: %w", err)
 	}
 	if sourceURL != "" {
-		s.ensureIndexLocked()
+		s.ensureIndex()
+		s.mu.Lock()
 		s.index[indexKey(owner, sourceURL)] = meta
+		s.mu.Unlock()
 	}
+	// The reservation is released by the deferred release: until
+	// then used+reserved double-counts this file briefly, which is
+	// conservative (never over-admits).
 	return meta, nil
+}
+
+// reserveQuota atomically claims add bytes of owner's quota against
+// stored bytes plus other in-flight reservations. The directory
+// scan runs outside mu; a generation counter bumped on every
+// publish/delete makes the scan+claim pair atomic in effect: if
+// anything was published or deleted while scanning, the scan is
+// redone instead of claiming against stale used bytes.
+func (s *Store) reserveQuota(owner string, add int64) error {
+	if add < 0 {
+		return fmt.Errorf("cdn: negative reservation")
+	}
+	for {
+		s.mu.Lock()
+		gen := s.gen
+		s.mu.Unlock()
+		files, err := s.scanFiles()
+		if err != nil {
+			return err
+		}
+		var used int64
+		for _, m := range files {
+			if m.EffectiveOwner() == owner {
+				used += m.Size
+			}
+		}
+		s.mu.Lock()
+		if s.gen != gen {
+			s.mu.Unlock()
+			continue
+		}
+		if s.reserved == nil {
+			s.reserved = map[string]int64{}
+		}
+		if used+s.reserved[owner]+add > s.quota {
+			held := used + s.reserved[owner]
+			quota := s.quota
+			s.mu.Unlock()
+			return fmt.Errorf("%w: owner %q uses %d of %d bytes", ErrQuotaExceeded, owner, held, quota)
+		}
+		s.reserved[owner] += add
+		s.mu.Unlock()
+		return nil
+	}
+}
+
+func (s *Store) releaseQuota(owner string, n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reserved[owner] -= n; s.reserved[owner] <= 0 {
+		delete(s.reserved, owner)
+	}
+	s.gen++
 }
 
 func writeFileAtomic(path string, data []byte) error {
@@ -256,31 +343,9 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmpName, path)
 }
 
-// checkQuotaLocked sums the owner's stored bytes. The platform
-// bucket has the same explicit quota; chart churn deletes replaced
-// files, so the cap bounds a runaway platform writer too.
-func (s *Store) checkQuotaLocked(owner string, add int64) error {
-	files, err := s.listLocked()
-	if err != nil {
-		return err
-	}
-	var used int64
-	for _, m := range files {
-		if m.EffectiveOwner() == owner {
-			used += m.Size
-		}
-	}
-	if used+add > s.quota {
-		return fmt.Errorf("%w: owner %q uses %d of %d bytes", ErrQuotaExceeded, owner, used, s.quota)
-	}
-	return nil
-}
-
 // OwnerUsage returns stored bytes for one owner.
 func (s *Store) OwnerUsage(owner string) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	files, err := s.listLocked()
+	files, err := s.scanFiles()
 	if err != nil {
 		return 0, err
 	}
@@ -336,33 +401,48 @@ func (s *Store) GetMetaForOwner(id, owner string) (Meta, error) {
 	return meta, nil
 }
 
-func (s *Store) ensureIndexLocked() {
+// ensureIndex builds the source-URL index once, scanning outside
+// mu so first use cannot stall saves/deletes.
+func (s *Store) ensureIndex() {
+	s.mu.Lock()
+	if s.indexInit {
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	files, err := s.scanFiles()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.indexInit {
 		return
 	}
 	s.indexInit = true
-	files, err := s.listLocked()
 	if err != nil {
 		return
 	}
 	for _, m := range files {
 		if m.SourceURL != "" {
-			s.index[indexKey(m.EffectiveOwner(), m.SourceURL)] = m
+			key := indexKey(m.EffectiveOwner(), m.SourceURL)
+			if _, ok := s.index[key]; !ok {
+				s.index[key] = m
+			}
 		}
 	}
 }
 
 // FindBySourceURLForOwner is the owner-scoped pull-through lookup.
 func (s *Store) FindBySourceURLForOwner(rawURL, owner string) (Meta, bool, error) {
+	s.ensureIndex()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ensureIndexLocked()
 	m, ok := s.index[indexKey(owner, rawURL)]
+	s.mu.Unlock()
 	if !ok {
 		return Meta{}, false, nil
 	}
 	if _, err := s.GetMeta(m.ID); err != nil {
+		s.mu.Lock()
 		delete(s.index, indexKey(owner, rawURL))
+		s.mu.Unlock()
 		return Meta{}, false, nil
 	}
 	return m, true, nil
@@ -394,8 +474,6 @@ func (s *Store) deleteAs(id, owner string, internal bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	meta, merr := s.GetMeta(id)
 	if merr == ErrNotFound {
 		// Idempotent: also clear a lone data orphan for this id.
@@ -408,6 +486,16 @@ func (s *Store) deleteAs(id, owner string, internal bool) (bool, error) {
 	if !internal && meta.EffectiveOwner() != owner {
 		return false, ErrNotFound
 	}
+	// Audit is fail-closed: the audit file is opened for append
+	// BEFORE anything is removed. If it cannot be opened (broken
+	// audit.log, full disk, permissions) the delete is refused
+	// with an explicit error and the file survives — a delete is
+	// never silently unaudited (round 2).
+	audit, err := os.OpenFile(filepath.Join(s.dir, "audit.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return false, fmt.Errorf("cdn: audit delete %s: %w", id, err)
+	}
+	defer audit.Close()
 	// Meta first: a crash leaves a sweepable data orphan, never a
 	// listed file whose bytes are gone.
 	if err := os.Remove(metaPath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -416,17 +504,23 @@ func (s *Store) deleteAs(id, owner string, internal bool) (bool, error) {
 	if err := os.Remove(dataPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("cdn: delete file: %w", err)
 	}
+	s.mu.Lock()
+	s.gen++
 	if meta.SourceURL != "" {
-		s.ensureIndexLocked()
 		delete(s.index, indexKey(meta.EffectiveOwner(), meta.SourceURL))
 	}
-	s.auditDeleteLocked(meta, owner, internal)
+	s.mu.Unlock()
+	if err := writeAuditDelete(audit, meta, owner, internal); err != nil {
+		// The file is gone but the audit write failed after the
+		// pre-open succeeded: say so explicitly, never pretend.
+		return true, fmt.Errorf("cdn: audit delete %s: %w", id, err)
+	}
 	return true, nil
 }
 
-// auditDeleteLocked appends one JSON line per delete; the audit
-// file is never rewritten or truncated by the store.
-func (s *Store) auditDeleteLocked(meta Meta, actor string, internal bool) {
+// writeAuditDelete appends one JSON line per delete and syncs it;
+// the audit file is never rewritten or truncated by the store.
+func writeAuditDelete(f *os.File, meta Meta, actor string, internal bool) error {
 	if actor == "" {
 		actor = PlatformOwner
 	}
@@ -437,22 +531,17 @@ func (s *Store) auditDeleteLocked(meta Meta, actor string, internal bool) {
 	}
 	b, err := json.Marshal(rec)
 	if err != nil {
-		return
+		return err
 	}
-	f, err := os.OpenFile(filepath.Join(s.dir, "audit.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		log.Printf("cdn: audit delete %s: %v", meta.ID, err)
-		return
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		return err
 	}
-	defer f.Close()
-	f.Write(append(b, '\n'))
+	return f.Sync()
 }
 
 // List returns every file newest first (internal/platform view).
 func (s *Store) List() ([]Meta, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.listLocked()
+	return s.scanFiles()
 }
 
 // ListForOwner returns only the caller's files, newest first.
@@ -470,7 +559,10 @@ func (s *Store) ListForOwner(owner string) ([]Meta, error) {
 	return out, nil
 }
 
-func (s *Store) listLocked() ([]Meta, error) {
+// scanFiles reads every meta sidecar. It takes no store lock: a
+// file being copied has no sidecar yet and is simply absent, and a
+// sidecar vanishing mid-scan is skipped.
+func (s *Store) scanFiles() ([]Meta, error) {
 	shards, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil, fmt.Errorf("cdn: list storage dir: %w", err)
@@ -513,8 +605,7 @@ func (s *Store) listLocked() ([]Meta, error) {
 // SweepOrphans removes data files without a sidecar and sidecars
 // without data, older than minAge (a live writer is never swept).
 func (s *Store) SweepOrphans(minAge time.Duration) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// No store lock: minAge is what protects a live writer.
 	shards, err := os.ReadDir(s.dir)
 	if err != nil {
 		return 0, err

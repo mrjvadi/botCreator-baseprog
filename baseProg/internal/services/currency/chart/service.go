@@ -285,7 +285,7 @@ type getResponse struct {
 	// Price freshness is explicit: a stale price is labelled, with
 	// its age, never restamped as fresh (CHART-02).
 	PriceAt         time.Time `json:"price_at,omitempty"`
-	PriceAgeSeconds int64     `json:"price_age_seconds,omitempty"`
+	PriceAgeSeconds *int64    `json:"price_age_seconds,omitempty"`
 	Stale           bool      `json:"stale"`
 	Variant         struct {
 		Currency string `json:"currency,omitempty"`
@@ -355,11 +355,12 @@ func (s *Service) get(ctx context.Context, req []byte) ([]byte, error) {
 		PriceAt:    img.PriceAt,
 		Stale:      img.Stale || priceStale(img.PriceAt, time.Now()),
 	}
-	if !img.PriceAt.IsZero() {
-		resp.PriceAgeSeconds = int64(time.Since(img.PriceAt).Seconds())
-		if resp.PriceAgeSeconds < 0 {
-			resp.PriceAgeSeconds = 0
-		}
+	// Age is present whenever price_at is a real past instant
+	// (including 0 for a just-confirmed price); a future or
+	// unknown price_at is stale and carries no invented age.
+	if !img.PriceAt.IsZero() && !img.PriceAt.After(time.Now()) {
+		age := int64(time.Since(img.PriceAt).Seconds())
+		resp.PriceAgeSeconds = &age
 	}
 	resp.Variant.Currency = v.currency
 	resp.Variant.Lang = v.lang

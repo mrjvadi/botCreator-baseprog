@@ -120,7 +120,7 @@ func TestWave1AccountLease(t *testing.T) {
 	if _, err := s.Reserve("acc-1", "proj-b", 0); !errors.Is(err, ErrSanitizationProof) {
 		t.Fatalf("handover without sanitization err = %v", err)
 	}
-	if err := s.MarkSanitized("acc-1", "proj-b"); err != nil {
+	if err := s.MarkSanitized("acc-1", "proj-b", "operator-1", "test-method", "proof-ref-1"); err != nil {
 		t.Fatal(err)
 	}
 	res, err = s.Reserve("acc-1", "proj-b", 50*time.Millisecond)

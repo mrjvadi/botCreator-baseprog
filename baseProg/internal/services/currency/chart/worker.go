@@ -17,7 +17,15 @@ import (
 const maxPriceAge = 5 * time.Minute
 
 func priceStale(priceAt, now time.Time) bool {
-	return priceAt.IsZero() || now.Sub(priceAt) > maxPriceAge
+	// Zero (unknown), future-dated and older than the cap are all
+	// stale: a future price is invalid, never fresh with age 0.
+	return priceAt.IsZero() || priceAt.After(now) || now.Sub(priceAt) > maxPriceAge
+}
+
+// quoteStale is the full verdict: currency's own stale flag wins
+// even when the instant looks recent.
+func quoteStale(q Quote, now time.Time) bool {
+	return q.Stale || priceStale(q.UpdatedAt, now)
 }
 
 // job is one unit of work for the render pool. done is the entry's
@@ -84,7 +92,7 @@ func (s *Service) image(ctx context.Context, v variant) (img Image, cached bool,
 	}
 	e.hits++
 	e.lastHit = time.Now()
-	if e.fresh(s.cfg.CacheTTL, time.Now()) && !priceStale(e.img.PriceAt, time.Now()) {
+	if e.fresh(s.cfg.CacheTTL, time.Now()) && !e.img.Stale && !priceStale(e.img.PriceAt, time.Now()) {
 		img = e.img
 		s.reg.mu.Unlock()
 		for _, dead := range evicted {
@@ -140,7 +148,7 @@ func (s *Service) dispatch(ctx context.Context, j job) {
 	select {
 	case s.priority <- j:
 	default:
-		s.recordErr(j.v, fmt.Errorf("%w: chart render capacity reached", core.ErrBadRequest))
+		s.recordErr(j, fmt.Errorf("%w: chart render capacity reached", core.ErrBadRequest))
 		s.finish(j.v, j.done)
 	}
 }
@@ -195,7 +203,7 @@ func (s *Service) run(ctx context.Context, j job) {
 
 	q, err := s.feed.quote(ctx, j.v)
 	if err != nil {
-		s.recordErr(j.v, err)
+		s.recordErr(j, err)
 		return
 	}
 
@@ -205,8 +213,15 @@ func (s *Service) run(ctx context.Context, j job) {
 	// Re-stamp it instead of producing a byte-identical PNG, and publish
 	// nothing — no chart was updated.
 	s.reg.mu.Lock()
-	e := s.reg.entryLocked(j.v)
-	if e.img.Valid() && e.img.Price == q.Price && e.img.Currency == q.Currency && !priceStale(q.UpdatedAt, time.Now()) {
+	// Identity guard: an invalidate since dispatch removed the
+	// entry; never resurrect it (P2-13). The captured entry still
+	// serves the waiting caller.
+	e, registered := s.reg.entries[j.v.key()]
+	if !registered || (j.entry != nil && e != j.entry) {
+		e = j.entry
+		registered = false
+	}
+	if e != nil && e.img.Valid() && e.img.Price == q.Price && e.img.Currency == q.Currency && !quoteStale(q, time.Now()) {
 		e.img.RenderedAt = time.Now()
 		e.img.PriceAt = q.UpdatedAt
 		e.img.Stale = false
@@ -214,16 +229,19 @@ func (s *Service) run(ctx context.Context, j job) {
 		s.reg.mu.Unlock()
 		return
 	}
-	previous := e.img
+	var previous Image
+	if e != nil {
+		previous = e.img
+	}
 	s.reg.mu.Unlock()
 
 	png, err := s.renderPNG(ctx, q)
 	if err != nil {
-		s.recordErr(j.v, err)
+		s.recordErr(j, err)
 		return
 	}
 	if s.saveFile == nil {
-		s.recordErr(j.v, errors.New("chart: no CDN store configured — cannot publish an image URL"))
+		s.recordErr(j, errors.New("chart: no CDN store configured — cannot publish an image URL"))
 		return
 	}
 
@@ -234,7 +252,7 @@ func (s *Service) run(ctx context.Context, j job) {
 	name := fmt.Sprintf("%s-%d.png", j.v.symbol, time.Now().UTC().UnixNano())
 	id, url, err := s.saveFile(png, name, "image/png", j.v.fileOwner())
 	if err != nil {
-		s.recordErr(j.v, fmt.Errorf("chart: upload %s: %w", j.v.statsKey(), err))
+		s.recordErr(j, fmt.Errorf("chart: upload %s: %w", j.v.statsKey(), err))
 		return
 	}
 
@@ -253,7 +271,7 @@ func (s *Service) run(ctx context.Context, j job) {
 		RenderedAt: time.Now(),
 		Owner:      j.v.fileOwner(),
 		PriceAt:    q.UpdatedAt,
-		Stale:      priceStale(q.UpdatedAt, time.Now()),
+		Stale:      quoteStale(q, time.Now()),
 	}
 	// Warmed BEFORE the image is published as ready, not after. A caller
 	// waiting on this render will use the URL within a second or two, and
@@ -358,9 +376,20 @@ func (s *Service) sweepRetired(now time.Time) {
 	}
 }
 
-func (s *Service) recordErr(v variant, err error) {
-	log.Printf("chart: %s: %v", v.statsKey(), err)
+// recordErr records a render failure on the job's own entry only.
+// After an invalidate the entry is gone from the registry and must
+// stay gone (P2-13): the error lands on the captured entry for the
+// waiting caller, never on a resurrected registry entry that stats
+// and the hot set would then report.
+func (s *Service) recordErr(j job, err error) {
+	log.Printf("chart: %s: %v", j.v.statsKey(), err)
 	s.reg.mu.Lock()
-	s.reg.entryLocked(v).lastErr = err
-	s.reg.mu.Unlock()
+	defer s.reg.mu.Unlock()
+	if current, ok := s.reg.entries[j.v.key()]; ok && (j.entry == nil || current == j.entry) {
+		current.lastErr = err
+		return
+	}
+	if j.entry != nil {
+		j.entry.lastErr = err
+	}
 }

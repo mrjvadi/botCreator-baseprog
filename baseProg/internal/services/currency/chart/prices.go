@@ -76,13 +76,16 @@ func (f *priceFeed) subscribe(sub Subscriber) (func(), error) {
 	}
 	return sub(subjectCurrencyPriceChangedV1, func(data []byte) {
 		var ev struct {
-			Symbol        string    `json:"symbol"`
-			Label         string    `json:"label"`
-			Price         float64   `json:"price"`
-			PreviousPrice float64   `json:"previous_price"`
-			Currency      string    `json:"currency"`
-			OccurredAt    time.Time `json:"occurred_at"`
-			History       []Candle  `json:"history"`
+			Symbol             string    `json:"symbol"`
+			Label              string    `json:"label"`
+			Price              float64   `json:"price"`
+			PreviousPrice      float64   `json:"previous_price"`
+			Currency           string    `json:"currency"`
+			OccurredAt         time.Time `json:"occurred_at"`
+			EffectiveUpdatedAt string    `json:"effective_updated_at"`
+			AgeSeconds         *int64    `json:"age_seconds"`
+			Stale              bool      `json:"stale"`
+			History            []Candle  `json:"history"`
 		}
 		if err := json.Unmarshal(data, &ev); err != nil || ev.Symbol == "" {
 			return
@@ -90,13 +93,18 @@ func (f *priceFeed) subscribe(sub Subscriber) (func(), error) {
 		if !validQuote(ev.Price, ev.Label, ev.History) {
 			return
 		}
+		// Freshness is currency's real verdict, not occurred_at
+		// (publish time): a stale price republished now is stale.
+		priceAt, age, stale := resolveFreshness(ev.EffectiveUpdatedAt, ev.AgeSeconds, ev.Stale, time.Now())
 		q := Quote{
 			Symbol:        normalizeSymbol(ev.Symbol),
 			Label:         ev.Label,
 			Price:         ev.Price,
 			PreviousPrice: ev.PreviousPrice,
 			Currency:      ev.Currency,
-			UpdatedAt:     ev.OccurredAt,
+			UpdatedAt:     priceAt,
+			AgeSeconds:    age,
+			Stale:         stale,
 			History:       ev.History,
 		}
 		f.store(q)
@@ -242,19 +250,20 @@ func (f *priceFeed) fetch(ctx context.Context, v variant) (Quote, error) {
 	if err != nil {
 		return Quote{}, fmt.Errorf("chart: price lookup for %q: %w", symbol, err)
 	}
-	// updated_at is decoded as a string, not a time.Time, because the
-	// currency service's /symbol endpoint does not send an instant: it
-	// sends a bare wall clock ("2026-09-17 00:00:00") whose zone depends
-	// on which upstream produced the quote (Tehran for tgju, the
-	// process's own zone for everything else — see that service's
-	// quality.go). Decoding it as time.Time made every price lookup fail
-	// outright on a field the chart only uses for a footer.
+	// updated_at is a bare zone-less wall clock ("2026-09-17
+	// 00:00:00"), never an instant, and is not used for freshness.
+	// Currency's real freshness is effective_updated_at (RFC3339
+	// UTC) plus age_seconds (null = unknown) plus stale; chart
+	// reads exactly that shape (C-P1-05 round 2).
 	var sym struct {
-		Symbol    string  `json:"symbol"`
-		Label     string  `json:"label"`
-		Price     float64 `json:"price"`
-		Currency  string  `json:"currency"`
-		UpdatedAt string  `json:"updated_at"`
+		Symbol             string  `json:"symbol"`
+		Label              string  `json:"label"`
+		Price              float64 `json:"price"`
+		Currency           string  `json:"currency"`
+		UpdatedAt          string  `json:"updated_at"`
+		EffectiveUpdatedAt string  `json:"effective_updated_at"`
+		AgeSeconds         *int64  `json:"age_seconds"`
+		Stale              bool    `json:"stale"`
 	}
 	if err := json.Unmarshal(raw, &sym); err != nil {
 		return Quote{}, fmt.Errorf("chart: price lookup for %q: %w", symbol, err)
@@ -285,12 +294,15 @@ func (f *priceFeed) fetch(ctx context.Context, v variant) (Quote, error) {
 		// translating the whole catalog could promise.
 		label = v.title
 	}
+	priceAt, age, stale := resolveFreshness(sym.EffectiveUpdatedAt, sym.AgeSeconds, sym.Stale, time.Now())
 	q := Quote{
-		Symbol:    normalizeSymbol(sym.Symbol),
-		Label:     label,
-		Price:     sym.Price,
-		Currency:  sym.Currency,
-		UpdatedAt: parseQuoteTime(sym.UpdatedAt),
+		Symbol:     normalizeSymbol(sym.Symbol),
+		Label:      label,
+		Price:      sym.Price,
+		Currency:   sym.Currency,
+		UpdatedAt:  priceAt,
+		AgeSeconds: age,
+		Stale:      stale,
 	}
 	// The currency service's history endpoint takes no currency parameter
 	// at all — it always answers in the symbol's native unit — so history
@@ -342,6 +354,40 @@ func (f *priceFeed) fetch(ctx context.Context, v variant) (Quote, error) {
 		q.PreviousPrice = q.History[0].Close
 	}
 	return q, nil
+}
+
+// resolveFreshness turns currency's real freshness fields into
+// price_at/age/stale. Rules: age_seconds (when present and >= 0)
+// anchors price_at at now-age; effective_updated_at must agree
+// with it (within 2 minutes) or the quote is invalid-stale; with
+// no age, a parseable effective instant in the past anchors it; a
+// future instant, a negative age, an unparseable effective stamp
+// with no age, or no freshness fields at all is stale with no
+// guessed age. Currency's own stale=true always wins, and age
+// beyond the 5-minute cap is stale even if the flag says otherwise.
+func resolveFreshness(effective string, age *int64, stale bool, now time.Time) (time.Time, *int64, bool) {
+	now = now.UTC()
+	eff := parseQuoteTime(effective)
+	if age != nil {
+		if *age < 0 {
+			return time.Time{}, nil, true
+		}
+		priceAt := now.Add(-time.Duration(*age) * time.Second)
+		if effective != "" {
+			if eff.IsZero() || eff.After(now) || eff.Sub(priceAt) > 2*time.Minute || priceAt.Sub(eff) > 2*time.Minute {
+				return priceAt, age, true
+			}
+		}
+		return priceAt, age, stale || *age > int64(maxPriceAge/time.Second)
+	}
+	if !eff.IsZero() {
+		if eff.After(now) {
+			return eff, nil, true
+		}
+		computed := int64(now.Sub(eff).Seconds())
+		return eff, &computed, stale || computed > int64(maxPriceAge/time.Second)
+	}
+	return time.Time{}, nil, true
 }
 
 // parseQuoteTime accepts only a real instant. A zone-less wall clock is

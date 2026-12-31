@@ -1595,7 +1595,7 @@
       "title": "مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد",
       "title_fa": "مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد",
       "title_en": "",
-      "keywords": "مالکیت فایل cdn، حذف فقط مالک، quota ذخیره مالک، فایل بی‌مالک legacy | cdn file ownership, owner only delete list get, storage quota per owner, legacy unowned file",
+      "keywords": "مالکیت فایل cdn، حذف فقط مالک، quota ذخیره مالک، فایل بی‌مالک legacy، حسابرسی حذف، حذف fail-closed | cdn file ownership, owner only delete list get, storage quota per owner, legacy unowned file, delete audit, fail-closed delete",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1625,7 +1625,7 @@
       "title": "کش کوتاه و تک‌رندری هم‌زمان (singleflight)",
       "title_fa": "کش کوتاه و تک‌رندری هم‌زمان (singleflight)",
       "title_en": "",
-      "keywords": "کش، تک‌رندر، تصویر کهنه، cache ttl, singleflight, stale fallback",
+      "keywords": "کش، تک‌رندر، تصویر کهنه، قیمت کهنه chart، تازگی واقعی قیمت، سن قیمت | cache ttl, singleflight, stale fallback, stale price chart, price freshness, effective_updated_at, age_seconds",
       "status": "approved",
       "source": "LAWS.md"
     },

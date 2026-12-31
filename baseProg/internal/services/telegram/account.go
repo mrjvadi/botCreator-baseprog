@@ -38,15 +38,18 @@ const (
 )
 
 type accountRecord struct {
-	id           string
-	sealed       []byte // AES-GCM sealed credential/session, never plaintext
-	testOnly     bool
-	state        leaseState
-	holder       string // credential owner of the lease holder
-	leaseStart   time.Time
-	leaseEnd     time.Time // zero = exclusive until release
-	sanitizedFor string    // holder the session was sanitized for
-	everLeased   bool
+	id             string
+	sealed         []byte // AES-GCM sealed credential/session, never plaintext
+	testOnly       bool
+	state          leaseState
+	holder         string // credential owner of the lease holder
+	leaseStart     time.Time
+	leaseEnd       time.Time // zero = exclusive until release
+	sanitizedFor   string    // holder the session was sanitized for
+	sanitizeActor  string    // who performed the sanitization
+	sanitizeMethod string    // approved method used (owner decision 2)
+	sanitizeProof  string    // proof reference recorded for the audit
+	everLeased     bool
 }
 
 // LeaseResult is the only consumer-visible outcome: no credential,
@@ -64,6 +67,11 @@ type auditEntry struct {
 	AccountID string
 	Action    string // register|reserve|deliver|renew|cancel|expire|release|sanitize
 	Holder    string
+	// Sanitize-only: who did it, by which method, with what proof
+	// reference. A bare flag is not sanitization evidence.
+	Actor  string
+	Method string
+	Proof  string
 }
 
 type accountSection struct {
@@ -153,6 +161,7 @@ func (s *accountSection) expireLocked(rec *accountRecord) {
 	if rec.state != leaseFree && !rec.leaseEnd.IsZero() && !s.now().Before(rec.leaseEnd) {
 		holder := rec.holder
 		rec.state, rec.holder, rec.sanitizedFor = leaseFree, "", ""
+		rec.sanitizeActor, rec.sanitizeMethod, rec.sanitizeProof = "", "", ""
 		rec.leaseStart, rec.leaseEnd = time.Time{}, time.Time{}
 		s.auditLocked(rec.id, "expire", holder)
 	}
@@ -163,6 +172,11 @@ func (s *accountSection) expireLocked(rec *accountRecord) {
 // request is rejected by default until the owner decides reject vs
 // queue. duration zero = exclusive until release; positive = timed.
 func (s *accountSection) Reserve(id, holder string, duration time.Duration) (LeaseResult, error) {
+	if duration < 0 {
+		// A negative duration is invalid, never an endless
+		// exclusive lease (round 2).
+		return LeaseResult{}, fmt.Errorf("%w: lease duration must not be negative", ErrInvalidTransition)
+	}
 	if holder == "" {
 		return LeaseResult{}, fmt.Errorf("%w: holder identity required", ErrInvalidTransition)
 	}
@@ -245,6 +259,8 @@ func (s *accountSection) Release(id, holder string, operator bool) error {
 	}
 	prev := rec.holder
 	rec.state, rec.holder, rec.sanitizedFor = leaseFree, "", ""
+	rec.sanitizeActor, rec.sanitizeMethod, rec.sanitizeProof = "", "", ""
+	rec.sanitizeActor, rec.sanitizeMethod, rec.sanitizeProof = "", "", ""
 	rec.leaseStart, rec.leaseEnd = time.Time{}, time.Time{}
 	s.auditLocked(id, "release", prev)
 	return nil
@@ -269,9 +285,14 @@ func (s *accountSection) Cancel(id, holder string) error {
 }
 
 // MarkSanitized records that the session was sanitized for the next
-// holder by the approved method. The method itself is owner
-// decision 2; without this record handover is refused.
-func (s *accountSection) MarkSanitized(id, nextHolder string) error {
+// holder. Actor, method and proof reference are all mandatory and
+// audited: without them there is no sanitization record and the
+// handover stays refused. The method itself is owner decision 2;
+// this core only refuses to record an unattributed claim.
+func (s *accountSection) MarkSanitized(id, nextHolder, actor, method, proof string) error {
+	if nextHolder == "" || actor == "" || method == "" || proof == "" {
+		return fmt.Errorf("%w: sanitize requires next holder, actor, method and proof", ErrSanitizationProof)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.accounts[id]
@@ -283,7 +304,11 @@ func (s *accountSection) MarkSanitized(id, nextHolder string) error {
 		return ErrLeaseHeld
 	}
 	rec.sanitizedFor = nextHolder
-	s.auditLocked(id, "sanitize", nextHolder)
+	rec.sanitizeActor, rec.sanitizeMethod, rec.sanitizeProof = actor, method, proof
+	s.audit = append(s.audit, auditEntry{
+		At: s.now().UTC(), AccountID: id, Action: "sanitize", Holder: nextHolder,
+		Actor: actor, Method: method, Proof: proof,
+	})
 	return nil
 }
 

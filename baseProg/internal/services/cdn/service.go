@@ -37,8 +37,20 @@ type Service struct {
 	maxFetchBytes int64
 
 	fetchMu    sync.Mutex
-	fetchLocks map[string]*sync.Mutex
+	fetchLocks map[string]*fetchLockEntry
 }
+
+// fetchLockEntry is one in-flight pull-through key. Entries are
+// reference-counted and removed when the last user releases, so
+// the map is bounded by concurrent fetches, never by history.
+type fetchLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// maxFetchLocks caps concurrent distinct pull-through keys; beyond
+// it a fetch is rejected explicitly instead of growing the map.
+const maxFetchLocks = 1024
 
 // pullThroughTTL bounds how long a cached external copy is served
 // before a fresh fetch, until the owner decides retention policy.
@@ -62,7 +74,7 @@ func New(cfg Config) *Service {
 		fetcher:       safehttp.NewClient(safehttp.Config{Timeout: cfg.FetchTimeout, UserAgent: "BaseProgCDN/1.0"}),
 		publicBaseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
 		maxFetchBytes: int64(cfg.MaxUploadMB) << 20,
-		fetchLocks:    map[string]*sync.Mutex{},
+		fetchLocks:    map[string]*fetchLockEntry{},
 	}
 }
 
@@ -210,18 +222,36 @@ func (s *Service) delete(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(map[string]any{"deleted": true, "id": body.ID})
 }
 
-func (s *Service) fetchLock(key string) *sync.Mutex {
+// acquireFetchLock locks key's entry and returns its release.
+// ok=false means the concurrent-key cap is reached: an explicit
+// rejection, never an unbounded map.
+func (s *Service) acquireFetchLock(key string) (release func(), ok bool) {
 	s.fetchMu.Lock()
-	defer s.fetchMu.Unlock()
 	if s.fetchLocks == nil {
-		s.fetchLocks = map[string]*sync.Mutex{}
+		s.fetchLocks = map[string]*fetchLockEntry{}
 	}
-	m, ok := s.fetchLocks[key]
-	if !ok {
-		m = &sync.Mutex{}
-		s.fetchLocks[key] = m
+	entry, exists := s.fetchLocks[key]
+	if !exists {
+		if len(s.fetchLocks) >= maxFetchLocks {
+			s.fetchMu.Unlock()
+			return nil, false
+		}
+		entry = &fetchLockEntry{}
+		s.fetchLocks[key] = entry
 	}
-	return m
+	entry.refs++
+	s.fetchMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.fetchMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(s.fetchLocks, key)
+		}
+		s.fetchMu.Unlock()
+	}, true
 }
 
 // fetchExternal is the owner-scoped pull-through cache: the same
@@ -241,9 +271,11 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	}
 	owner, keyID := traffic.OwnerFromContext(ctx)
 
-	lock := s.fetchLock(owner + "\x00" + NormalizeSourceURL(body.URL))
-	lock.Lock()
-	defer lock.Unlock()
+	releaseLock, ok := s.acquireFetchLock(owner + "\x00" + NormalizeSourceURL(body.URL))
+	if !ok {
+		return nil, fmt.Errorf("%w: fetch capacity reached", core.ErrBadRequest)
+	}
+	defer releaseLock()
 
 	if existing, ok, err := s.store.FindBySourceURLForOwner(body.URL, owner); err != nil {
 		return nil, err

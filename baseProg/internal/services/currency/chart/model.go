@@ -50,7 +50,13 @@ type Quote struct {
 	PreviousPrice float64   `json:"previous_price"`
 	Currency      string    `json:"currency"`
 	UpdatedAt     time.Time `json:"updated_at"`
-	History       []Candle  `json:"history,omitempty"`
+	// AgeSeconds/Stale are currency's own real freshness verdict
+	// (effective_updated_at/age_seconds/stale on the wire), never
+	// derived from the zone-less updated_at wall clock. nil age =
+	// unknown, which is stale, never a guessed fresh.
+	AgeSeconds *int64   `json:"age_seconds,omitempty"`
+	Stale      bool     `json:"stale,omitempty"`
+	History    []Candle `json:"history,omitempty"`
 }
 
 // Image is one rendered chart as it currently lives on the CDN. FileID is

@@ -61,8 +61,12 @@ func TestWave1StaleAndEventAndOwner(t *testing.T) {
 		if subject == subjectCurrencyHistory {
 			return []byte(`{"history":[{"close":99},{"close":100}]}`), nil
 		}
+		// Real currency shape: zone-less updated_at wall clock,
+		// freshness in effective_updated_at/age_seconds/stale.
+		now := time.Now().UTC()
 		return []byte(`{"symbol":"usd","label":"Dollar","price":2,"currency":"USD","updated_at":"` +
-			time.Now().UTC().Format(time.RFC3339) + `"}`), nil
+			now.Format("2006-01-02 15:04:05") + `","effective_updated_at":"` +
+			now.Add(-5*time.Second).Format(time.RFC3339) + `","age_seconds":5,"stale":false}`), nil
 	}
 	img, _, err := s.image(context.Background(), variant{symbol: "usd"})
 	if err != nil {

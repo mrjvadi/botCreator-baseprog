@@ -148,18 +148,23 @@ func (s *iconStore) fetch(ctx context.Context, rawURL string) string {
 		return ""
 	}
 	data := resp.Body
+	// The download leg counts on every outcome once bytes arrived,
+	// not only on a usable icon; a record failure is logged
+	// explicitly and the card still renders (with or without icon).
+	if s.traffic != nil && len(data) > 0 {
+		if _, err := s.traffic.Record(ctx, traffic.Operation{
+			Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-icon",
+			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
+		}); err != nil {
+			log.Printf("chart: record chart-icon traffic: %v", err)
+		}
+	}
 	if len(data) == 0 || len(data) > maxIconBytes {
 		return ""
 	}
 	ct := iconContentType(resp.ContentType, data)
 	if ct == "" {
 		return ""
-	}
-	if s.traffic != nil {
-		_, _ = s.traffic.Record(ctx, traffic.Operation{
-			Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-icon",
-			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
-		})
 	}
 	return fmt.Sprintf("data:%s;base64,%s", ct, base64.StdEncoding.EncodeToString(data))
 }
