@@ -164,7 +164,7 @@ func (e *Extractor) allowedByRobots(ctx context.Context, articleURL *url.URL) bo
 	resp, err := e.http.Get(ctx, robotsURL, 512<<10)
 	if err != nil {
 		var statusErr httpStatusError
-		if errors.As(err, &statusErr) && (statusErr.status == 404 || statusErr.status == 410) {
+		if errors.As(err, &statusErr) && (statusErr.Status == 404 || statusErr.Status == 410) {
 			rules := robotsRules{groups: make(map[string][]robotsRule)}
 			e.cacheRobots(origin, rules)
 			return true

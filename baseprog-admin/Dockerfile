@@ -13,8 +13,8 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/admin ./cmd/admin
 
-FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata
+FROM gcr.io/distroless/static-debian12:nonroot
+USER nonroot:nonroot
 WORKDIR /app
 COPY --from=build /out/admin ./admin
 EXPOSE 8091

@@ -69,8 +69,23 @@ func newID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// validID accepts only ids newID mints: exactly 32 lowercase hex chars.
+// Anything else (../, slashes, absolute paths) can never reach the
+// filesystem (LAW-EDGE-09 traversal fix).
+func validID(id string) bool {
+	if len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) paths(id string) (dataPath, metaPath string, err error) {
-	if len(id) < 2 {
+	if !validID(id) {
 		return "", "", fmt.Errorf("cdn: invalid id %q", id)
 	}
 	sub := filepath.Join(s.dir, id[:2])

@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"baseprog/internal/platform/apikeys"
 )
 
 func TestMeteringMiddleware(t *testing.T) {
@@ -16,7 +18,7 @@ func TestMeteringMiddleware(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	h.ServeHTTP(httptest.NewRecorder(), req)
 
-	key := "usage:somekey:currency/keys:" + time.Now().Format("2006-01-02")
+	key := "usage:" + apikeys.HashID("somekey") + ":currency/keys:" + time.Now().Format("2006-01-02")
 	got, err := rdb.Get(req.Context(), key).Int()
 	if err != nil {
 		t.Fatalf("redis get %q: %v", key, err)

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"baseprog/internal/platform/apikeys"
 )
 
 // MeteringMiddleware increments a per-key, per-endpoint, per-day usage
@@ -21,7 +23,7 @@ func MeteringMiddleware(rdb *redis.Client) func(http.Handler) http.Handler {
 			}
 			apiKey := r.Header.Get("X-API-Key")
 			day := time.Now().Format("2006-01-02")
-			meterKey := "usage:" + apiKey + ":" + serviceEndpoint(r.URL.Path) + ":" + day
+			meterKey := "usage:" + apikeys.HashID(apiKey) + ":" + serviceEndpoint(r.URL.Path) + ":" + day
 			rdb.Incr(r.Context(), meterKey)
 		})
 	}

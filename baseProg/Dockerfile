@@ -55,4 +55,6 @@ WORKDIR /app
 COPY --from=build /out/server ./server
 COPY config ./config
 EXPOSE 8090 8095
+RUN adduser -D -u 10001 app && mkdir -p /app/data/cdn && chown -R 10001:10001 /app
+USER 10001:10001
 ENTRYPOINT ["./server"]

@@ -141,6 +141,11 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store) {
 		return
 	}
 	w.Header().Set("Content-Type", meta.ContentType)
+	// LAW-EDGE-09 safe public serving: never sniff, never execute in
+	// this origin, download rather than render active content.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+meta.Filename+"\"")
 	// Immutable: an id is never reused or overwritten (Store.Save always
 	// mints a fresh one), so a client — or Cloudflare's own edge cache —
 	// can cache this response forever without ever needing to revalidate.

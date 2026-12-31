@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"path"
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/safehttp"
 )
 
 // Config combines this service's own typed settings with the runtime
@@ -23,7 +23,7 @@ type Config struct {
 
 type Service struct {
 	store         *Store
-	http          *http.Client
+	fetcher       *safehttp.Client
 	publicBaseURL string
 	maxFetchBytes int64
 }
@@ -38,7 +38,7 @@ func New(cfg Config) *Service {
 	}
 	return &Service{
 		store:         store,
-		http:          &http.Client{Timeout: cfg.FetchTimeout},
+		fetcher:       safehttp.NewClient(safehttp.Config{Timeout: cfg.FetchTimeout, UserAgent: "BaseProgCDN/1.0"}),
 		publicBaseURL: cfg.PublicBaseURL,
 		maxFetchBytes: int64(cfg.MaxUploadMB) << 20,
 	}
@@ -152,33 +152,18 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 		return json.Marshal(s.toResponse(existing))
 	}
 
-	// s.http's own Timeout (cfg.FetchTimeout) bounds this request — no
-	// separate context deadline needed on top of it.
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, body.URL, nil)
+	// SSRF-safe fetch (LAW-EDGE-09): the shared safehttp client blocks
+	// private/reserved targets, credentials, non-standard ports, and
+	// re-validates redirects; limit enforces the size cap.
+	resp, err := s.fetcher.Get(ctx, body.URL, s.maxFetchBytes)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid url: %v", core.ErrBadRequest, err)
+		return nil, fmt.Errorf("%w: fetch: %v", core.ErrBadRequest, err)
 	}
-	resp, err := s.http.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("cdn: fetch %q: %w", body.URL, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("cdn: fetch %q: unexpected status %d", body.URL, resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, s.maxFetchBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("cdn: read %q: %w", body.URL, err)
-	}
-	if int64(len(data)) > s.maxFetchBytes {
-		return nil, fmt.Errorf("%w: %q is larger than the %dMB limit", core.ErrBadRequest, body.URL, s.maxFetchBytes>>20)
-	}
+	data := resp.Body
 	if len(data) == 0 {
 		return nil, fmt.Errorf("%w: %q returned an empty body", core.ErrBadRequest, body.URL)
 	}
-
-	contentType := resp.Header.Get("Content-Type")
+	contentType := resp.ContentType
 	if contentType == "" {
 		contentType = http.DetectContentType(data)
 	}

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"baseprog/internal/platform/apikeys"
 )
 
 var errRateLimited = errors.New("rate limit exceeded")
@@ -34,12 +36,14 @@ func RateLimitMiddleware(rdb *redis.Client, limits PlanLimits) func(http.Handler
 			}
 			ctx := r.Context()
 			apiKey := r.Header.Get("X-API-Key")
-			windowKey := fmt.Sprintf("ratelimit:%s:%d", apiKey, time.Now().Unix()/60)
+			windowKey := fmt.Sprintf("ratelimit:%s:%d", apikeys.HashID(apiKey), time.Now().Unix()/60)
 
 			count, err := rdb.Incr(ctx, windowKey).Result()
 			if err != nil {
-				// Redis hiccup mid-request: fail open, same as rdb == nil.
-				next.ServeHTTP(w, r)
+				// LAW-TENANT-01: quota fails closed, never silently
+				// unlimited, when Redis errors mid-request.
+				w.Header().Set("Retry-After", "60")
+				writeError(w, http.StatusServiceUnavailable, errors.New("quota check unavailable"))
 				return
 			}
 			if count == 1 {

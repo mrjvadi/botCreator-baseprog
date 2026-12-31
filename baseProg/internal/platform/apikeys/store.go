@@ -10,6 +10,8 @@ package apikeys
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strconv"
 	"time"
@@ -19,9 +21,11 @@ import (
 
 var errRedisUnavailable = errors.New("apikeys: redis unavailable")
 
-// Record is one API key's full state, as returned by List.
+// Record is one API key's state, as returned by List. KeyID is the
+// SHA-256 hash of the key (LAW-TOKEN-01): the raw key is shown once at
+// creation and never stored, listed, or logged again.
 type Record struct {
-	Key       string    `json:"key"`
+	KeyID     string    `json:"key_id"`
 	Plan      string    `json:"plan"`
 	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
@@ -29,7 +33,14 @@ type Record struct {
 
 const indexSetKey = "apikeys:index"
 
-func recordKey(key string) string { return "apikeys:" + key }
+// HashID is the only form in which a customer key may appear in Redis
+// key names, indexes, usage/ratelimit counters, lists, or logs.
+func HashID(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+func recordKey(key string) string { return "apikeys:" + HashID(key) }
 
 // Store resolves keys against Redis first, falling back to a static
 // key:plan map (today: the operator's existing API_KEYS env var) only
@@ -62,14 +73,19 @@ func (s *Store) Lookup(key string) (string, bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		fields, err := s.rdb.HGetAll(ctx, recordKey(key)).Result()
-		if err == nil && len(fields) > 0 {
+		if err != nil {
+			// LAW-TOKEN-01 fail-closed: a Redis outage must never revive
+			// a revoked key through the static fallback.
+			return "", false
+		}
+		if len(fields) > 0 {
 			if fields["enabled"] == "0" {
 				return "", false // explicitly revoked — never fall through to the static fallback
 			}
 			return fields["plan"], true
 		}
-		// err != nil (Redis hiccup) or len(fields) == 0 (no such record in
-		// Redis) both fall through to the static fallback below.
+		// len(fields) == 0 (no such record in Redis) falls through to the
+		// static fallback below; a Redis error never does.
 	}
 	plan, ok := s.fallback[key]
 	return plan, ok
@@ -96,7 +112,7 @@ func (s *Store) Create(ctx context.Context, key, plan string) error {
 		return errRedisUnavailable
 	}
 	now := strconv.FormatInt(time.Now().Unix(), 10)
-	return createScript.Run(ctx, s.rdb, []string{recordKey(key), indexSetKey}, plan, now, key).Err()
+	return createScript.Run(ctx, s.rdb, []string{recordKey(key), indexSetKey}, plan, now, HashID(key)).Err()
 }
 
 // revokeScript marks a record disabled without deleting it — see the
@@ -104,6 +120,7 @@ func (s *Store) Create(ctx context.Context, key, plan string) error {
 // static fallback silently re-authorize the same key).
 var revokeScript = redis.NewScript(`
 redis.call('HSET', KEYS[1], 'enabled', '0')
+redis.call('SADD', KEYS[2], ARGV[1])
 return 1
 `)
 
@@ -113,7 +130,7 @@ func (s *Store) Revoke(ctx context.Context, key string) error {
 	if s.rdb == nil {
 		return errRedisUnavailable
 	}
-	return revokeScript.Run(ctx, s.rdb, []string{recordKey(key)}).Err()
+	return revokeScript.Run(ctx, s.rdb, []string{recordKey(key), indexSetKey}, HashID(key)).Err()
 }
 
 // List returns every key Redis knows about (enabled or not). A plain
@@ -133,11 +150,11 @@ func (s *Store) List(ctx context.Context) ([]Record, error) {
 	}
 	out := make([]Record, 0, len(ids))
 	for _, id := range ids {
-		fields, err := s.rdb.HGetAll(ctx, recordKey(id)).Result()
+		fields, err := s.rdb.HGetAll(ctx, "apikeys:"+id).Result() // id is already a HashID
 		if err != nil || len(fields) == 0 {
 			continue // index and record disagree (e.g. a stale index entry) — skip rather than fail the whole list
 		}
-		rec := Record{Key: id, Plan: fields["plan"], Enabled: fields["enabled"] != "0"}
+		rec := Record{KeyID: id, Plan: fields["plan"], Enabled: fields["enabled"] != "0"}
 		if n, err := strconv.ParseInt(fields["created_at"], 10, 64); err == nil {
 			rec.CreatedAt = time.Unix(n, 0).UTC()
 		}

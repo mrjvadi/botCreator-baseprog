@@ -64,7 +64,21 @@ func main() {
 	// Needed in both roles: "worker" publishes agent-originated events to
 	// it, "api" serves NATS requests through it.
 	var nc *nats.Conn
-	if conn, err := nats.Connect(cfg.Infrastructure.NATS.URL, nats.Name("baseprog")); err != nil {
+	natsOpts := []nats.Option{nats.Name("baseprog")}
+	if creds := os.Getenv("NATS_CREDS_FILE"); creds != "" {
+		// LAW-NATS-01/03: authenticated identity (per-service NKey creds
+		// file); the value is a path, never logged.
+		natsOpts = append(natsOpts, nats.UserCredentials(creds))
+	}
+	// LAW-NATS-03: admin.* subjects are fail-closed. They subscribe only
+	// when the operator explicitly enables them AND provides NATS
+	// credentials; an unauthenticated bus can never create/revoke keys,
+	// read config, or pause agents.
+	adminNATS := os.Getenv("BASEPROG_ENABLE_ADMIN_NATS") == "1" && os.Getenv("NATS_CREDS_FILE") != ""
+	if os.Getenv("BASEPROG_ENABLE_ADMIN_NATS") == "1" && !adminNATS {
+		log.Printf("admin nats: disabled — BASEPROG_ENABLE_ADMIN_NATS=1 requires NATS_CREDS_FILE")
+	}
+	if conn, err := nats.Connect(cfg.Infrastructure.NATS.URL, natsOpts...); err != nil {
 		log.Printf("nats: unavailable (%v) — continuing with HTTP only", err)
 	} else {
 		nc = conn
@@ -173,7 +187,7 @@ func main() {
 	// agent is paused — tgju/wallex/tabdeal each have exactly one agent
 	// (tgju-fetcher/wallex-ws/tabdeal-ws), so there's no separate
 	// provider-enabled concept to keep in sync with this.
-	if nc != nil && runAgents {
+	if nc != nil && runAgents && adminNATS {
 		subscribeAdminControl(nc, "admin.trigger", sched.Trigger)
 		subscribeAdminControl(nc, "admin.pause", sched.Pause)
 		subscribeAdminControl(nc, "admin.resume", sched.Resume)
@@ -188,7 +202,7 @@ func main() {
 	// Lookup which needs the static API_KEYS fallback (see httpapi.New).
 	// Available on any role, not just runAgents — key management isn't
 	// tied to agents.
-	if nc != nil {
+	if nc != nil && adminNATS {
 		keysStore := apikeys.NewStore(redisClient, nil)
 		subscribeAdminKeys(nc, keysStore)
 	}
@@ -215,7 +229,7 @@ func main() {
 		"translation": cfg.Services.Translation,
 		"telegram":    cfg.Services.Telegram,
 	}
-	if nc != nil {
+	if nc != nil && adminNATS {
 		subscribeAdminConfig(nc, serviceConfigs)
 	}
 
@@ -429,6 +443,13 @@ func friendlyValue(v reflect.Value) any {
 				continue
 			}
 			fv := friendlyValue(v.Field(i))
+			if isSecretField(f.Name) {
+				// LAW-TOKEN-01: config snapshots never carry secret
+				// values (e.g. CoinMarketCapAPIKey), only *_Env names.
+				if s, ok := fv.(string); ok && s != "" {
+					fv = "[redacted]"
+				}
+			}
 			if f.Anonymous {
 				if embedded, ok := fv.(map[string]any); ok {
 					for k, val := range embedded {
@@ -450,4 +471,18 @@ func friendlyValue(v reflect.Value) any {
 	default:
 		return v.Interface()
 	}
+}
+
+// isSecretField reports whether a config field name holds a secret value
+// (as opposed to a *_Env reference naming where the secret lives).
+func isSecretField(name string) bool {
+	if strings.HasSuffix(name, "Env") {
+		return false
+	}
+	for _, marker := range []string{"APIKey", "Token", "Secret", "Password", "Seed", "PrivateKey"} {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
 }

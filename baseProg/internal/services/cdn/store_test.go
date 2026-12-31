@@ -115,3 +115,27 @@ func TestFindBySourceURL(t *testing.T) {
 		t.Fatal("expected no match for an uncached URL")
 	}
 }
+
+// LAW-EDGE-09: traversal ids never reach the filesystem.
+func TestStoreRejectsTraversalIDs(t *testing.T) {
+	dir := t.TempDir()
+	st, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"../secret", "..%2fsecret", "/etc/passwd", "ab/../../x", "", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"} {
+		if _, _, err := st.Open(id); err == nil {
+			t.Fatalf("Open(%q) accepted", id)
+		}
+		if err := st.Delete(id); err == nil {
+			t.Fatalf("Delete(%q) accepted", id)
+		}
+	}
+	meta, err := st.Save([]byte("x"), "x.txt", "text/plain", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Open(meta.ID); err != nil {
+		t.Fatalf("Open(valid) = %v", err)
+	}
+}

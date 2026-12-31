@@ -32,7 +32,7 @@ func TestSafeHTTPRejectsUnsafeURLs(t *testing.T) {
 	client := newSafeHTTPClient(safeHTTPConfig{Resolver: mapResolver{"private.test": net.ParseIP("127.0.0.1")}})
 	for _, raw := range []string{"file:///etc/passwd", "http://user:pass@example.com/", "http://example.com:8080/", "http://private.test/"} {
 		u, _ := url.Parse(raw)
-		if err := client.validateURL(context.Background(), u); err == nil {
+		if err := client.ValidateURL(context.Background(), u); err == nil {
 			t.Fatalf("validateURL(%q) unexpectedly succeeded", raw)
 		}
 	}

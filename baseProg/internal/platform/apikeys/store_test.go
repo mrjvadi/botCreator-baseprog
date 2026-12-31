@@ -92,15 +92,15 @@ func TestListReflectsCreateAndRevoke(t *testing.T) {
 	}
 	byKey := make(map[string]Record, len(recs))
 	for _, r := range recs {
-		byKey[r.Key] = r
+		byKey[r.KeyID] = r
 	}
-	if !byKey["a"].Enabled || byKey["a"].Plan != "free" {
+	if !byKey[HashID("a")].Enabled || byKey[HashID("a")].Plan != "free" {
 		t.Fatalf("record a = %+v, want enabled/free", byKey["a"])
 	}
-	if byKey["b"].Enabled || byKey["b"].Plan != "pro" {
+	if byKey[HashID("b")].Enabled || byKey[HashID("b")].Plan != "pro" {
 		t.Fatalf("record b = %+v, want disabled/pro", byKey["b"])
 	}
-	if byKey["a"].CreatedAt.IsZero() {
+	if byKey[HashID("a")].CreatedAt.IsZero() {
 		t.Fatal("record a: CreatedAt is zero, want a real timestamp")
 	}
 }
@@ -109,5 +109,63 @@ func TestLookupUnknownKeyNotFound(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 	if _, ok := s.Lookup("nope"); ok {
 		t.Fatal("Lookup(nope) = ok, want not found")
+	}
+}
+
+// LAW-TOKEN-01: raw key never appears in Redis names, index, or List.
+func TestRawKeyNeverStoredOrListed(t *testing.T) {
+	ctx := context.Background()
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	s := NewStore(rdb, nil)
+	if err := s.Create(ctx, "raw-secret-key", "pro"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range mr.Keys() {
+		if k == "apikeys:raw-secret-key" {
+			t.Fatal("raw key in redis key name")
+		}
+	}
+	members, _ := rdb.SMembers(ctx, indexSetKey).Result()
+	for _, m := range members {
+		if m == "raw-secret-key" {
+			t.Fatal("raw key in index")
+		}
+	}
+	recs, err := s.List(ctx)
+	if err != nil || len(recs) != 1 || recs[0].KeyID != HashID("raw-secret-key") {
+		t.Fatalf("List = %+v, %v; want one hashed record", recs, err)
+	}
+}
+
+// LAW-TOKEN-01 fail-closed: Redis error must not revive a fallback key.
+func TestLookupFailsClosedOnRedisError(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: 0})
+	defer rdb.Close()
+	s := NewStore(rdb, map[string]string{"envkey": "pro"})
+	mr.Close() // Redis outage
+	if _, ok := s.Lookup("envkey"); ok {
+		t.Fatal("Lookup during Redis outage = ok, want fail-closed denial")
+	}
+}
+
+// Revoking a fallback-only key writes a tombstone that denies it.
+func TestRevokeFallbackOnlyKeyDenies(t *testing.T) {
+	ctx := context.Background()
+	s := NewStore(newTestRedis(t), map[string]string{"envkey": "pro"})
+	if err := s.Revoke(ctx, "envkey"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Lookup("envkey"); ok {
+		t.Fatal("revoked fallback key still authorized")
 	}
 }

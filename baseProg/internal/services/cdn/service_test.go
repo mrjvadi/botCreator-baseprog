@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"baseprog/internal/core"
+	"baseprog/internal/platform/safehttp"
 )
 
 func testService(t *testing.T) *Service {
@@ -20,7 +21,7 @@ func testService(t *testing.T) *Service {
 	}
 	return &Service{
 		store:         store,
-		http:          &http.Client{Timeout: 5 * time.Second},
+		fetcher:       safehttp.NewClient(safehttp.Config{Timeout: 5 * time.Second, AllowPrivate: true, AllowAnyPort: true}), // tests only
 		publicBaseURL: "https://cdn.ir404.site",
 		maxFetchBytes: 10 << 20,
 	}
@@ -160,6 +161,17 @@ func TestFilenameFromURL(t *testing.T) {
 	for in, want := range cases {
 		if got := filenameFromURL(in); got != want {
 			t.Errorf("filenameFromURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// LAW-EDGE-09: production fetcher rejects SSRF targets.
+func TestFetchExternalRejectsPrivateTargets(t *testing.T) {
+	s := testService(t)
+	s.fetcher = safehttp.NewClient(safehttp.Config{Timeout: 5 * time.Second})
+	for _, u := range []string{"http://127.0.0.1/admin", "http://169.254.169.254/latest/meta-data", "https://user:pass@example.com/x", "file:///etc/passwd"} {
+		if _, err := s.fetchExternal(context.Background(), []byte(`{"url":"`+u+`"}`)); err == nil {
+			t.Fatalf("fetchExternal(%q) accepted, want SSRF rejection", u)
 		}
 	}
 }

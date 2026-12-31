@@ -7,9 +7,11 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
 
 ## قواعد مشترک همه‌ی سرویس‌ها
 
-- **بدون auth روی NATS** — HTTP gateway با هدر `X-API-Key` محافظت
-  می‌شه، ولی NATS فقط برای سرویس‌های داخلی خودتونه؛ هر کلاینتی که به
-  همون NATS وصل بشه می‌تونه request کنه یا subscribe بشه.
+- **auth روی NATS** — HTTP gateway با هدر `X-API-Key` محافظت می‌شه و
+  کلید مشتری فقط به شکل هش SHA-256 ذخیره می‌شه. اتصال NATS با
+  `NATS_CREDS_FILE` هویت می‌گیره و subjectهای `admin.*` فقط وقتی
+  `BASEPROG_ENABLE_ADMIN_NATS=1` و creds هر دو باشند subscribe می‌شوند؛
+  روی باس بی‌هویت هیچ subject ادمینی باز نیست (LAW-NATS-03).
 - **الگوی subject**: `svc.{version}.{service}.{endpoint}` —
   مثلاً `svc.v1.currency.latest`. همیشه request-reply (نه pub/sub) مگر
   رویدادها که زیر `events.{service}.updated` منتشر می‌شن.
@@ -25,7 +27,7 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
   | `404` | کلید/شناسه/نماد پیدا نشد |
   | `500` | خطای داخلی (مثلاً Redis/Mongo/Elasticsearch در دسترس نیست) |
 
-  (`401`/`429` فقط مخصوص HTTP gatewayن — NATS نه auth داره نه rate limit.)
+  (`401`/`429` مخصوص HTTP gatewayن؛ روی NATS هویت با creds و ACL سمت سرور است.)
 
 - **مقیاس‌پذیری**: چند نمونه از یک سرویس (`ROLE=api`) که به یک NATS
   مشترک وصلن، خودکار پشت یک `queue group` (از `nats.go/micro`) بار رو
