@@ -16,7 +16,7 @@ var staticFS embed.FS
 // a valid key in that case, meaning the panel is simply unusable until
 // keys are set, not silently open (same "no configured keys means no
 // one is authorized yet" default as the main gateway).
-func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) *http.ServeMux {
+func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Handler {
 	mux := http.NewServeMux()
 
 	index, err := fs.Sub(staticFS, "static")
@@ -38,12 +38,12 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) *http.Ser
 	mux.Handle("/api/config", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		service := r.URL.Query().Get("service")
 		if service == "" {
-			http.Error(w, `{"error":"?service= is required"}`, http.StatusBadRequest)
+			writeJSONError(w, http.StatusBadRequest, "?service= is required")
 			return
 		}
-		cfg, err := client.GetConfig(service)
+		cfg, err := client.GetConfig(operatorFromContext(r.Context()), service)
 		if err != nil {
-			http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+			writeJSONError(w, http.StatusBadGateway, err.Error())
 			return
 		}
 		writeJSON(w, map[string]any{"service": service, "config": cfg})
@@ -56,25 +56,25 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) *http.Ser
 	mux.Handle("/api/currency/symbols", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			list, err := client.ListSymbols()
+			list, err := client.ListSymbols(operatorFromContext(r.Context()))
 			if err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
 			writeJSON(w, map[string]any{"symbols": list})
 		case http.MethodPost:
 			var rec SymbolRecord
 			if err := json.NewDecoder(r.Body).Decode(&rec); err != nil || rec.Symbol == "" {
-				http.Error(w, `{"error":"invalid symbol record"}`, http.StatusBadRequest)
+				writeJSONError(w, http.StatusBadRequest, "invalid symbol record")
 				return
 			}
-			if err := client.CreateSymbol(rec); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+			if err := client.CreateSymbol(operatorFromContext(r.Context()), rec); err != nil {
+				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
 			writeJSON(w, map[string]any{"created": true, "symbol": rec.Symbol})
 		default:
-			http.Error(w, `{"error":"GET or POST only"}`, http.StatusMethodNotAllowed)
+			writeJSONError(w, http.StatusMethodNotAllowed, "GET or POST only")
 		}
 	})))
 
@@ -85,39 +85,39 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) *http.Ser
 		case http.MethodGet:
 			symbol := r.URL.Query().Get("symbol")
 			if symbol == "" {
-				http.Error(w, `{"error":"?symbol= is required"}`, http.StatusBadRequest)
+				writeJSONError(w, http.StatusBadRequest, "?symbol= is required")
 				return
 			}
-			rec, err := client.GetSymbol(symbol)
+			rec, err := client.GetSymbol(operatorFromContext(r.Context()), symbol)
 			if err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
 			writeJSON(w, rec)
 		case http.MethodPost, http.MethodPut:
 			var rec SymbolRecord
 			if err := json.NewDecoder(r.Body).Decode(&rec); err != nil || rec.Symbol == "" {
-				http.Error(w, `{"error":"invalid symbol record"}`, http.StatusBadRequest)
+				writeJSONError(w, http.StatusBadRequest, "invalid symbol record")
 				return
 			}
-			if err := client.UpdateSymbol(rec); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+			if err := client.UpdateSymbol(operatorFromContext(r.Context()), rec); err != nil {
+				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
 			writeJSON(w, map[string]any{"updated": true, "symbol": rec.Symbol})
 		case http.MethodDelete:
 			symbol := r.URL.Query().Get("symbol")
 			if symbol == "" {
-				http.Error(w, `{"error":"?symbol= is required"}`, http.StatusBadRequest)
+				writeJSONError(w, http.StatusBadRequest, "?symbol= is required")
 				return
 			}
-			if err := client.DeleteSymbol(symbol); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+			if err := client.DeleteSymbol(operatorFromContext(r.Context()), symbol); err != nil {
+				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
 			writeJSON(w, map[string]any{"deleted": true, "symbol": symbol})
 		default:
-			http.Error(w, `{"error":"GET, POST, PUT, or DELETE only"}`, http.StatusMethodNotAllowed)
+			writeJSONError(w, http.StatusMethodNotAllowed, "GET, POST, PUT, or DELETE only")
 		}
 	})))
 
@@ -125,41 +125,101 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) *http.Ser
 	mux.Handle("/api/pause", keys.RequireAPIKey(agentControlHandler("paused", client.Pause)))
 	mux.Handle("/api/resume", keys.RequireAPIKey(agentControlHandler("resumed", client.Resume)))
 
-	mux.Handle("/api/keys", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			recs, err := client.ListKeys()
-			if err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
-				return
+	keysHandler := func(action string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			op := operatorFromContext(r.Context())
+			decode := func() (KeyRequest, bool) {
+				var req KeyRequest
+				r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					writeJSONError(w, http.StatusBadRequest, "invalid body")
+					return req, false
+				}
+				return req, true
 			}
-			writeJSON(w, map[string]any{"keys": recs})
-		case http.MethodPost:
-			var body struct{ Key, Plan string }
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Key == "" || body.Plan == "" {
-				http.Error(w, `{"error":"body must be {\"key\":..,\"plan\":..}"}`, http.StatusBadRequest)
-				return
+			switch action {
+			case "list":
+				if r.Method == http.MethodGet {
+					recs, legacyClosed, err := client.ListKeys(op)
+					if err != nil {
+						writeJSONError(w, http.StatusBadGateway, err.Error())
+						return
+					}
+					writeJSON(w, map[string]any{"keys": recs, "legacy_closed": legacyClosed})
+					return
+				}
+				if r.Method == http.MethodPost {
+					req, ok := decode()
+					if !ok {
+						return
+					}
+					if req.Key == "" || req.Owner == "" || req.Plan == "" || len(req.Scopes) == 0 {
+						writeJSONError(w, http.StatusBadRequest, "key, owner, plan and scopes are required")
+						return
+					}
+					rec, err := client.CreateKey(op, req)
+					if err != nil {
+						writeJSONError(w, http.StatusBadGateway, err.Error())
+						return
+					}
+					// Masked record only — the full key value is never echoed.
+					writeJSON(w, map[string]any{"created": true, "key": rec})
+					return
+				}
+				if r.Method == http.MethodDelete {
+					keyID := r.URL.Query().Get("key_id")
+					if keyID == "" {
+						writeJSONError(w, http.StatusBadRequest, "?key_id= is required")
+						return
+					}
+					rec, err := client.RevokeKey(op, keyID)
+					if err != nil {
+						writeJSONError(w, http.StatusBadGateway, err.Error())
+						return
+					}
+					writeJSON(w, map[string]any{"revoked": true, "key": rec})
+					return
+				}
+				writeJSONError(w, http.StatusMethodNotAllowed, "GET, POST, or DELETE only")
+			case "rotate", "migrate":
+				if r.Method != http.MethodPost {
+					writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
+					return
+				}
+				req, ok := decode()
+				if !ok {
+					return
+				}
+				var rec KeyRecord
+				var err error
+				if action == "rotate" {
+					rec, err = client.RotateKey(op, req)
+				} else {
+					rec, err = client.MigrateKey(op, req)
+				}
+				if err != nil {
+					writeJSONError(w, http.StatusBadGateway, err.Error())
+					return
+				}
+				writeJSON(w, map[string]any{action + "d": true, "key": rec})
+			case "close-legacy":
+				if r.Method != http.MethodPost {
+					writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
+					return
+				}
+				closed, err := client.CloseLegacy(op)
+				if err != nil {
+					writeJSONError(w, http.StatusBadGateway, err.Error())
+					return
+				}
+				writeJSON(w, map[string]any{"legacy_closed": true, "closed_records": closed})
 			}
-			if err := client.CreateKey(body.Key, body.Plan); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
-				return
-			}
-			writeJSON(w, map[string]any{"created": true, "key": body.Key, "plan": body.Plan})
-		case http.MethodDelete:
-			key := r.URL.Query().Get("key")
-			if key == "" {
-				http.Error(w, `{"error":"?key= is required"}`, http.StatusBadRequest)
-				return
-			}
-			if err := client.RevokeKey(key); err != nil {
-				http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
-				return
-			}
-			writeJSON(w, map[string]any{"revoked": true, "key": key})
-		default:
-			http.Error(w, `{"error":"GET, POST, or DELETE only"}`, http.StatusMethodNotAllowed)
 		}
-	})))
+	}
+	mux.Handle("/api/keys", keys.RequireAPIKey(keysHandler("list")))
+	mux.Handle("/api/keys/rotate", keys.RequireAPIKey(keysHandler("rotate")))
+	mux.Handle("/api/keys/migrate", keys.RequireAPIKey(keysHandler("migrate")))
+	mux.Handle("/api/keys/close-legacy", keys.RequireAPIKey(keysHandler("close-legacy")))
 
 	mux.HandleFunc("/api/events", func(w http.ResponseWriter, r *http.Request) {
 		keys.RequireAPIKey(http.HandlerFunc(hub.ServeSSE)).ServeHTTP(w, r)
@@ -169,26 +229,48 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) *http.Ser
 		w.Write([]byte("ok"))
 	})
 
-	return mux
+	return securityHeaders(mux)
+}
+
+// securityHeaders sets CSP and friends on every panel response. The page
+// is a single embedded file with inline script/style, hence unsafe-inline
+// for those two; object/base/frame are locked down and all data rendered
+// into the page is escaped in index.html (no inline handlers with data).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy",
+			"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
 // agentControlHandler is the shared POST {"service":..,"agent":..} ->
 // fire-and-forget-publish shape behind /api/trigger, /api/pause, and
 // /api/resume — they differ only in which Client method they call and
 // what past-tense verb they report back.
-func agentControlHandler(verb string, apply func(service, agent string) error) http.Handler {
+func agentControlHandler(verb string, apply func(operator, service, agent string) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, `{"error":"POST only"}`, http.StatusMethodNotAllowed)
+			writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 			return
 		}
 		var body struct{ Service, Agent string }
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Service == "" || body.Agent == "" {
-			http.Error(w, `{"error":"body must be {\"service\":..,\"agent\":..}"}`, http.StatusBadRequest)
+			writeJSONError(w, http.StatusBadRequest, "body must be {service, agent}")
 			return
 		}
-		if err := apply(body.Service, body.Agent); err != nil {
-			http.Error(w, `{"error":"publish failed: `+err.Error()+`"}`, http.StatusBadGateway)
+		if err := apply(operatorFromContext(r.Context()), body.Service, body.Agent); err != nil {
+			writeJSONError(w, http.StatusBadGateway, "publish failed: "+err.Error())
 			return
 		}
 		// These subjects are fire-and-forget pub/sub (see status.go) —

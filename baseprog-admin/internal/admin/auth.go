@@ -10,6 +10,8 @@
 package admin
 
 import (
+	"context"
+	"crypto/subtle"
 	"net/http"
 	"os"
 	"strings"
@@ -23,9 +25,9 @@ import (
 // keyspaces are never accidentally shared or confused.
 type KeyStore map[string]string
 
-// LoadKeyStore parses ADMIN_API_KEYS="key1:plan1,key2:plan2" — same
-// key:plan format as the gateway's API_KEYS, but its own env var and its
-// own keyspace (see the KeyStore doc comment).
+// LoadKeyStore parses ADMIN_API_KEYS="key1:operator1,key2:operator2".
+// The value is the operator identity used for audit (LAW-BASEPROG-ADMIN-14),
+// not a plan. Its own env var and keyspace (see KeyStore doc comment).
 func LoadKeyStore() KeyStore {
 	store := make(KeyStore)
 	for pair := range strings.SplitSeq(os.Getenv("ADMIN_API_KEYS"), ",") {
@@ -42,22 +44,33 @@ func LoadKeyStore() KeyStore {
 	return store
 }
 
-// RequireAPIKey rejects requests with a missing/unknown X-API-Key.
-// Unlike the main gateway, there's no rate limiting/metering here —
-// this panel is for operators, not customers, and has no Redis of its
-// own to back that with anyway.
+type ctxKeyOperator struct{}
+
+func operatorFromContext(ctx context.Context) string {
+	op, _ := ctx.Value(ctxKeyOperator{}).(string)
+	return op
+}
+
+// RequireAPIKey rejects missing/unknown operator keys (constant-time
+// compare) and puts the operator identity in context. The ?key= form is
+// accepted only for the SSE events route (EventSource cannot set headers);
+// every other route needs the header so keys stay out of URLs/logs.
 func (ks KeyStore) RequireAPIKey(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Header.Get("X-API-Key")
-		if key == "" {
-			if q := r.URL.Query().Get("key"); q != "" {
-				key = q // lets the dashboard's own EventSource (can't set headers) authenticate too
+		if key == "" && r.URL.Path == "/api/events" {
+			key = r.URL.Query().Get("key")
+		}
+		operator := ""
+		for k, v := range ks {
+			if subtle.ConstantTimeCompare([]byte(k), []byte(key)) == 1 && key != "" {
+				operator = v
 			}
 		}
-		if _, ok := ks[key]; key == "" || !ok {
-			http.Error(w, `{"error":"missing or invalid API key"}`, http.StatusUnauthorized)
+		if operator == "" {
+			writeJSONError(w, http.StatusUnauthorized, "missing or invalid API key")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKeyOperator{}, operator)))
 	})
 }

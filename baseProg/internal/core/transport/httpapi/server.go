@@ -56,7 +56,7 @@ func New(addr string, reg *core.Registry) *http.Server {
 			var h http.Handler = handle(ep.Handler)
 			h = MeteringMiddleware(rdb)(h)
 			h = RateLimitMiddleware(rdb, defaultPlanLimits)(h)
-			h = AuthMiddleware(keys)(h)
+			h = AuthMiddlewareScoped(keys, svc.Name(), ep.Name)(h)
 			mux.Handle(pattern, h)
 			log.Printf("http: %s", pattern)
 		}

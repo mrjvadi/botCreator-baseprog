@@ -118,7 +118,11 @@ func main() {
 	var request func(ctx context.Context, subject string, data []byte) ([]byte, error)
 	if nc != nil {
 		request = func(ctx context.Context, subject string, data []byte) ([]byte, error) {
-			msg, err := nc.RequestWithContext(ctx, subject, data)
+			m := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
+			if tok := os.Getenv("BASEPROG_INTERNAL_TOKEN"); tok != "" {
+				m.Header.Set("X-Internal-Token", tok)
+			}
+			msg, err := nc.RequestMsgWithContext(ctx, m)
 			if err != nil {
 				return nil, err
 			}
@@ -187,10 +191,11 @@ func main() {
 	// agent is paused — tgju/wallex/tabdeal each have exactly one agent
 	// (tgju-fetcher/wallex-ws/tabdeal-ws), so there's no separate
 	// provider-enabled concept to keep in sync with this.
+	keysStore := apikeys.NewStore(redisClient, staticAPIKeys())
 	if nc != nil && runAgents && adminNATS {
-		subscribeAdminControl(nc, "admin.trigger", sched.Trigger)
-		subscribeAdminControl(nc, "admin.pause", sched.Pause)
-		subscribeAdminControl(nc, "admin.resume", sched.Resume)
+		subscribeAdminControl(nc, keysStore, "admin.trigger", sched.Trigger)
+		subscribeAdminControl(nc, keysStore, "admin.pause", sched.Pause)
+		subscribeAdminControl(nc, keysStore, "admin.resume", sched.Resume)
 	}
 
 	// admin.keys.* let the admin panel manage the customer gateway's API
@@ -203,7 +208,6 @@ func main() {
 	// Available on any role, not just runAgents — key management isn't
 	// tied to agents.
 	if nc != nil && adminNATS {
-		keysStore := apikeys.NewStore(redisClient, nil)
 		subscribeAdminKeys(nc, keysStore)
 	}
 
@@ -230,7 +234,7 @@ func main() {
 		"telegram":    cfg.Services.Telegram,
 	}
 	if nc != nil && adminNATS {
-		subscribeAdminConfig(nc, serviceConfigs)
+		subscribeAdminConfig(nc, keysStore, serviceConfigs)
 	}
 
 	if !runTransports {
@@ -242,7 +246,7 @@ func main() {
 	}
 
 	if nc != nil {
-		if _, err := natsapi.Start(nc, reg); err != nil {
+		if _, err := natsapi.Start(nc, reg, keysStore); err != nil {
 			log.Fatalf("nats services: %v", err)
 		}
 	}
@@ -298,91 +302,203 @@ func staticAPIKeys() map[string]string {
 	return store
 }
 
-// subscribeAdminControl wires one admin.* control subject to a
-// Scheduler method — Trigger/Pause/Resume all share this exact shape
-// ({"service":..,"agent":..} in, bool "did it apply" out), so this is
-// the one place that decodes the payload and logs an unknown-agent
-// result, instead of repeating that per subject.
-func subscribeAdminControl(nc *nats.Conn, subject string, apply func(service, agent string) bool) {
+// adminAuthorized checks the shared admin token header (env
+// BASEPROG_ADMIN_TOKEN, same value in the panel). Unset token = reject
+// all admin callers, on top of the BASEPROG_ENABLE_ADMIN_NATS+creds gate.
+// Returns the operator identity the panel derived from its own credential.
+func adminAuthorized(m *nats.Msg) (string, bool) {
+	if m.Header == nil || !apikeys.TokenMatches(os.Getenv("BASEPROG_ADMIN_TOKEN"), m.Header.Get("X-Admin-Token")) {
+		return "", false
+	}
+	op := strings.TrimSpace(m.Header.Get("X-Operator-Id"))
+	return op, op != ""
+}
+
+func subscribeAdminControl(nc *nats.Conn, store *apikeys.Store, subject string, apply func(service, agent string) bool) {
 	if _, err := nc.Subscribe(subject, func(m *nats.Msg) {
+		op, ok := adminAuthorized(m)
+		if !ok {
+			log.Printf("%s: rejected unauthorized admin caller", subject)
+			return
+		}
 		var req struct{ Service, Agent string }
 		if err := json.Unmarshal(m.Data, &req); err != nil {
 			log.Printf("%s: bad payload: %v", subject, err)
 			return
 		}
-		if ok := apply(req.Service, req.Agent); !ok {
-			log.Printf("%s: no such agent %s/%s", subject, req.Service, req.Agent)
+		target := req.Service + "/" + req.Agent
+		if err := store.Audit(context.Background(), op, subject, target, "requested"); err != nil {
+			log.Printf("%s: audit unavailable, not applying: %v", subject, err)
+			return
 		}
+		applied := apply(req.Service, req.Agent)
+		result := "applied"
+		if !applied {
+			result = "no_such_agent"
+			log.Printf("%s: no such agent %s", subject, target)
+		}
+		_ = store.Audit(context.Background(), op, subject, target, result)
 	}); err != nil {
 		log.Printf("%s: subscribe failed: %v", subject, err)
 	}
 }
 
-// subscribeAdminKeys wires admin.keys.list/create/revoke to store —
-// unlike subscribeAdminControl's fire-and-forget subjects, these are
-// request-reply: the admin panel needs a real success/error response for
-// a create/revoke action, not just a log line on this side.
+// subscribeAdminKeys wires admin.keys.* — request-reply, masked responses
+// only (LAW-BASEPROG-ADMIN-09): no reply ever contains a full key value,
+// including create/rotate/migrate where the operator supplied the value.
 func subscribeAdminKeys(nc *nats.Conn, store *apikeys.Store) {
 	respond := func(m *nats.Msg, v any) {
 		data, err := json.Marshal(v)
-		if err != nil {
-			return
+		if err == nil {
+			m.Respond(data)
 		}
-		m.Respond(data)
 	}
 	respondErr := func(m *nats.Msg, err error) { respond(m, map[string]string{"error": err.Error()}) }
+	// audited runs one write op: audit-before (abort on failure), op, audit-after.
+	audited := func(m *nats.Msg, action, target string, op func() (any, error)) {
+		operator, ok := adminAuthorized(m)
+		if !ok {
+			respondErr(m, errors.New("unauthorized admin caller"))
+			return
+		}
+		if err := store.Audit(context.Background(), operator, action, target, "requested"); err != nil {
+			respondErr(m, errors.New("audit unavailable"))
+			return
+		}
+		v, err := op()
+		if err != nil {
+			_ = store.Audit(context.Background(), operator, action, target, "error: "+err.Error())
+			respondErr(m, err)
+			return
+		}
+		_ = store.Audit(context.Background(), operator, action, target, "applied")
+		respond(m, v)
+	}
+	sub := func(subject string, h func(*nats.Msg)) {
+		if _, err := nc.Subscribe(subject, h); err != nil {
+			log.Printf("%s: subscribe failed: %v", subject, err)
+		}
+	}
 
-	if _, err := nc.Subscribe("admin.keys.list", func(m *nats.Msg) {
+	sub("admin.keys.list", func(m *nats.Msg) {
+		if _, ok := adminAuthorized(m); !ok {
+			respondErr(m, errors.New("unauthorized admin caller"))
+			return
+		}
 		recs, err := store.List(context.Background())
 		if err != nil {
 			respondErr(m, err)
 			return
 		}
-		respond(m, map[string]any{"keys": recs})
-	}); err != nil {
-		log.Printf("admin.keys.list: subscribe failed: %v", err)
+		if recs == nil {
+			recs = []apikeys.Record{}
+		}
+		respond(m, map[string]any{"keys": recs, "legacy_closed": store.LegacyClosed(context.Background())})
+	})
+
+	type keyReq struct {
+		Key         string   `json:"key"`
+		NewKey      string   `json:"new_key"`
+		LegacyKey   string   `json:"legacy_key"`
+		KeyID       string   `json:"key_id"`
+		Owner       string   `json:"owner"`
+		Plan        string   `json:"plan"`
+		Scopes      []string `json:"scopes"`
+		LegacyUntil int64    `json:"legacy_until"` // unix seconds
+	}
+	parse := func(m *nats.Msg) (keyReq, bool) {
+		var req keyReq
+		if err := json.Unmarshal(m.Data, &req); err != nil {
+			respondErr(m, errors.New("invalid body"))
+			return req, false
+		}
+		return req, true
 	}
 
-	if _, err := nc.Subscribe("admin.keys.create", func(m *nats.Msg) {
-		var req struct{ Key, Plan string }
-		if err := json.Unmarshal(m.Data, &req); err != nil || req.Key == "" || req.Plan == "" {
-			respondErr(m, errors.New(`body must be {"key":..,"plan":..}`))
+	sub("admin.keys.create", func(m *nats.Msg) {
+		req, ok := parse(m)
+		if !ok {
 			return
 		}
-		if err := store.Create(context.Background(), req.Key, req.Plan); err != nil {
-			respondErr(m, err)
-			return
-		}
-		respond(m, map[string]bool{"created": true})
-	}); err != nil {
-		log.Printf("admin.keys.create: subscribe failed: %v", err)
-	}
+		audited(m, "admin.keys.create", apikeys.HashID(req.Key), func() (any, error) {
+			rec, err := store.CreateV2(context.Background(), apikeys.CreateInput{
+				Key: req.Key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+			return map[string]any{"created": true, "key": rec}, err
+		})
+	})
 
-	if _, err := nc.Subscribe("admin.keys.revoke", func(m *nats.Msg) {
-		var req struct{ Key string }
-		if err := json.Unmarshal(m.Data, &req); err != nil || req.Key == "" {
-			respondErr(m, errors.New(`body must be {"key":..}`))
+	sub("admin.keys.revoke", func(m *nats.Msg) {
+		req, ok := parse(m)
+		if !ok {
 			return
 		}
-		if err := store.Revoke(context.Background(), req.Key); err != nil {
-			respondErr(m, err)
+		target := req.KeyID
+		if target == "" && req.Key != "" {
+			target = apikeys.HashID(req.Key)
+		}
+		audited(m, "admin.keys.revoke", target, func() (any, error) {
+			if req.KeyID != "" {
+				rec, err := store.RevokeByID(context.Background(), req.KeyID)
+				return map[string]any{"revoked": true, "key": rec}, err
+			}
+			if req.Key == "" {
+				return nil, errors.New(`body must be {"key_id":..}`)
+			}
+			if err := store.Revoke(context.Background(), req.Key); err != nil {
+				return nil, err
+			}
+			return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, nil
+		})
+	})
+
+	sub("admin.keys.rotate", func(m *nats.Msg) {
+		req, ok := parse(m)
+		if !ok {
 			return
 		}
-		respond(m, map[string]bool{"revoked": true})
-	}); err != nil {
-		log.Printf("admin.keys.revoke: subscribe failed: %v", err)
-	}
+		audited(m, "admin.keys.rotate", req.KeyID, func() (any, error) {
+			rec, err := store.Rotate(context.Background(), req.KeyID, apikeys.CreateInput{
+				Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+			return map[string]any{"rotated": true, "key": rec}, err
+		})
+	})
+
+	sub("admin.keys.migrate", func(m *nats.Msg) {
+		req, ok := parse(m)
+		if !ok {
+			return
+		}
+		audited(m, "admin.keys.migrate", apikeys.HashID(req.LegacyKey), func() (any, error) {
+			rec, err := store.MigrateLegacy(context.Background(), req.LegacyKey,
+				apikeys.CreateInput{Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
+				time.Unix(req.LegacyUntil, 0).UTC())
+			return map[string]any{"migrated": true, "key": rec,
+				"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, err
+		})
+	})
+
+	sub("admin.keys.close-legacy", func(m *nats.Msg) {
+		audited(m, "admin.keys.close-legacy", "legacy", func() (any, error) {
+			closed, err := store.CloseLegacy(context.Background())
+			return map[string]any{"legacy_closed": true, "closed_records": closed}, err
+		})
+	})
 }
 
-// subscribeAdminConfig wires admin.config.get to a lookup over
-// serviceConfigs — one request-reply subject for every service's
-// settings, instead of one per service, since this is a plain read with
-// no service-specific behavior.
-func subscribeAdminConfig(nc *nats.Conn, serviceConfigs map[string]any) {
+func subscribeAdminConfig(nc *nats.Conn, store *apikeys.Store, serviceConfigs map[string]any) {
 	if _, err := nc.Subscribe("admin.config.get", func(m *nats.Msg) {
+		op, ok := adminAuthorized(m)
+		if !ok {
+			m.Respond([]byte(`{"error":"unauthorized admin caller"}`))
+			return
+		}
 		var req struct{ Service string }
 		if err := json.Unmarshal(m.Data, &req); err != nil {
 			m.Respond([]byte(`{"error":"body must be {\"service\":\"..\"}"}`))
+			return
+		}
+		if err := store.Audit(context.Background(), op, "admin.config.get", req.Service, "requested"); err != nil {
+			m.Respond([]byte(`{"error":"audit unavailable"}`))
 			return
 		}
 		v, ok := serviceConfigs[req.Service]
@@ -397,7 +513,8 @@ func subscribeAdminConfig(nc *nats.Conn, serviceConfigs map[string]any) {
 			m.Respond(data)
 			return
 		}
-		m.Respond([]byte(`{"service":"` + req.Service + `","config":` + string(cfgJSON) + `}`))
+		svcJSON, _ := json.Marshal(req.Service)
+		m.Respond([]byte(`{"service":` + string(svcJSON) + `,"config":` + string(cfgJSON) + `}`))
 	}); err != nil {
 		log.Printf("admin.config.get: subscribe failed: %v", err)
 	}

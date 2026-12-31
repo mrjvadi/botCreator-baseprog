@@ -21,10 +21,9 @@ func newTestRedis(t *testing.T) *redis.Client {
 }
 
 func TestCreateThenLookup(t *testing.T) {
-	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
 
-	if err := s.Create(ctx, "newkey", "pro"); err != nil {
+	if err := mustCreate(t, s, "newkey", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	plan, ok := s.Lookup("newkey")
@@ -40,7 +39,7 @@ func TestRevokeDeniesEvenWithMatchingFallback(t *testing.T) {
 	// Redis) — revoking the Redis record must deny it outright, not let
 	// the stale fallback entry silently re-authorize it.
 	s := NewStore(newTestRedis(t), map[string]string{"shared": "free"})
-	if err := s.Create(ctx, "shared", "pro"); err != nil {
+	if err := mustCreate(t, s, "shared", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if err := s.Revoke(ctx, "shared"); err != nil {
@@ -73,10 +72,10 @@ func TestLookupFallsBackWhenRedisUnavailable(t *testing.T) {
 func TestListReflectsCreateAndRevoke(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
-	if err := s.Create(ctx, "a", "free"); err != nil {
+	if err := mustCreate(t, s, "a", "free"); err != nil {
 		t.Fatalf("Create a: %v", err)
 	}
-	if err := s.Create(ctx, "b", "pro"); err != nil {
+	if err := mustCreate(t, s, "b", "pro"); err != nil {
 		t.Fatalf("Create b: %v", err)
 	}
 	if err := s.Revoke(ctx, "b"); err != nil {
@@ -123,7 +122,7 @@ func TestRawKeyNeverStoredOrListed(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	defer rdb.Close()
 	s := NewStore(rdb, nil)
-	if err := s.Create(ctx, "raw-secret-key", "pro"); err != nil {
+	if err := mustCreate(t, s, "raw-secret-key", "pro"); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range mr.Keys() {
@@ -168,4 +167,10 @@ func TestRevokeFallbackOnlyKeyDenies(t *testing.T) {
 	if _, ok := s.Lookup("envkey"); ok {
 		t.Fatal("revoked fallback key still authorized")
 	}
+}
+
+func mustCreate(t *testing.T, s *Store, key, plan string) error {
+	t.Helper()
+	_, err := s.CreateV2(context.Background(), CreateInput{Key: key, Owner: "owner-1", Plan: plan, Scopes: []string{"currency"}})
+	return err
 }

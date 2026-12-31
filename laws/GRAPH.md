@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 301
-- قانون: 289
+- گره: 303
+- قانون: 291
 - اسکیل: 9
-- یال: 878
+- یال: 884
 
 ## گره‌ها
 - `LAW-BASEPROG-CORE-01` (law) — قرارداد سرویس و endpoint یکسان برای هر دو transport
@@ -23,12 +23,14 @@
 - `LAW-BASEPROG-NATS-03` (law) — اتصال NATS اختیاری و هویت آن از فایل creds
 - `LAW-BASEPROG-NATS-04` (law) — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی
 - `LAW-BASEPROG-AUTH-01` (law) — credential فقط در هدر و پاسخ 401 یکسان
-- `LAW-BASEPROG-AUTH-02` (law) — scope کلید باید پیش از فروش بیرونی وجود داشته باشد؛ فعلاً فقط plan هست
+- `LAW-BASEPROG-AUTH-02` (law) — scope و مالک و plan معتبر هر کلید؛ plan ناشناخته رد می‌شود
 - `LAW-BASEPROG-AUTH-03` (law) — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است
 - `LAW-BASEPROG-AUTH-04` (law) — ترتیب حل کلید: Redis، بعد fallback استاتیک، با fail-closed روی خطا و revoke
 - `LAW-BASEPROG-AUTH-05` (law) — ساخت و لغو کلید runtime و اتمیک با Lua
+- `LAW-BASEPROG-AUTH-06` (law) — مهاجرت کلید قدیمی به رکورد نسخه 2 بدون قطعی و بستن مسیر قدیمی
+- `LAW-BASEPROG-AUTH-07` (law) — لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند
 - `LAW-BASEPROG-QUOTA-01` (law) — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه
-- `LAW-BASEPROG-QUOTA-02` (law) — سه رفتار متفاوت هنگام نبود Redis یا plan ناشناخته
+- `LAW-BASEPROG-QUOTA-02` (law) — plan ناشناخته رد و سهمیه نامحدود ممنوع؛ خطای Redis fail-closed
 - `LAW-BASEPROG-QUOTA-03` (law) — metering روزانه به‌ازای کلید و endpoint، بدون TTL و بدون اثر بر پاسخ
 - `LAW-BASEPROG-ADMIN-01` (law) — مرز پنل با baseProg فقط NATS است
 - `LAW-BASEPROG-ADMIN-02` (law) — دو فضای کلید جدا؛ کلید پنل با کلید مشتری قاطی نمی‌شود
@@ -38,12 +40,12 @@
 - `LAW-BASEPROG-ADMIN-06` (law) — فید رویداد فهرست ثابت subjectها با preview بریده است
 - `LAW-BASEPROG-ADMIN-07` (law) — trigger و pause و resume انتشار آتش‌وفراموش‌اند، نه تأیید اجرا
 - `LAW-BASEPROG-ADMIN-08` (law) — ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است
-- `LAW-BASEPROG-ADMIN-09` (law) — کلید خام مشتری فقط هنگام ساخت دیده می‌شود؛ فهرست فقط شناسه هش‌شده دارد
+- `LAW-BASEPROG-ADMIN-09` (law) — نمایش admin فقط ماسک‌شده با مالک و scope و سهمیه و وضعیت؛ مقدار کامل کلید هرگز برنمی‌گردد
 - `LAW-BASEPROG-ADMIN-10` (law) — تنظیمات سرویس فقط‌خواندنی و عکس لحظه استارت است
 - `LAW-BASEPROG-ADMIN-11` (law) — کاتالوگ نماد currency از پنل زنده و بدون restart عوض می‌شود
 - `LAW-BASEPROG-ADMIN-12` (law) — دو شکل خطای NATS از هم جداست و قاطی نمی‌شود
 - `LAW-BASEPROG-ADMIN-13` (law) — subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد
-- `LAW-BASEPROG-ADMIN-14` (law) — عملیات ادمین باید audit log با هویت اپراتور داشته باشد
+- `LAW-BASEPROG-ADMIN-14` (law) — عملیات ادمین audit log ماندگار با هویت اپراتور دارد
 - `LAW-BASEPROG-ADMIN-15` (law) — فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا
 - `LAW-BASEPROG-ADMIN-16` (law) — استقرار پنل secret را هرگز جابه‌جا نمی‌کند
 - `LAW-BASEPROG-ADMIN-17` (law) — صفحه پنل فارسی RTL و تک‌فایل embed شده است

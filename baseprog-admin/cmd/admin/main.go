@@ -30,7 +30,7 @@ func main() {
 
 	nc, err := nats.Connect(natsURL, nats.Name("baseprog-admin"))
 	if err != nil {
-		log.Fatalf("admin: nats connect %s: %v", natsURL, err)
+		log.Fatalf("admin: nats connect failed: %v", err)
 	}
 	defer nc.Drain()
 
@@ -44,7 +44,7 @@ func main() {
 		log.Println("admin: WARNING — no ADMIN_API_KEYS configured, every /api/ request will be rejected")
 	}
 
-	client := &admin.Client{NC: nc}
+	client := &admin.Client{NC: nc, AdminToken: os.Getenv("BASEPROG_ADMIN_TOKEN"), InternalToken: os.Getenv("BASEPROG_INTERNAL_TOKEN")}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -53,10 +53,10 @@ func main() {
 	go history.Run(ctx, client, 30*time.Second)
 
 	mux := admin.NewMux(client, hub, history, keys)
-	srv := &http.Server{Addr: addr, Handler: mux}
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
 	go func() {
-		log.Printf("admin: listening on %s (nats: %s)", addr, natsURL)
+		log.Printf("admin: listening on %s", addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("admin: http: %v", err)
 		}

@@ -83,10 +83,35 @@ type ServiceStatus struct {
 // service's own Publisher/Subscriber pattern in this repo.
 type Client struct {
 	NC *nats.Conn
+	// AdminToken/InternalToken mirror BASEPROG_ADMIN_TOKEN /
+	// BASEPROG_INTERNAL_TOKEN on the baseProg side; empty means the
+	// other side rejects admin/internal calls (fail-closed).
+	AdminToken    string
+	InternalToken string
+}
+
+// requestMsg builds a NATS request with identity headers. Operator is the
+// panel-authenticated identity; it is never taken from a request body.
+func (c *Client) requestMsg(subject string, payload []byte, operator string, admin bool) *nats.Msg {
+	m := &nats.Msg{Subject: subject, Data: payload, Header: nats.Header{}}
+	if admin && c.AdminToken != "" {
+		m.Header.Set("X-Admin-Token", c.AdminToken)
+	}
+	if c.InternalToken != "" {
+		m.Header.Set("X-Internal-Token", c.InternalToken)
+	}
+	if operator != "" {
+		m.Header.Set("X-Operator-Id", operator)
+	}
+	return m
 }
 
 func (c *Client) request(subject string, timeout time.Duration) (*nats.Msg, error) {
-	return c.NC.Request(subject, []byte("{}"), timeout)
+	return c.NC.RequestMsg(c.requestMsg(subject, []byte("{}"), "", false), timeout)
+}
+
+func (c *Client) requestAs(subject string, payload []byte, operator string, admin bool) (*nats.Msg, error) {
+	return c.NC.RequestMsg(c.requestMsg(subject, payload, operator, admin), keysRequestTimeout)
 }
 
 // Probe checks every service in probes concurrently and returns their
@@ -125,7 +150,9 @@ func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 // Trigger publishes to admin.trigger, the subject cmd/server's main.go
 // listens on (if it's running with NATS available) to call
 // core.Scheduler.Trigger for the named agent — see internal/core/agent.go.
-func (c *Client) Trigger(service, agent string) error { return c.publishControl("admin.trigger", service, agent) }
+func (c *Client) Trigger(operator, service, agent string) error {
+	return c.publishControl(operator, "admin.trigger", service, agent)
+}
 
 // Pause/Resume are Trigger's siblings — same fire-and-forget shape,
 // same "service/agent" addressing, calling core.Scheduler.Pause/Resume
@@ -134,15 +161,19 @@ func (c *Client) Trigger(service, agent string) error { return c.publishControl(
 // 1:1 to one agent (tgju-fetcher/wallex-ws/tabdeal-ws — see
 // ProviderAgents below), so pausing that agent IS disabling the
 // provider, live, without inventing a second control mechanism.
-func (c *Client) Pause(service, agent string) error  { return c.publishControl("admin.pause", service, agent) }
-func (c *Client) Resume(service, agent string) error { return c.publishControl("admin.resume", service, agent) }
+func (c *Client) Pause(operator, service, agent string) error {
+	return c.publishControl(operator, "admin.pause", service, agent)
+}
+func (c *Client) Resume(operator, service, agent string) error {
+	return c.publishControl(operator, "admin.resume", service, agent)
+}
 
-func (c *Client) publishControl(subject, service, agent string) error {
+func (c *Client) publishControl(operator, subject, service, agent string) error {
 	payload, err := json.Marshal(map[string]string{"service": service, "agent": agent})
 	if err != nil {
 		return err
 	}
-	return c.NC.Publish(subject, payload)
+	return c.NC.PublishMsg(c.requestMsg(subject, payload, operator, true))
 }
 
 // ProviderAgents maps each currency provider id (as shown in /providers'
@@ -172,12 +203,12 @@ var AllServices = []string{
 // there is no corresponding SetConfig, because no service in this
 // platform has a way to change a setting live today (every Config is
 // loaded once at process start) — see this repo's README.
-func (c *Client) GetConfig(service string) (json.RawMessage, error) {
+func (c *Client) GetConfig(operator, service string) (json.RawMessage, error) {
 	payload, err := json.Marshal(map[string]string{"service": service})
 	if err != nil {
 		return nil, err
 	}
-	msg, err := c.NC.Request("admin.config.get", payload, keysRequestTimeout)
+	msg, err := c.requestAs("admin.config.get", payload, operator, true)
 	if err != nil {
 		return nil, err
 	}

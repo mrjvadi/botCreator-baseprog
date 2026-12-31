@@ -70,16 +70,14 @@ func TestRateLimitMiddlewareNilRedisFailsOpen(t *testing.T) {
 	}
 }
 
-func TestRateLimitMiddlewareUnknownPlanPasses(t *testing.T) {
+func TestRateLimitMiddlewareUnknownPlanRejected(t *testing.T) {
 	rdb := newTestRedis(t)
 	h := withPlan("enterprise")(RateLimitMiddleware(rdb, PlanLimits{"free": 1})(okHandler()))
-	for i := range 5 {
-		req := httptest.NewRequest(http.MethodGet, "/v1/currency/keys", nil)
-		req.Header.Set("X-API-Key", "somekey")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("request %d: plan with no configured limit should pass through, got %d", i, rec.Code)
-		}
+	req := httptest.NewRequest(http.MethodGet, "/v1/currency/keys", nil)
+	req.Header.Set("X-API-Key", "somekey")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("unknown plan: got %d, want 403 (no unlimited quota)", rec.Code)
 	}
 }

@@ -582,13 +582,26 @@
       <section class="page" id="page-keys" hidden>
         <div class="keys-wrap" id="keysTableWrap"></div>
         <div class="create-key">
-          <input id="newKeyValue" placeholder="مقدارِ کلید (مثلاً یک UUID)">
+          <input id="newKeyValue" placeholder="مقدارِ کلید تازه" autocomplete="off">
+          <input id="newKeyOwner" placeholder="مالک (owner)">
+          <input id="newKeyScopes" placeholder="scopeها با کاما: currency,news/latest">
           <select id="newKeyPlan">
-            <option value="free">free</option>
-            <option value="pro">pro</option>
+            <option value="free">free (30/min)</option>
+            <option value="pro">pro (600/min)</option>
           </select>
           <button class="btn primary" id="createKey">ساختِ کلید</button>
         </div>
+        <div class="create-key">
+          <input id="migLegacyKey" placeholder="کلیدِ قدیمی" autocomplete="off">
+          <input id="migNewKey" placeholder="کلیدِ تازه (مقصد مهاجرت)" autocomplete="off">
+          <input id="migOwner" placeholder="مالک">
+          <input id="migScopes" placeholder="scopeها با کاما">
+          <select id="migPlan"><option value="free">free</option><option value="pro">pro</option></select>
+          <input id="migDays" type="number" min="1" value="7" title="مهلت کارکرد کلید قدیمی (روز)">
+          <button class="btn" id="migrateKey">مهاجرتِ کلید قدیمی</button>
+          <button class="btn danger" id="closeLegacy">بستنِ مسیر قدیمی</button>
+        </div>
+        <p class="cfg-note">نمایش فقط ماسک‌شده است و مقدار کامل کلید هرگز از سرور برنمی‌گردد. کلید قدیمی تا مهلت مهاجرت کار می‌کند؛ بعد از تایید، مسیر قدیمی را ببند تا کلیدهای قدیمی و ثابت رد شوند.</p>
       </section>
 
       <!-- ---- Events page ---- -->
@@ -653,7 +666,7 @@
     if (!res.ok) throw new Error((await res.json().catch(() => ({error: res.statusText}))).error || res.statusText);
     return res.json();
   }
-  function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
   // ================= login gate =================
   function showApp() {
@@ -680,7 +693,7 @@
       if (res.status === 401) throw new Error('کلید نامعتبره');
       if (!res.ok) throw new Error('خطای سرور: ' + res.status);
       currentKey = key;
-      localStorage.setItem('admin_api_key', key);
+      sessionStorage.setItem('admin_api_key', key);
       showApp();
     } catch (e) {
       loginError.textContent = e.message || 'اتصال برقرار نشد';
@@ -689,8 +702,8 @@
     }
   }
   loginForm.onsubmit = (e) => { e.preventDefault(); const key = loginKeyInput.value.trim(); if (key) tryLogin(key); };
-  $('logout').onclick = () => { currentKey = ''; localStorage.removeItem('admin_api_key'); showLogin(); };
-  const savedKey = localStorage.getItem('admin_api_key') || '';
+  $('logout').onclick = () => { currentKey = ''; sessionStorage.removeItem('admin_api_key'); showLogin(); };
+  const savedKey = sessionStorage.getItem('admin_api_key') || '';
   if (savedKey) tryLogin(savedKey);
 
   // ================= nav / pages =================
@@ -762,19 +775,19 @@
       const data = await loadStatusAndHistory();
       const probed = new Set(data.services.map(s => s.service));
       svcEl.innerHTML = data.services.map(s => `
-        <div class="svc-card" data-jump="${s.service}">
-          <div class="svc-top"><span class="svc-name">${s.service}</span>${pill(s.up)}</div>
-          <div class="svc-meta"><span>${s.up ? s.latency_ms + ' ms' : (s.error || 'unreachable')}</span>${sparkline(historyByService[s.service])}</div>
+        <div class="svc-card" data-jump="${escapeHtml(s.service)}">
+          <div class="svc-top"><span class="svc-name">${escapeHtml(s.service)}</span>${pill(s.up)}</div>
+          <div class="svc-meta"><span>${escapeHtml(s.up ? s.latency_ms + ' ms' : (s.error || 'unreachable'))}</span>${sparkline(historyByService[s.service])}</div>
         </div>`).join('') + (data.all_services || []).filter(s => !probed.has(s)).map(s => `
-        <div class="svc-card" data-jump="${s}">
-          <div class="svc-top"><span class="svc-name">${s}</span></div>
+        <div class="svc-card" data-jump="${escapeHtml(s)}">
+          <div class="svc-top"><span class="svc-name">${escapeHtml(s)}</span></div>
           <div class="svc-meta"><span>بدونِ probe — تنظیمات در دسترسه</span></div>
         </div>`).join('');
       svcEl.querySelectorAll('.svc-card').forEach(card => {
         card.onclick = () => { selectedService = card.dataset.jump; goToPage('services'); };
       });
     } catch (e) {
-      svcEl.innerHTML = `<div class="empty-note">خطا: ${e.message}</div>`;
+      svcEl.innerHTML = `<div class="empty-note">خطا: ${escapeHtml(e.message)}</div>`;
     }
   }
 
@@ -788,7 +801,7 @@
 
   function renderTabs(allServices) {
     $('svcTabs').innerHTML = allServices.map(s =>
-      `<button class="svc-tab ${s === selectedService ? 'active' : ''}" data-svc="${s}">${s}</button>`).join('');
+      `<button class="svc-tab ${s === selectedService ? 'active' : ''}" data-svc="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('');
     $('svcTabs').querySelectorAll('.svc-tab').forEach(btn => {
       btn.onclick = () => { selectedService = btn.dataset.svc; loadServiceDetail(true); };
     });
@@ -803,7 +816,7 @@
       showToast(`خطا: ${e.message}`, 'error');
     }
   }
-  window.__adminControl = control;
+
 
   $('customTrigger').onclick = () => customControl('trigger');
   $('customPause').onclick = () => customControl('pause');
@@ -849,10 +862,14 @@
         <td class="mono">${escapeHtml(s.symbol)}</td>
         <td>${escapeHtml(s.label)}</td>
         <td class="mono">${s.source_count}</td>
-        <td><button class="btn small" onclick="window.__editSymbol('${s.symbol}')">ویرایش</button></td>
+        <td><button class="btn small" data-edit-symbol="${escapeHtml(s.symbol)}">ویرایش</button></td>
       </tr>`).join('');
   }
   $('symFilter').oninput = renderSymbolsTable;
+  $('symTableBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-edit-symbol]');
+    if (btn) window.__editSymbol(btn.dataset.editSymbol);
+  });
 
   // ---- dynamic source / alias row editors ----
   function sourceRowHTML(src) {
@@ -862,7 +879,7 @@
       <input class="sym-source-key" placeholder="key (مثلاً crypto-bitcoin)" value="${escapeHtml(src.key || '')}">
       <input class="sym-source-currency w-sm" placeholder="currency" value="${escapeHtml(src.currency || '')}">
       <input class="sym-source-changeto w-sm" placeholder="change_to (اختیاری)" value="${escapeHtml(src.change_to || '')}">
-      <button type="button" class="sym-row-remove" onclick="this.closest('.sym-row').remove()">×</button>
+      <button type="button" class="sym-row-remove">×</button>
     </div>`;
   }
   function aliasRowHTML(alias) {
@@ -870,9 +887,14 @@
     return `<div class="sym-row">
       <input class="sym-alias-lang w-sm" placeholder="زبان (fa)" value="${escapeHtml(alias.language || '')}">
       <input class="sym-alias-labels" placeholder="برچسب‌ها، با کاما جدا کنید" value="${escapeHtml((alias.labels || []).join(', '))}">
-      <button type="button" class="sym-row-remove" onclick="this.closest('.sym-row').remove()">×</button>
+      <button type="button" class="sym-row-remove">×</button>
     </div>`;
   }
+  document.addEventListener('click', (e) => {
+    if (e.target.classList && e.target.classList.contains('sym-row-remove')) e.target.closest('.sym-row').remove();
+    const ctl = e.target.closest && e.target.closest('[data-control]');
+    if (ctl) control(ctl.dataset.control, ctl.dataset.service, ctl.dataset.agent);
+  });
   $('symAddSource').onclick = () => { $('symEditSources').insertAdjacentHTML('beforeend', sourceRowHTML()); };
   $('symAddAlias').onclick = () => { $('symEditAliases').insertAdjacentHTML('beforeend', aliasRowHTML()); };
 
@@ -1010,9 +1032,9 @@
         $('detailProviders').innerHTML = svc.detail.providers.map(p => {
           const agent = providerAgents[p.id];
           const toggle = agent
-            ? `<button onclick="window.__adminControl('pause','currency','${agent}')">توقف</button><button onclick="window.__adminControl('resume','currency','${agent}')">ازسرگیری</button>`
+            ? `<button data-control="pause" data-service="currency" data-agent="${escapeHtml(agent)}">توقف</button><button data-control="resume" data-service="currency" data-agent="${escapeHtml(agent)}">ازسرگیری</button>`
             : '';
-          return `<span class="prov-chip ${p.status}"><span class="dot"></span>${p.id} · ${p.status}${toggle}</span>`;
+          return `<span class="prov-chip ${escapeHtml(p.status)}"><span class="dot"></span>${escapeHtml(p.id)} · ${escapeHtml(p.status)}${toggle}</span>`;
         }).join('');
       } else {
         provBlock.hidden = true;
@@ -1029,11 +1051,11 @@
       const agents = knownAgentsByService[selectedService] || [];
       $('detailAgents').innerHTML = agents.length ? agents.map(a => `
         <div class="agent-row">
-          <span class="agent-name">${a}</span>
+          <span class="agent-name">${escapeHtml(a)}</span>
           <div class="agent-actions">
-            <button class="btn small" onclick="window.__adminControl('trigger','${selectedService}','${a}')">اجرا</button>
-            <button class="btn small" onclick="window.__adminControl('pause','${selectedService}','${a}')">توقف</button>
-            <button class="btn small" onclick="window.__adminControl('resume','${selectedService}','${a}')">ازسرگیری</button>
+            <button class="btn small" data-control="trigger" data-service="${escapeHtml(selectedService)}" data-agent="${escapeHtml(a)}">اجرا</button>
+            <button class="btn small" data-control="pause" data-service="${escapeHtml(selectedService)}" data-agent="${escapeHtml(a)}">توقف</button>
+            <button class="btn small" data-control="resume" data-service="${escapeHtml(selectedService)}" data-agent="${escapeHtml(a)}">ازسرگیری</button>
           </div>
         </div>`).join('') : `<div class="empty-note">این سرویس agentِ زمان‌بندی‌شده نداره.</div>`;
 
@@ -1042,7 +1064,7 @@
         const cfgRes = await api('/api/config?service=' + encodeURIComponent(selectedService));
         $('detailConfig').innerHTML = renderConfigTree(cfgRes.config);
       } catch (e) {
-        $('detailConfig').innerHTML = `<div class="cfg-row"><div class="cfg-val">خطا: ${e.message}</div></div>`;
+        $('detailConfig').innerHTML = `<div class="cfg-row"><div class="cfg-val">خطا: ${escapeHtml(e.message)}</div></div>`;
       }
     } catch (e) {
       $('detailMeta').textContent = 'خطا: ' + e.message;
@@ -1050,51 +1072,93 @@
   }
 
   // ================= keys page =================
-  function maskKey(k) { return k.length <= 8 ? k : k.slice(0, 4) + '…' + k.slice(-4); }
-
+  // Masked display only (LAW-BASEPROG-ADMIN-09): the server never returns
+  // a full key value; revoke/rotate address keys by hash key_id.
+  function fmtDate(v) {
+    if (!v || String(v).startsWith('0001')) return '—';
+    return new Date(v).toLocaleString('en-GB');
+  }
   async function loadKeys() {
     try {
       const data = await api('/api/keys');
       const recs = data.keys || [];
+      const legacyNote = data.legacy_closed
+        ? '<div class="keys-empty">مسیر قدیمی بسته است؛ فقط کلیدهای نسخه 2 کار می‌کنند.</div>' : '';
       if (recs.length === 0) {
-        keysWrap.innerHTML = '<div class="keys-empty">هنوز هیچ کلیدی ساخته نشده</div>';
+        keysWrap.innerHTML = legacyNote + '<div class="keys-empty">هنوز هیچ کلیدی ساخته نشده</div>';
         return;
       }
-      keysWrap.innerHTML = `<table><thead><tr>
-          <th>کلید</th><th>پلن</th><th>وضعیت</th><th>ساخته‌شده</th><th>عملیات</th>
+      keysWrap.innerHTML = legacyNote + `<table><thead><tr>
+          <th>کلید (ماسک)</th><th>مالک</th><th>scope</th><th>پلن/سهمیه</th><th>وضعیت</th><th>ساخته‌شده</th><th>آخرین استفاده</th><th>عملیات</th>
         </tr></thead><tbody>${recs.map(r => `
           <tr>
-            <td class="mono">${maskKey(r.key)}</td>
-            <td class="mono">${r.plan}</td>
-            <td><span class="pill ${r.enabled ? 'on' : 'off'}">${r.enabled ? 'فعال' : 'لغوشده'}</span></td>
-            <td class="mono">${new Date(r.created_at).toLocaleDateString('en-GB')}</td>
-            <td>${r.enabled ? `<button class="btn small danger" onclick="window.__revokeKey('${r.key}')">لغو</button>` : ''}</td>
+            <td class="mono">${escapeHtml(r.masked)}</td>
+            <td>${escapeHtml(r.owner)}</td>
+            <td class="mono">${escapeHtml((r.scopes || []).join(', '))}</td>
+            <td class="mono">${escapeHtml(r.plan)} · ${escapeHtml(r.quota_per_minute)}/min</td>
+            <td><span class="pill ${r.enabled ? 'on' : 'off'}">${escapeHtml(r.status)}</span></td>
+            <td class="mono">${escapeHtml(fmtDate(r.created_at))}</td>
+            <td class="mono">${escapeHtml(fmtDate(r.last_used_at))}</td>
+            <td>${r.enabled ? `<button class="btn small" data-rotate-key="${escapeHtml(r.key_id)}">چرخش</button> <button class="btn small danger" data-revoke-key="${escapeHtml(r.key_id)}">لغو</button>` : ''}</td>
           </tr>`).join('')}</tbody></table>`;
     } catch (e) {
-      keysWrap.innerHTML = `<div class="keys-empty">خطا: ${e.message}</div>`;
+      keysWrap.innerHTML = `<div class="keys-empty">خطا: ${escapeHtml(e.message)}</div>`;
     }
   }
-
-  $('createKey').onclick = async () => {
-    const key = $('newKeyValue').value.trim(), plan = $('newKeyPlan').value;
-    if (!key) { showToast('مقدارِ کلید رو وارد کن', 'error'); return; }
+  keysWrap.addEventListener('click', async (e) => {
+    const revokeBtn = e.target.closest('[data-revoke-key]');
+    const rotateBtn = e.target.closest('[data-rotate-key]');
     try {
-      await api('/api/keys', { method: 'POST', body: JSON.stringify({ key, plan }) });
-      showToast(`کلید ساخته شد: ${maskKey(key)} (${plan})`, 'success');
+      if (revokeBtn) {
+        if (!confirm('این کلید همین لحظه در همه مسیرها لغو شود؟')) return;
+        const res = await api('/api/keys?key_id=' + encodeURIComponent(revokeBtn.dataset.revokeKey), { method: 'DELETE' });
+        showToast('لغو شد: ' + res.key.masked, 'success');
+        loadKeys();
+      } else if (rotateBtn) {
+        const newKey = prompt('مقدار کلید تازه را وارد کن (کلید قبلی فوراً لغو می‌شود):');
+        if (!newKey) return;
+        const res = await api('/api/keys/rotate', { method: 'POST', body: JSON.stringify({ key_id: rotateBtn.dataset.rotateKey, new_key: newKey }) });
+        showToast('چرخید: ' + res.key.masked, 'success');
+        loadKeys();
+      }
+    } catch (err) { showToast('خطا: ' + err.message, 'error'); }
+  });
+  function scopesOf(id) { return $(id).value.split(',').map(s => s.trim()).filter(Boolean); }
+  $('createKey').onclick = async () => {
+    const key = $('newKeyValue').value.trim(), owner = $('newKeyOwner').value.trim(),
+          plan = $('newKeyPlan').value, scopes = scopesOf('newKeyScopes');
+    if (!key || !owner || scopes.length === 0) { showToast('کلید و مالک و scope لازم است', 'error'); return; }
+    try {
+      const res = await api('/api/keys', { method: 'POST', body: JSON.stringify({ key, owner, plan, scopes }) });
+      showToast('کلید ساخته شد: ' + res.key.masked, 'success');
       $('newKeyValue').value = '';
       loadKeys();
-    } catch (e) {
-      showToast(`خطا: ${e.message}`, 'error');
-    }
+    } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
-  window.__revokeKey = async (key) => {
-    try {
-      await api('/api/keys?key=' + encodeURIComponent(key), { method: 'DELETE' });
-      showToast(`لغو شد: ${maskKey(key)}`, 'success');
-      loadKeys();
-    } catch (e) {
-      showToast(`خطا: ${e.message}`, 'error');
+  $('migrateKey').onclick = async () => {
+    const days = Math.max(1, parseInt($('migDays').value, 10) || 7);
+    const body = {
+      legacy_key: $('migLegacyKey').value.trim(), new_key: $('migNewKey').value.trim(),
+      owner: $('migOwner').value.trim(), plan: $('migPlan').value, scopes: scopesOf('migScopes'),
+      legacy_until: Math.floor(Date.now() / 1000) + days * 86400,
+    };
+    if (!body.legacy_key || !body.new_key || !body.owner || body.scopes.length === 0) {
+      showToast('کلید قدیمی و تازه و مالک و scope لازم است', 'error'); return;
     }
+    try {
+      const res = await api('/api/keys/migrate', { method: 'POST', body: JSON.stringify(body) });
+      showToast('مهاجرت شد: ' + res.key.masked + ' — قدیمی تا ' + days + ' روز کار می‌کند', 'success');
+      $('migLegacyKey').value = ''; $('migNewKey').value = '';
+      loadKeys();
+    } catch (e) { showToast('خطا: ' + e.message, 'error'); }
+  };
+  $('closeLegacy').onclick = async () => {
+    if (!confirm('مسیر قدیمی بسته شود؟ همه کلیدهای قدیمی و ثابت از همین لحظه رد می‌شوند.')) return;
+    try {
+      const res = await api('/api/keys/close-legacy', { method: 'POST', body: '{}' });
+      showToast('مسیر قدیمی بسته شد؛ رکورد بسته‌شده: ' + res.closed_records, 'success');
+      loadKeys();
+    } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
 
   // ================= events page (SSE) =================
@@ -1111,7 +1175,7 @@
       const row = document.createElement('div');
       row.className = 'feed-row';
       const t = new Date(ev.time).toLocaleTimeString('en-GB');
-      row.innerHTML = `<span class="feed-time">${t}</span><span class="feed-subject">${ev.subject}</span><span class="feed-preview">${escapeHtml(ev.preview)}</span>`;
+      row.innerHTML = `<span class="feed-time">${escapeHtml(t)}</span><span class="feed-subject">${escapeHtml(ev.subject)}</span><span class="feed-preview">${escapeHtml(ev.preview)}</span>`;
       feedEl.prepend(row);
       while (feedEl.children.length > 150) feedEl.removeChild(feedEl.lastChild);
     };

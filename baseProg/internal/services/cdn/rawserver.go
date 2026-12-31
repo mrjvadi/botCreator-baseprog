@@ -43,7 +43,7 @@ func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Cl
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.Handle("POST /upload", httpapi.AuthMiddleware(keys)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST /upload", httpapi.AuthMiddlewareScoped(keys, "cdn", "upload")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handleUpload(w, r, store, maxUploadBytes)
 	})))
 	// Serving is deliberately public — no auth — since an unguessable id

@@ -6,72 +6,109 @@ import (
 	"time"
 )
 
-// KeyRecord mirrors baseProg's internal/platform/apikeys.Record — this
-// package can't import that type (no baseProg Go import at all, see the
-// package doc comment), so it's a structurally-matching copy, just for
-// the JSON shape admin.keys.list replies with.
+// KeyRecord mirrors baseProg's apikeys.Record admin-safe view
+// (LAW-BASEPROG-ADMIN-09): masked + hash id + owner/scopes/quota/status.
+// There is deliberately no field that can carry a full key value.
 type KeyRecord struct {
-	Key       string    `json:"key"`
-	Plan      string    `json:"plan"`
-	Enabled   bool      `json:"enabled"`
-	CreatedAt time.Time `json:"created_at"`
+	KeyID          string    `json:"key_id"`
+	Masked         string    `json:"masked"`
+	Owner          string    `json:"owner"`
+	Scopes         []string  `json:"scopes"`
+	Plan           string    `json:"plan"`
+	QuotaPerMinute int       `json:"quota_per_minute"`
+	Enabled        bool      `json:"enabled"`
+	Status         string    `json:"status"`
+	Version        int       `json:"version"`
+	CreatedAt      time.Time `json:"created_at"`
+	LastUsedAt     time.Time `json:"last_used_at,omitempty"`
+	LegacyUntil    time.Time `json:"legacy_until,omitempty"`
+}
+
+// KeyRequest is a create/rotate/migrate request. Key values travel only
+// in the request to baseProg; responses contain KeyRecord (masked) only.
+type KeyRequest struct {
+	Key         string   `json:"key,omitempty"`
+	NewKey      string   `json:"new_key,omitempty"`
+	LegacyKey   string   `json:"legacy_key,omitempty"`
+	KeyID       string   `json:"key_id,omitempty"`
+	Owner       string   `json:"owner,omitempty"`
+	Plan        string   `json:"plan,omitempty"`
+	Scopes      []string `json:"scopes,omitempty"`
+	LegacyUntil int64    `json:"legacy_until,omitempty"`
 }
 
 const keysRequestTimeout = 4 * time.Second
 
-// ListKeys/CreateKey/RevokeKey call cmd/server's admin.keys.* NATS
-// request-reply subjects — unlike Trigger/Pause/Resume these need a real
-// reply (a create/revoke either succeeded or it didn't, and the operator
-// needs to know which), so these use Request, not Publish.
-func (c *Client) ListKeys() ([]KeyRecord, error) {
-	msg, err := c.NC.Request("admin.keys.list", []byte("{}"), keysRequestTimeout)
+func (c *Client) ListKeys(operator string) ([]KeyRecord, bool, error) {
+	msg, err := c.requestAs("admin.keys.list", []byte("{}"), operator, true)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var res struct {
-		Keys  []KeyRecord `json:"keys"`
-		Error string      `json:"error"`
+		Keys         []KeyRecord `json:"keys"`
+		LegacyClosed bool        `json:"legacy_closed"`
+		Error        string      `json:"error"`
 	}
 	if err := json.Unmarshal(msg.Data, &res); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if res.Error != "" {
-		return nil, errors.New(res.Error)
+		return nil, false, errors.New(res.Error)
 	}
-	return res.Keys, nil
+	if res.Keys == nil {
+		res.Keys = []KeyRecord{}
+	}
+	return res.Keys, res.LegacyClosed, nil
 }
 
-func (c *Client) CreateKey(key, plan string) error {
-	payload, err := json.Marshal(map[string]string{"key": key, "plan": plan})
+func (c *Client) keyOp(operator, subject string, req KeyRequest) (KeyRecord, error) {
+	payload, err := json.Marshal(req)
 	if err != nil {
-		return err
+		return KeyRecord{}, err
 	}
-	return c.requestOK("admin.keys.create", payload)
-}
-
-func (c *Client) RevokeKey(key string) error {
-	payload, err := json.Marshal(map[string]string{"key": key})
+	msg, err := c.requestAs(subject, payload, operator, true)
 	if err != nil {
-		return err
-	}
-	return c.requestOK("admin.keys.revoke", payload)
-}
-
-// requestOK sends payload and treats any {"error":"..."} reply as a Go
-// error — the shared shape of CreateKey/RevokeKey's replies.
-func (c *Client) requestOK(subject string, payload []byte) error {
-	msg, err := c.NC.Request(subject, payload, keysRequestTimeout)
-	if err != nil {
-		return err
+		return KeyRecord{}, err
 	}
 	var res struct {
-		Error string `json:"error"`
+		Key   KeyRecord `json:"key"`
+		Error string    `json:"error"`
 	}
 	if err := json.Unmarshal(msg.Data, &res); err != nil {
-		return err
+		return KeyRecord{}, err
 	}
 	if res.Error != "" {
-		return errors.New(res.Error)
+		return KeyRecord{}, errors.New(res.Error)
 	}
-	return nil
+	return res.Key, nil
+}
+
+func (c *Client) CreateKey(operator string, req KeyRequest) (KeyRecord, error) {
+	return c.keyOp(operator, "admin.keys.create", req)
+}
+func (c *Client) RevokeKey(operator, keyID string) (KeyRecord, error) {
+	return c.keyOp(operator, "admin.keys.revoke", KeyRequest{KeyID: keyID})
+}
+func (c *Client) RotateKey(operator string, req KeyRequest) (KeyRecord, error) {
+	return c.keyOp(operator, "admin.keys.rotate", req)
+}
+func (c *Client) MigrateKey(operator string, req KeyRequest) (KeyRecord, error) {
+	return c.keyOp(operator, "admin.keys.migrate", req)
+}
+func (c *Client) CloseLegacy(operator string) (int, error) {
+	msg, err := c.requestAs("admin.keys.close-legacy", []byte("{}"), operator, true)
+	if err != nil {
+		return 0, err
+	}
+	var res struct {
+		ClosedRecords int    `json:"closed_records"`
+		Error         string `json:"error"`
+	}
+	if err := json.Unmarshal(msg.Data, &res); err != nil {
+		return 0, err
+	}
+	if res.Error != "" {
+		return 0, errors.New(res.Error)
+	}
+	return res.ClosedRecords, nil
 }

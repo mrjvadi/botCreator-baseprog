@@ -17,20 +17,21 @@ var errRateLimited = errors.New("rate limit exceeded")
 type PlanLimits map[string]int
 
 // RateLimitMiddleware enforces a per-key, fixed-window (1 minute) request
-// budget in Redis. If rdb is nil (Redis was unreachable at startup) or the
-// request's plan has no configured limit, it fails open — a rate-limiter
+// budget in Redis. A plan with no configured limit is rejected (403):
+// unknown plans never get unlimited quota (LAW-BASEPROG-QUOTA-02). If rdb
+// is nil (Redis was unreachable at startup) it fails open — a rate-limiter
 // outage degrades to "unlimited," not "block everything," since auth
 // (which does matter for security) already ran before this middleware.
 func RateLimitMiddleware(rdb *redis.Client, limits PlanLimits) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if rdb == nil {
-				next.ServeHTTP(w, r)
-				return
-			}
 			plan, _ := planFromContext(r.Context())
 			limit, ok := limits[plan]
 			if !ok {
+				writeError(w, http.StatusForbidden, errors.New("unknown plan"))
+				return
+			}
+			if rdb == nil {
 				next.ServeHTTP(w, r)
 				return
 			}

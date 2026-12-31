@@ -82,7 +82,7 @@
       "id": "LAW-BASEPROG-NATS-02",
       "kind": "law",
       "title": "دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود",
-      "keywords": "بدون احراز هویت ناتس | NATS no auth, no quota, identity"
+      "keywords": "هویت ناتس، توکن داخلی، scope | NATS identity, internal token, scope, identity"
     },
     {
       "id": "LAW-BASEPROG-NATS-03",
@@ -105,8 +105,8 @@
     {
       "id": "LAW-BASEPROG-AUTH-02",
       "kind": "law",
-      "title": "scope کلید باید پیش از فروش بیرونی وجود داشته باشد؛ فعلاً فقط plan هست",
-      "keywords": "دامنه دسترسی، پلن | scope, plan, no tenant"
+      "title": "scope و مالک و plan معتبر هر کلید؛ plan ناشناخته رد می‌شود",
+      "keywords": "دامنه دسترسی، مالک کلید، پلن معتبر | scope, key owner, valid plan, unknown plan rejected"
     },
     {
       "id": "LAW-BASEPROG-AUTH-03",
@@ -127,6 +127,18 @@
       "keywords": "ساخت کلید، لغو | create key, revoke, Lua atomic"
     },
     {
+      "id": "LAW-BASEPROG-AUTH-06",
+      "kind": "law",
+      "title": "مهاجرت کلید قدیمی به رکورد نسخه 2 بدون قطعی و بستن مسیر قدیمی",
+      "keywords": "مهاجرت کلید، کلید قدیمی، مقصد مهاجرت، بستن مسیر قدیمی | key migration, legacy key, migration destination, close legacy"
+    },
+    {
+      "id": "LAW-BASEPROG-AUTH-07",
+      "kind": "law",
+      "title": "لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند",
+      "keywords": "لغو کلید، لغو فوری، چرخش کلید | key revocation, immediate revoke, key rotation"
+    },
+    {
       "id": "LAW-BASEPROG-QUOTA-01",
       "kind": "law",
       "title": "سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه",
@@ -135,8 +147,8 @@
     {
       "id": "LAW-BASEPROG-QUOTA-02",
       "kind": "law",
-      "title": "سه رفتار متفاوت هنگام نبود Redis یا plan ناشناخته",
-      "keywords": "سهمیه هنگام قطعی | quota fail-open, fail-closed, unknown plan"
+      "title": "plan ناشناخته رد و سهمیه نامحدود ممنوع؛ خطای Redis fail-closed",
+      "keywords": "سهمیه، پلن ناشناخته، نامحدود ممنوع | quota, unknown plan rejected, no unlimited"
     },
     {
       "id": "LAW-BASEPROG-QUOTA-03",
@@ -195,8 +207,8 @@
     {
       "id": "LAW-BASEPROG-ADMIN-09",
       "kind": "law",
-      "title": "کلید خام مشتری فقط هنگام ساخت دیده می‌شود؛ فهرست فقط شناسه هش‌شده دارد",
-      "keywords": "هش کلید، شناسه کلید، نمایش یک‌باره | raw customer key shown once"
+      "title": "نمایش admin فقط ماسک‌شده با مالک و scope و سهمیه و وضعیت؛ مقدار کامل کلید هرگز برنمی‌گردد",
+      "keywords": "نمایش ماسک‌شده، ماسک کلید، وضعیت کلید | masked key display, key status, admin key list"
     },
     {
       "id": "LAW-BASEPROG-ADMIN-10",
@@ -225,8 +237,8 @@
     {
       "id": "LAW-BASEPROG-ADMIN-14",
       "kind": "law",
-      "title": "عملیات ادمین باید audit log با هویت اپراتور داشته باشد",
-      "keywords": "ثبت حسابرسی، ردپای عملیات، چه کسی | admin audit log operator identity"
+      "title": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
+      "keywords": "ثبت حسابرسی، ردپای عملیات، هویت اپراتور | admin audit log, operator identity, audit trail"
     },
     {
       "id": "LAW-BASEPROG-ADMIN-15",
@@ -1914,6 +1926,16 @@
       "kind": "registered_in"
     },
     {
+      "from": "LAW-BASEPROG-AUTH-06",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-AUTH-07",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
       "from": "LAW-BASEPROG-QUOTA-01",
       "to": "registry",
       "kind": "registered_in"
@@ -3470,6 +3492,16 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-AUTH-06",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
+      "to": "LAW-BASEPROG-AUTH-07",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-CDN-01",
       "kind": "governed_by"
     },
@@ -4920,6 +4952,16 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-AUTH-06",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
+      "to": "LAW-BASEPROG-AUTH-07",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-CDN-01",
       "kind": "includes_law"
     },
@@ -6200,9 +6242,9 @@
     }
   ],
   "counts": {
-    "nodes": 301,
-    "edges": 878,
-    "laws": 289,
+    "nodes": 303,
+    "edges": 884,
+    "laws": 291,
     "skills": 9
   }
 }

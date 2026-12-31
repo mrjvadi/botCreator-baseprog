@@ -17,7 +17,7 @@ func testRawMux(t *testing.T) (http.Handler, string) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	const key = "test-key"
-	srv := NewRawServer("", store, 10<<20, nil, map[string]string{key: "admin"})
+	srv := NewRawServer("", store, 10<<20, nil, map[string]string{key: "pro"})
 	return srv.httpServer.Handler, key
 }
 
