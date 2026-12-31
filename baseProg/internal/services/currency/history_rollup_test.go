@@ -197,7 +197,7 @@ func TestRolledRecordReadsAsOHLC(t *testing.T) {
 	for _, k := range ticks {
 		fromTicks = fromTicks.merge(k.asOHLC())
 	}
-	doc := newRollupDoc("usd", historyKindSymbol, historyGranHour, t0, fromTicks)
+	doc := newRollupDoc("usd", historyKindSymbol, historyGranHour, t0, fromTicks, "")
 	rolled := historyRecord{
 		Symbol: doc.Symbol, Price: doc.Price, High: doc.High, Low: doc.Low, RecordedAt: doc.RecordedAt,
 		Kind: doc.Kind, Granularity: doc.Granularity, Open: doc.Open, Close: doc.Close, Count: doc.Count,
@@ -370,10 +370,13 @@ func TestRollupCrashBetweenWriteAndDelete(t *testing.T) {
 		{symbol: "k", price: 30, updatedAt: "x", at: h.Add(3 * time.Minute)},
 	})
 
-	// Simulate the crash: the rollup exists (written by the interrupted
-	// run), two of the three originals were already deleted.
+	// Simulate the crash: the rollup exists exactly as the interrupted
+	// run's first write left it — merged_srcs already names the tick
+	// tier — and two of the three originals were already deleted. The
+	// re-run must be a true no-op for the rollup (count stays 3) and
+	// only delete the leftover original.
 	id := rollupID(historyGranHour, h, historyKindRaw, "k")
-	doc := newRollupDoc("k", historyKindRaw, historyGranHour, h, ohlc{Open: 10, High: 30, Low: 10, Close: 30, Count: 3, OpenAt: h.Add(time.Minute), CloseAt: h.Add(3 * time.Minute)})
+	doc := newRollupDoc("k", historyKindRaw, historyGranHour, h, ohlc{Open: 10, High: 30, Low: 10, Close: 30, Count: 3, OpenAt: h.Add(time.Minute), CloseAt: h.Add(3 * time.Minute)}, "")
 	if _, err := coll.InsertOne(ctx, doc); err != nil {
 		t.Fatal(err)
 	}
@@ -392,6 +395,86 @@ func TestRollupCrashBetweenWriteAndDelete(t *testing.T) {
 	got := findRollup(t, coll, id)
 	if got.Count != 3 || got.Open != 10 || got.Close != 30 || got.High != 30 || got.Low != 10 {
 		t.Fatalf("rollup was altered or double counted: %+v", got)
+	}
+	if n := countWhere(t, coll, bson.M{}); n != 1 {
+		t.Fatalf("expected only the rollup left, got %d docs", n)
+	}
+}
+
+func insertMinuteCandle(t *testing.T, coll *mongo.Collection, symbol string, at time.Time, o ohlc) {
+	t.Helper()
+	doc := newRollupDoc(symbol, historyKindRaw, historyGranMinute, at, o, "")
+	if _, err := coll.InsertOne(context.Background(), doc); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Transition hour: legacy ticks and minute candles of the same bucket
+// both fold into the hourly rollup, each tier exactly once, and the
+// marker records both tiers.
+func TestRollupTransitionTiersMergeOnce(t *testing.T) {
+	now := ts("2026-09-30T12:34:56Z")
+	r, coll := testRoller(t, now)
+	ctx := context.Background()
+	h := ts("2026-09-27T10:00:00Z")
+	insertTicks(t, coll, []tick{
+		{symbol: "k", price: 10, updatedAt: "x", at: h.Add(time.Minute)},
+		{symbol: "k", price: 20, updatedAt: "x", at: h.Add(2 * time.Minute)},
+	})
+	insertMinuteCandle(t, coll, "k", h.Add(30*time.Minute),
+		ohlc{Open: 15, High: 26, Low: 14, Close: 25, Count: 5, OpenAt: h.Add(30 * time.Minute), CloseAt: h.Add(30 * time.Minute)})
+
+	rep, err := r.Run(ctx, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := rep.Tiers["raw/1h"]
+	if s.Examined != 3 || s.Rolled != 3 || s.AlreadyRolled != 0 || s.RollupsWritten != 2 || s.RollupsExisting != 1 || s.Deleted != 3 {
+		t.Fatalf("transition = %+v", s)
+	}
+	var got rollupDoc
+	if err := coll.FindOne(ctx, bson.M{"_id": rollupID(historyGranHour, h, historyKindRaw, "k")}).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Count != 7 || got.Open != 10 || got.Close != 25 || got.High != 26 || got.Low != 10 {
+		t.Fatalf("merged rollup = %+v, want count 7 (2 ticks + 5 minute)", got)
+	}
+	if len(got.MergedSrcs) != 2 || !hasMergedSrc(got.MergedSrcs, "") || !hasMergedSrc(got.MergedSrcs, historyGranMinute) {
+		t.Fatalf("merged_srcs = %v, want tick and 1m", got.MergedSrcs)
+	}
+	if n := countWhere(t, coll, bson.M{}); n != 1 {
+		t.Fatalf("expected only the hourly rollup left, got %d docs", n)
+	}
+}
+
+// Crash after the minute tier merged into an existing hourly rollup but
+// before the minute candles were deleted: the re-run is a no-op and
+// count does not inflate.
+func TestRollupMinuteCrashRerunIsNoOp(t *testing.T) {
+	now := ts("2026-09-30T12:34:56Z")
+	r, coll := testRoller(t, now)
+	ctx := context.Background()
+	h := ts("2026-09-27T10:00:00Z")
+	doc := newRollupDoc("k", historyKindRaw, historyGranHour, h,
+		ohlc{Open: 10, High: 26, Low: 10, Close: 25, Count: 7, OpenAt: h.Add(time.Minute), CloseAt: h.Add(30 * time.Minute)}, "")
+	doc.MergedSrcs = append(doc.MergedSrcs, historyGranMinute)
+	if _, err := coll.InsertOne(ctx, doc); err != nil {
+		t.Fatal(err)
+	}
+	insertMinuteCandle(t, coll, "k", h.Add(30*time.Minute),
+		ohlc{Open: 15, High: 26, Low: 14, Close: 25, Count: 5, OpenAt: h.Add(30 * time.Minute), CloseAt: h.Add(30 * time.Minute)})
+
+	rep, err := r.Run(ctx, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := rep.Tiers["raw/1h"]
+	if s.RollupsWritten != 0 || s.RollupsExisting != 1 || s.Rolled != 0 || s.AlreadyRolled != 1 || s.Deleted != 1 {
+		t.Fatalf("resume = %+v", s)
+	}
+	got := findRollup(t, coll, doc.ID)
+	if got.Count != 7 {
+		t.Fatalf("count inflated on crash re-run: %+v", got)
 	}
 	if n := countWhere(t, coll, bson.M{}); n != 1 {
 		t.Fatalf("expected only the rollup left, got %d docs", n)
@@ -525,7 +608,7 @@ func TestRollupDayCrashKeepsHourlies(t *testing.T) {
 		{symbol: "usd", price: 120, at: d.Add(2 * time.Hour)},
 	})
 	// Daily is written but its hourlies were never deleted (crash).
-	day := newRollupDoc("usd", historyKindSymbol, historyGranDay, d, ohlc{Open: 100, High: 120, Low: 100, Close: 120, Count: 2, OpenAt: d.Add(time.Hour), CloseAt: d.Add(2 * time.Hour)})
+	day := newRollupDoc("usd", historyKindSymbol, historyGranDay, d, ohlc{Open: 100, High: 120, Low: 100, Close: 120, Count: 2, OpenAt: d.Add(time.Hour), CloseAt: d.Add(2 * time.Hour)}, historyGranHour)
 	if _, err := coll.InsertOne(ctx, day); err != nil {
 		t.Fatal(err)
 	}

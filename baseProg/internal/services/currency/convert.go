@@ -74,6 +74,7 @@ func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Du
 	var sum float64
 	var n int
 	var oldestSeen int64
+	unknownSeen := false
 	for _, src := range sym.Sources {
 		q, ok, err := c.store.Get(ctx, src.Key)
 		if err != nil {
@@ -94,17 +95,30 @@ func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Du
 		}
 		sum += q.Price
 		n++
-		if q.ReceivedAt > 0 && (oldestSeen == 0 || q.ReceivedAt < oldestSeen) {
+		// Every contributing source's confirmation counts: one unknown
+		// or implausibly future seen makes the conversion age unknown,
+		// never the known age of the other sources.
+		if q.ReceivedAt <= 0 || seenInFuture(q.ReceivedAt, now) {
+			unknownSeen = true
+		} else if oldestSeen == 0 || q.ReceivedAt < oldestSeen {
 			oldestSeen = q.ReceivedAt
 		}
 	}
 	if n == 0 {
 		return 0, 0, fmt.Errorf("%w: no Toman-denominated rate data available yet for %q", core.ErrNotFound, code)
 	}
-	if oldestSeen == 0 {
+	if unknownSeen || oldestSeen == 0 {
 		oldestSeen = -1
 	}
 	return sum / float64(n), oldestSeen, nil
+}
+
+// seenInFuture reports a received-at marker implausibly ahead of now
+// (beyond the same skew a quote timestamp gets). Such a marker is not
+// "age zero": it is unknown age in public reads and fails closed on the
+// money path.
+func seenInFuture(seen int64, now time.Time) bool {
+	return seen > now.Add(prioritySourceMaxAge).Unix()
 }
 
 // quoteFreshForMoney is the money-path gate for one quote
@@ -113,7 +127,7 @@ func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Du
 // zone and not be implausibly future, and quality must not be invalid.
 // Anything unknown fails closed — never treated as fresh.
 func quoteFreshForMoney(source string, q Quote, maxAge time.Duration, now time.Time) bool {
-	if q.Quality == "invalid" || q.ReceivedAt <= 0 {
+	if q.Quality == "invalid" || q.ReceivedAt <= 0 || seenInFuture(q.ReceivedAt, now) {
 		return false
 	}
 	if now.Sub(time.Unix(q.ReceivedAt, 0)) > maxAge {
@@ -309,9 +323,10 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		}
 	}
 	res.UpdatedAt = updatedAt
-	knownAge := oldestSeen > 0 && !conversionUnknown
+	knownAge := oldestSeen > 0 && !conversionUnknown && !seenInFuture(oldestSeen, now) &&
+		!(conversionSeen > 0 && seenInFuture(conversionSeen, now))
 	for _, sv := range contributing {
-		if sv.seen <= 0 {
+		if sv.seen <= 0 || seenInFuture(sv.seen, now) {
 			knownAge = false
 		}
 	}

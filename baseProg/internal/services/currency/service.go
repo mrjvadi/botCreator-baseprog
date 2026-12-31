@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -703,6 +704,20 @@ func (s *Service) quality(ctx context.Context, req []byte) ([]byte, error) {
 // if that's what's needed. Request: {"symbol": "bitcoin", "currency": "USD"}
 // — "currency" is optional (falls back to the symbol's default_currency,
 // then CURRENCY_DEFAULT_CURRENCY).
+// maxAgeDuration converts a max_age_seconds request value to a Duration
+// without overflow: a huge value must be an explicit bad request, never
+// a wrapped-around negative duration that silently turns the money-path
+// freshness gate into a public read (LAW-BASEPROG-CURRENCY-31).
+func maxAgeDuration(seconds flexibleInt) (time.Duration, error) {
+	if seconds < 0 {
+		return 0, fmt.Errorf("%w: \"max_age_seconds\" must be non-negative", core.ErrBadRequest)
+	}
+	if int64(seconds) > math.MaxInt64/int64(time.Second) {
+		return 0, fmt.Errorf("%w: \"max_age_seconds\" is too large", core.ErrBadRequest)
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
 func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 	var body struct {
 		Symbol   string `json:"symbol"`
@@ -727,6 +742,10 @@ func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 	if body.Symbol == "" {
 		return nil, fmt.Errorf("%w: missing \"symbol\"", core.ErrBadRequest)
 	}
+	maxAge, err := maxAgeDuration(body.MaxAgeSeconds)
+	if err != nil {
+		return nil, err
+	}
 	lang := strings.ToLower(strings.TrimSpace(body.Lang))
 	if lang == "" {
 		lang = "fa"
@@ -739,12 +758,9 @@ func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown symbol %q", core.ErrNotFound, body.Symbol)
 	}
-	if body.MaxAgeSeconds < 0 {
-		return nil, fmt.Errorf("%w: \"max_age_seconds\" must be non-negative", core.ErrBadRequest)
-	}
 	target := s.resolveTargetCurrency(currency, sym.DefaultCurrency)
 
-	res, err := s.converter().aggregateAt(ctx, sym, target, time.Duration(body.MaxAgeSeconds)*time.Second, time.Now())
+	res, err := s.converter().aggregateAt(ctx, sym, target, maxAge, time.Now())
 	if err != nil {
 		return nil, err
 	}

@@ -160,21 +160,27 @@ func seenField(priceField string) string {
 const quoteHashTTL = 30 * 24 * time.Hour
 
 // upsertScript atomically, for each (key, price, json, name, priceField,
-// jsonField, seenField, seen) tuple in the batch: reads the hash's current
-// price field, writes the new price/json fields only on a real change
-// (an unchanged price refreshes just the seen marker), adds the bare name
-// to the keys set,
-// and records the name as "changed" if the hash didn't have that price
-// field yet or its value differs from what was stored. Returns the list
-// of changed names. No cjson needed — comparison is a plain string
-// compare on the price field, which is why price is stored separately
-// from the full JSON blob rather than requiring a decode of it. The
-// field names are parameters (not hardcoded "price"/"json") because
-// symbol-grouped keys (see redisLocation) share one hash across multiple
-// sources, each writing its own field pair.
-var upsertScript = redis.NewScript(`
+// jsonField, seenField, seen) tuple in the batch plus one trailing TTL
+// argument (quoteHashTTL seconds, passed in — never a second hardcoded
+// copy in Lua that can drift from the Go constant): reads the hash's
+// current price field, writes the new price/json fields only on a real
+// change (an unchanged price with unchanged metadata refreshes just the
+// seen marker; changed metadata at the same price still rewrites the
+// blob), adds the bare name to the keys set on EVERY delivery (so a
+// lost keys set heals on the next unchanged tick, not only on a price
+// change), refreshes the hash TTL, and records the name as "changed" if
+// the hash didn't have that price field yet or its value differs from
+// what was stored. Returns the list of changed names. No cjson needed —
+// comparison is a plain string compare on the price field, which is why
+// price is stored separately from the full JSON blob rather than
+// requiring a decode of it. The field names are parameters (not
+// hardcoded "price"/"json") because symbol-grouped keys (see
+// redisLocation) share one hash across multiple sources, each writing
+// its own field pair.
+const upsertScriptSrc = `
 local keysSet = KEYS[#KEYS]
 local n = #KEYS - 1
+local ttl = ARGV[n*7 + 1]
 local changed = {}
 for i = 0, n - 1 do
 	local key        = KEYS[i + 1]
@@ -189,7 +195,6 @@ for i = 0, n - 1 do
 	local oldBlob = redis.call('HGET', key, jsonField)
 	if old == false or old ~= price then
 		redis.call('HSET', key, priceField, price, jsonField, blob, seenField, seen)
-		redis.call('SADD', keysSet, name)
 		table.insert(changed, name)
 	elseif oldBlob ~= blob then
 		-- Same price, changed metadata (quality verdict, timestamp):
@@ -203,10 +208,13 @@ for i = 0, n - 1 do
 		-- stream pushes thousands a second) was pure write amplification.
 		redis.call('HSET', key, seenField, seen)
 	end
-	redis.call('EXPIRE', key, 2592000)
+	redis.call('SADD', keysSet, name)
+	redis.call('EXPIRE', key, ttl)
 end
 return changed
-`)
+`
+
+var upsertScript = redis.NewScript(upsertScriptSrc)
 
 // UpsertAll atomically merges q into the store and returns only the
 // entries that are new or whose price changed — replacing the old
@@ -219,7 +227,7 @@ func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Q
 	now := time.Now().UTC()
 	seen := strconv.FormatInt(now.Unix(), 10)
 	keys := make([]string, 0, len(q)+1)
-	argv := make([]any, 0, len(q)*7)
+	argv := make([]any, 0, len(q)*7+1)
 	for name, quote := range q {
 		quote.ReceivedAt = now.Unix()
 		q[name] = quote
@@ -238,6 +246,7 @@ func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Q
 		argv = append(argv, strconv.FormatFloat(quote.Price, 'f', -1, 64), string(blob), name, priceField, jsonField, seenField(priceField), seen)
 	}
 	keys = append(keys, keysSetKey)
+	argv = append(argv, int64(quoteHashTTL/time.Second))
 
 	res, err := upsertScript.Run(ctx, s.rdb, keys, argv...).Result()
 	if err != nil {

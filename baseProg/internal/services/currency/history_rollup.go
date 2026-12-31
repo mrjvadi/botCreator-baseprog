@@ -62,9 +62,13 @@ import (
 //  2. upsert every rollup of that window,
 //  3. only then delete the originals.
 //
-// A crash after 2 leaves originals plus their rollup. The next run finds
-// the rollup already present, counts the originals as "already rolled" and
-// just deletes them; it never folds them a second time. This relies on
+// A crash after 2 leaves originals plus their rollup. The rollup's first
+// write already carries merged_srcs naming the source tier it folded
+// (LAW-BASEPROG-CURRENCY-19/30), so the next run recognises the same fold,
+// counts the originals as "already rolled" and just deletes them; it never
+// folds them a second time and count stays exact. A different source tier
+// of the same bucket (legacy ticks vs minute candles in transition hours)
+// is not in merged_srcs yet and merges in exactly once. This relies on
 // buckets being immutable once older than the cutoff, which the cutoffs
 // guarantee (whole hours, and never inside the full-resolution window).
 //
@@ -271,14 +275,40 @@ type rollupDoc struct {
 	CloseAt     time.Time `bson:"close_at,omitempty"`
 	RecordedAt  time.Time `bson:"recorded_at"`
 	ExpiresAt   time.Time `bson:"expires_at,omitempty"`
+	// MergedSrcs names every source tier already folded into this
+	// document ("tick" / "1m" / "1h"). It is written on the FIRST write,
+	// not only on a later merge: that is what makes a re-run after a
+	// crash between writing the rollup and deleting its sources a true
+	// no-op instead of a second fold that inflates count.
+	MergedSrcs []string `bson:"merged_srcs,omitempty"`
 }
 
-func newRollupDoc(symbol, kind, gran string, start time.Time, o ohlc) rollupDoc {
+// mergedSrcName is the merged_srcs marker for a source tier; legacy
+// original ticks have no granularity, so they are "tick".
+func mergedSrcName(srcGran string) string {
+	if srcGran == "" {
+		return "tick"
+	}
+	return srcGran
+}
+
+func hasMergedSrc(srcs []string, srcGran string) bool {
+	src := mergedSrcName(srcGran)
+	for _, s := range srcs {
+		if s == src {
+			return true
+		}
+	}
+	return false
+}
+
+func newRollupDoc(symbol, kind, gran string, start time.Time, o ohlc, srcGran string) rollupDoc {
 	return rollupDoc{
 		ID: rollupID(gran, start, kind, symbol), Symbol: symbol, Kind: kind, Granularity: gran,
 		Price: o.Close, Open: o.Open, High: o.High, Low: o.Low, Close: o.Close, Count: o.Count,
 		OpenAt: o.OpenAt, CloseAt: o.CloseAt, RecordedAt: start.UTC(),
-		ExpiresAt: start.UTC().Add(historyMaxRetention),
+		ExpiresAt:  start.UTC().Add(historyMaxRetention),
+		MergedSrcs: []string{mergedSrcName(srcGran)},
 	}
 }
 
@@ -767,7 +797,7 @@ func (h *historyRoller) rollWindowFrom(ctx context.Context, rep *rollupReport, d
 			maxID = r.MaxID
 		}
 	}
-	existing, err := h.existingIDs(ctx, ids)
+	existing, err := h.existingRollups(ctx, ids)
 	if err != nil {
 		return false, err
 	}
@@ -781,20 +811,28 @@ func (h *historyRoller) rollWindowFrom(ctx context.Context, rep *rollupReport, d
 	for i, r := range rows {
 		examined += r.Docs
 		counts[r.Symbol] += r.Docs
-		rolled += r.Docs
-		doc := newRollupDoc(r.Symbol, kind, gran, start, r.ohlc())
-		if existing[ids[i]] {
+		doc := newRollupDoc(r.Symbol, kind, gran, start, r.ohlc(), srcGran)
+		if srcs, ok := existing[ids[i]]; ok {
 			// The bucket already has a rollup — either a crashed earlier
 			// run of this same fold, or the other source tier of the same
 			// bucket (legacy ticks and minute candles overlap in the
-			// transition hours). Merge this fold in exactly once: the
-			// merged_srcs marker makes a re-run after a crash a no-op
-			// instead of a double count.
+			// transition hours).
 			existingN++
-			already += r.Docs
+			if hasMergedSrc(srcs, srcGran) {
+				// This exact fold is already in the rollup (its marker
+				// was written with the rollup itself): a true no-op.
+				// Only the leftover sources are deleted below.
+				already += r.Docs
+				continue
+			}
+			rolled += r.Docs
 			toWrite = append(toWrite, mergeRollupModel(doc, srcGran))
 			continue
 		}
+		rolled += r.Docs
+		// First write: doc already carries merged_srcs for srcGran, so
+		// a crash after this write and before the delete below re-runs
+		// as the no-op branch above, never as a second fold.
 		toWrite = append(toWrite, mongo.NewUpdateOneModel().
 			SetFilter(bson.M{"_id": doc.ID}).SetUpdate(bson.M{"$setOnInsert": doc}).SetUpsert(true))
 	}
@@ -839,10 +877,7 @@ func (h *historyRoller) rollWindowFrom(ctx context.Context, rep *rollupReport, d
 // mergeRollupModel folds doc's OHLC into an existing rollup of the same
 // bucket, once per source tier (see rollWindowFrom).
 func mergeRollupModel(doc rollupDoc, srcGran string) mongo.WriteModel {
-	src := srcGran
-	if src == "" {
-		src = "tick"
-	}
+	src := mergedSrcName(srcGran)
 	closeExpr := bson.M{"$cond": bson.A{bson.M{"$gte": bson.A{"$close_at", doc.CloseAt}}, "$close", doc.Close}}
 	return mongo.NewUpdateOneModel().
 		SetFilter(bson.M{"_id": doc.ID, "merged_srcs": bson.M{"$nin": bson.A{src}}}).
@@ -860,23 +895,28 @@ func mergeRollupModel(doc rollupDoc, srcGran string) mongo.WriteModel {
 		}}}})
 }
 
-func (h *historyRoller) existingIDs(ctx context.Context, ids []string) (map[string]bool, error) {
-	out := make(map[string]bool)
+// existingRollups returns, per existing rollup id, the source tiers
+// already folded into it (merged_srcs; empty for a document written
+// before the marker existed). Presence in the map means the rollup
+// exists; the slice decides no-op vs merge in rollWindowFrom.
+func (h *historyRoller) existingRollups(ctx context.Context, ids []string) (map[string][]string, error) {
+	out := make(map[string][]string)
 	for i := 0; i < len(ids); i += 5000 {
 		j := min(i+5000, len(ids))
 		cur, err := h.coll.Find(ctx, bson.M{"_id": bson.M{"$in": ids[i:j]}},
-			options.Find().SetProjection(bson.M{"_id": 1}))
+			options.Find().SetProjection(bson.M{"_id": 1, "merged_srcs": 1}))
 		if err != nil {
 			return nil, err
 		}
 		var got []struct {
-			ID string `bson:"_id"`
+			ID         string   `bson:"_id"`
+			MergedSrcs []string `bson:"merged_srcs"`
 		}
 		if err := cur.All(ctx, &got); err != nil {
 			return nil, err
 		}
 		for _, g := range got {
-			out[g.ID] = true
+			out[g.ID] = g.MergedSrcs
 		}
 	}
 	return out, nil
