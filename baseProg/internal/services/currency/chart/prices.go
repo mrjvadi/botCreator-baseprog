@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,9 @@ func (f *priceFeed) subscribe(sub Subscriber) (func(), error) {
 		if err := json.Unmarshal(data, &ev); err != nil || ev.Symbol == "" {
 			return
 		}
+		if !validQuote(ev.Price, ev.Label, ev.History) {
+			return
+		}
 		q := Quote{
 			Symbol:        normalizeSymbol(ev.Symbol),
 			Label:         ev.Label,
@@ -104,9 +108,43 @@ func (f *priceFeed) subscribe(sub Subscriber) (func(), error) {
 // service omits the array entirely when its own history store is
 // unavailable, and dropping a good chart's data because of one such event
 // would blank the picture for no reason.
+// validQuote rejects a poisoned price feed entry: non-finite or
+// non-positive price, oversized label/history, invalid candles.
+func validQuote(price float64, label string, history []Candle) bool {
+	if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return false
+	}
+	if len([]rune(label)) > 200 || len(history) > 200 {
+		return false
+	}
+	for _, c := range history {
+		for _, v := range []float64{c.Open, c.High, c.Low, c.Close} {
+			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+const maxCachedQuotes = 4096
+
 func (f *priceFeed) store(q Quote) {
+	if !validQuote(q.Price, q.Label, q.History) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, exists := f.quotes[q.Symbol]; !exists && len(f.quotes) >= maxCachedQuotes {
+		var oldest string
+		var oldestAt time.Time
+		for sym, old := range f.quotes {
+			if oldest == "" || old.UpdatedAt.Before(oldestAt) {
+				oldest, oldestAt = sym, old.UpdatedAt
+			}
+		}
+		delete(f.quotes, oldest)
+	}
 	if len(q.History) == 0 {
 		if prev, ok := f.quotes[q.Symbol]; ok {
 			q.History = prev.History
@@ -224,6 +262,9 @@ func (f *priceFeed) fetch(ctx context.Context, v variant) (Quote, error) {
 	if sym.Symbol == "" {
 		return Quote{}, fmt.Errorf("%w: unknown symbol %q", core.ErrNotFound, symbol)
 	}
+	if !validQuote(sym.Price, sym.Label, nil) {
+		return Quote{}, fmt.Errorf("%w: invalid price for %q", core.ErrNotFound, symbol)
+	}
 
 	label := sym.Label
 	if v.title != "" {
@@ -336,6 +377,14 @@ func (f *priceFeed) fetchHistory(ctx context.Context, symbol string) []Candle {
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil
+	}
+	if len(body.History) > 200 {
+		body.History = body.History[len(body.History)-200:]
+	}
+	for _, c := range body.History {
+		if !validQuote(1, "", []Candle{c}) {
+			return nil
+		}
 	}
 	return body.History
 }

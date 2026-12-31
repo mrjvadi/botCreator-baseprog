@@ -310,7 +310,7 @@ var Agents = map[string][]string{
 		"coinmarketcap-fetcher", "symbol-change-notifier",
 		"usdt-peg-adjuster", "fiat-rate-adjuster", "catalog-refresh",
 		"crypto-catalog-sync", "market-catalog-sync",
-		"service-product-pricing", "symbol-reconciler", "history-rollup",
+		"service-product-pricing", "symbol-reconciler", "history-rollup", "chart-refresher",
 	},
 	"news":       {"global-news-fetcher", "media-retention"},
 	"movies":     {"tmdb-movies-fetcher"},
@@ -319,7 +319,6 @@ var Agents = map[string][]string{
 	"fortune":    {"ganjoor-hafez-sync"},
 	"dictionary": {"dictionary-sync"},
 	"telegram":   {"price-notifier"},
-	"chart":      {"chart-refresher"},
 }
 
 // KnownAgent reports whether service/agent is a registered pair.
@@ -336,7 +335,7 @@ func KnownAgent(service, agent string) bool {
 // svc.v1 subjects a consumer identity may request, always with its
 // API key, scope, quota, and traffic attribution on top.
 var PublicEndpoints = map[string][]string{
-	"currency":    {"symbols", "symbol", "history"},
+	"currency":    {"symbols", "symbol", "history", "chart"},
 	"news":        {"latest", "item", "search"},
 	"movies":      {"latest", "upcoming", "trending", "item", "search", "changes"},
 	"music":       {"latest", "release", "recording", "artist", "search", "changes"},
@@ -347,7 +346,6 @@ var PublicEndpoints = map[string][]string{
 	"translation": {"translate", "detect", "languages"},
 	"telegram":    {},
 	"cdn":         {"list", "get", "delete", "fetch-external"},
-	"chart":       {"get"},
 	// nil official contract (LAW-BASEPROG-NIL-02): bus only, no HTTP.
 	"nil": {"chat", "status", "usage", "policy.get", "policy.put", "settings.get", "settings.put"},
 }
@@ -358,9 +356,8 @@ var InternalEndpoints = map[string][]string{
 	"currency": {
 		"latest", "item", "keys", "history-raw", "history-rollup",
 		"providers", "quality", "symbol-create", "symbol-update",
-		"symbol-delete", "symbol-get",
+		"symbol-delete", "symbol-get", "chart-stats", "chart-invalidate",
 	},
-	"chart": {"stats", "invalidate"},
 	// nil general management API: admin-panel edge only, never consumer.
 	"nil": {"admin.status", "admin.usage", "admin.settings", "admin.people",
 		"admin.groups", "admin.knowledge", "admin.learned", "admin.providers",
@@ -417,7 +414,7 @@ func buildEdges() []Edge {
 	// Admin panel -> currency internal surface and symbol catalog.
 	for _, ep := range InternalEndpoints["currency"] {
 		risk := "medium"
-		if ep == "symbol-create" || ep == "symbol-update" || ep == "symbol-delete" || ep == "history-rollup" {
+		if ep == "symbol-create" || ep == "symbol-update" || ep == "symbol-delete" || ep == "history-rollup" || ep == "chart-invalidate" {
 			risk = "high"
 		}
 		edges = append(edges, req(AdminPanel, "currency", "svc.v1.currency."+ep, risk,
@@ -425,10 +422,6 @@ func buildEdges() []Edge {
 	}
 	edges = append(edges, req(AdminPanel, "currency", "svc.v1.currency.symbols", "medium",
 		"body<=1MiB, timeout=4s, operator delegation"))
-	for _, ep := range InternalEndpoints["chart"] {
-		edges = append(edges, req(AdminPanel, "chart", "svc.v1.chart."+ep, "high",
-			"body<=1MiB, timeout=4s, write needs operator non-readonly + audit"))
-	}
 	// Admin panel probes: one cheap read per probed service.
 	for _, probe := range []struct{ svc, ep string }{
 		{"news", "latest"}, {"movies", "latest"}, {"music", "latest"},

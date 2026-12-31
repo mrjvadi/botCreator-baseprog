@@ -3,11 +3,15 @@ package cdn
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
+	"sync"
+	"time"
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
@@ -15,13 +19,14 @@ import (
 	"baseprog/internal/platform/traffic"
 )
 
-// Config combines this service's own typed settings with the runtime
-// handles main.go builds once — see currency's Config for the
-// convention this follows. Store is built in New() from cfg.DataDir,
-// not injected, since nothing else in this platform needs to share it.
+// Config combines typed settings with runtime handles. Store is the
+// one shared store injected by main (JSON endpoints, raw listener
+// and chart all see the same instance); nil builds one from DataDir
+// for tests.
 type Config struct {
 	platformconfig.CDNConfig
-	Traffic *traffic.Recorder // usage-report recorder; nil = queue-less (tests)
+	Traffic *traffic.Recorder
+	Store   *Store
 }
 
 type Service struct {
@@ -30,24 +35,39 @@ type Service struct {
 	fetcher       *safehttp.Client
 	publicBaseURL string
 	maxFetchBytes int64
+
+	fetchMu    sync.Mutex
+	fetchLocks map[string]*sync.Mutex
 }
 
+// pullThroughTTL bounds how long a cached external copy is served
+// before a fresh fetch, until the owner decides retention policy.
+const pullThroughTTL = 24 * time.Hour
+
 func New(cfg Config) *Service {
-	store, err := NewStore(cfg.DataDir)
-	if err != nil {
-		// Matches currency's own "Redis unavailable is fatal" precedent:
-		// this service has exactly one job, and a storage dir it can't
-		// create/write makes every endpoint meaningless, not degraded.
-		panic(fmt.Sprintf("cdn: %v", err))
+	store := cfg.Store
+	if store == nil {
+		var err error
+		store, err = NewStore(cfg.DataDir)
+		if err != nil {
+			panic(fmt.Sprintf("cdn: %v", err))
+		}
+	}
+	if cfg.OwnerQuotaMB > 0 {
+		store.SetQuota(int64(cfg.OwnerQuotaMB) << 20)
 	}
 	return &Service{
 		traffic:       cfg.Traffic,
 		store:         store,
 		fetcher:       safehttp.NewClient(safehttp.Config{Timeout: cfg.FetchTimeout, UserAgent: "BaseProgCDN/1.0"}),
-		publicBaseURL: cfg.PublicBaseURL,
+		publicBaseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
 		maxFetchBytes: int64(cfg.MaxUploadMB) << 20,
+		fetchLocks:    map[string]*sync.Mutex{},
 	}
 }
+
+// Store exposes the shared store for main's raw listener wiring.
+func (s *Service) Store() *Store { return s.store }
 
 func (s *Service) Name() string         { return "cdn" }
 func (s *Service) Version() string      { return "v1" }
@@ -62,35 +82,86 @@ func (s *Service) Endpoints() []core.Endpoint {
 	}
 }
 
-// url builds the permanent link a response returns.
 func (s *Service) url(m Meta) string {
-	return fmt.Sprintf("%s/f/%s/%s", s.publicBaseURL, m.ID, m.Filename)
+	return fmt.Sprintf("%s/f/%s/%s", s.publicBaseURL, m.ID, url.PathEscape(m.Filename))
 }
 
+// metaResponse is the customer view: never the owner, never the raw
+// source URL (it can carry a signed query).
 type metaResponse struct {
-	Meta
-	URL string `json:"url"`
+	ID          string    `json:"id"`
+	Filename    string    `json:"filename"`
+	ContentType string    `json:"content_type"`
+	Size        int64     `json:"size"`
+	SourceURL   string    `json:"source_url,omitempty"`
+	UploadedAt  time.Time `json:"uploaded_at"`
+	URL         string    `json:"url"`
+}
+
+func maskSourceURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.User = nil
+	return u.String()
 }
 
 func (s *Service) toResponse(m Meta) metaResponse {
-	return metaResponse{Meta: m, URL: s.url(m)}
+	return metaResponse{
+		ID: m.ID, Filename: m.Filename, ContentType: m.ContentType,
+		Size: m.Size, SourceURL: maskSourceURL(m.SourceURL),
+		UploadedAt: m.UploadedAt, URL: s.url(m),
+	}
 }
 
-// list returns every stored file, newest first.
+func callerOwner(ctx context.Context) string {
+	owner, _ := traffic.OwnerFromContext(ctx)
+	return owner
+}
+
+// list returns only the caller's own files, paginated.
+// Request: {"limit":100,"offset":0} (limit capped at 500).
 func (s *Service) list(ctx context.Context, req []byte) ([]byte, error) {
-	files, err := s.store.List()
+	var body struct {
+		Limit  int `json:"limit"`
+		Offset int `json:"offset"`
+	}
+	if len(req) > 0 {
+		if err := json.Unmarshal(req, &body); err != nil {
+			return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
+		}
+	}
+	if body.Limit <= 0 {
+		body.Limit = 100
+	}
+	if body.Limit > 500 {
+		body.Limit = 500
+	}
+	if body.Offset < 0 {
+		body.Offset = 0
+	}
+	files, err := s.store.ListForOwner(callerOwner(ctx))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]metaResponse, len(files))
-	for i, m := range files {
-		out[i] = s.toResponse(m)
+	total := len(files)
+	if body.Offset > total {
+		body.Offset = total
 	}
-	return json.Marshal(map[string]any{"count": len(out), "files": out})
+	end := body.Offset + body.Limit
+	if end > total {
+		end = total
+	}
+	out := make([]metaResponse, 0, end-body.Offset)
+	for _, m := range files[body.Offset:end] {
+		out = append(out, s.toResponse(m))
+	}
+	return json.Marshal(map[string]any{"count": total, "files": out, "limit": body.Limit, "offset": body.Offset})
 }
 
-// get returns one file's metadata (never its bytes — see rawserver.go
-// for the actual download path). Request: {"id": "..."}.
 func (s *Service) get(ctx context.Context, req []byte) ([]byte, error) {
 	var body struct {
 		ID string `json:"id"`
@@ -103,7 +174,7 @@ func (s *Service) get(ctx context.Context, req []byte) ([]byte, error) {
 	if body.ID == "" {
 		return nil, fmt.Errorf("%w: missing \"id\"", core.ErrBadRequest)
 	}
-	meta, err := s.store.GetMeta(body.ID)
+	meta, err := s.store.GetMetaForOwner(body.ID, callerOwner(ctx))
 	if err == ErrNotFound {
 		return nil, fmt.Errorf("%w: unknown id %q", core.ErrNotFound, body.ID)
 	}
@@ -113,8 +184,9 @@ func (s *Service) get(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(s.toResponse(meta))
 }
 
-// delete removes one file. Idempotent, same as Store.Delete: deleting an
-// id that never existed is not an error. Request: {"id": "..."}.
+// delete removes only the caller's own file; another owner's id is
+// not-found and survives. Idempotent for missing ids. Deletion is
+// origin-only: immutable edge/browser caches are not recalled.
 func (s *Service) delete(ctx context.Context, req []byte) ([]byte, error) {
 	var body struct {
 		ID string `json:"id"`
@@ -127,17 +199,34 @@ func (s *Service) delete(ctx context.Context, req []byte) ([]byte, error) {
 	if body.ID == "" {
 		return nil, fmt.Errorf("%w: missing \"id\"", core.ErrBadRequest)
 	}
-	if err := s.store.Delete(body.ID); err != nil {
+	deleted, err := s.store.DeleteForOwner(body.ID, callerOwner(ctx))
+	if err == ErrNotFound {
+		return nil, fmt.Errorf("%w: unknown id %q", core.ErrNotFound, body.ID)
+	}
+	if err != nil {
 		return nil, err
 	}
+	_ = deleted
 	return json.Marshal(map[string]any{"deleted": true, "id": body.ID})
 }
 
-// fetchExternal is the pull-through cache: give it a URL once, it
-// downloads and stores a local copy (skipped if this exact URL is
-// already cached — see Store.FindBySourceURL), and returns a permanent
-// cdn.ir404.site link any caller can use from then on instead of
-// re-hitting the original origin. Request: {"url": "https://..."}.
+func (s *Service) fetchLock(key string) *sync.Mutex {
+	s.fetchMu.Lock()
+	defer s.fetchMu.Unlock()
+	if s.fetchLocks == nil {
+		s.fetchLocks = map[string]*sync.Mutex{}
+	}
+	m, ok := s.fetchLocks[key]
+	if !ok {
+		m = &sync.Mutex{}
+		s.fetchLocks[key] = m
+	}
+	return m
+}
+
+// fetchExternal is the owner-scoped pull-through cache: the same
+// normalized URL for the same owner is downloaded once (within the
+// TTL); another owner's copy is never handed out.
 func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error) {
 	var body struct {
 		URL string `json:"url"`
@@ -150,63 +239,71 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	if body.URL == "" {
 		return nil, fmt.Errorf("%w: missing \"url\"", core.ErrBadRequest)
 	}
+	owner, keyID := traffic.OwnerFromContext(ctx)
 
-	if existing, ok, err := s.store.FindBySourceURL(body.URL); err != nil {
+	lock := s.fetchLock(owner + "\x00" + NormalizeSourceURL(body.URL))
+	lock.Lock()
+	defer lock.Unlock()
+
+	if existing, ok, err := s.store.FindBySourceURLForOwner(body.URL, owner); err != nil {
 		return nil, err
-	} else if ok {
-		// Cache hit: no external-download leg exists; only the delivery
-		// leg is measured, by the transport (TRAFFIC-03).
+	} else if ok && time.Since(existing.UploadedAt) < pullThroughTTL {
 		return json.Marshal(s.toResponse(existing))
 	}
-	owner, keyID := traffic.OwnerFromContext(ctx)
-	// Fail-closed reservation gate when enforcement is on (TRAFFIC-12);
-	// shadow mode is a no-op until CreatorBot implements reserve.
-	binding, reservation, err := s.traffic.ReserveBefore(ctx, owner, s.maxFetchBytes)
-	if err != nil {
-		return nil, fmt.Errorf("%w: traffic: %v", core.ErrBadRequest, err)
-	}
 
-	// SSRF-safe fetch (LAW-EDGE-09): the shared safehttp client blocks
-	// private/reserved targets, credentials, non-standard ports, and
-	// re-validates redirects; limit enforces the size cap.
-	release := func() {
-		if rerr := s.traffic.ReleaseReservation(ctx, binding, reservation); rerr != nil {
-			log.Printf("traffic: release cdn/fetch-external reservation: %v", rerr)
+	// Chunked reservation: unknown size reserves one chunk before
+	// the fetch and grows to the real size, so a small balance can
+	// still fetch a small file (TRAFFIC-12).
+	var credit *traffic.Credit
+	if s.traffic != nil {
+		var err error
+		credit, err = s.traffic.NewCredit(ctx, owner, traffic.ChunkBytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: traffic: insufficient balance", core.ErrBadRequest)
 		}
 	}
+	release := func() {
+		if credit != nil {
+			if rerr := credit.Release(ctx); rerr != nil {
+				log.Printf("traffic: release cdn/fetch-external reservation: %v", rerr)
+			}
+		}
+	}
+
 	resp, err := s.fetcher.Get(ctx, body.URL, s.maxFetchBytes)
 	if err != nil {
 		release()
-		return nil, fmt.Errorf("%w: fetch: %v", core.ErrBadRequest, err)
+		// Never echo the URL (signed query) in the error.
+		return nil, fmt.Errorf("%w: fetch failed", core.ErrBadRequest)
 	}
 	data := resp.Body
 	if len(data) == 0 {
 		release()
-		return nil, fmt.Errorf("%w: %q returned an empty body", core.ErrBadRequest, body.URL)
+		return nil, fmt.Errorf("%w: source returned an empty body", core.ErrBadRequest)
 	}
-	contentType := resp.ContentType
-	if contentType == "" {
-		contentType = http.DetectContentType(data)
+	if credit != nil {
+		if err := credit.Consume(ctx, int64(len(data))); err != nil {
+			release()
+			return nil, fmt.Errorf("%w: traffic: insufficient balance", core.ErrBadRequest)
+		}
 	}
+	// Content type from the bytes, never the origin's claim.
+	contentType := http.DetectContentType(data)
 	filename := filenameFromURL(body.URL)
 
 	meta, err := s.store.SaveWithOwner(data, filename, contentType, body.URL, owner)
 	if err != nil {
 		release()
+		if errors.Is(err, ErrQuotaExceeded) {
+			return nil, fmt.Errorf("%w: storage quota exceeded", core.ErrBadRequest)
+		}
 		return nil, err
 	}
-	// External-download leg: real payload bytes pulled from the source,
-	// separate from the delivery leg the transport measures for the
-	// response to the project (TRAFFIC-03). Payload only, no headers.
 	var reportID string
 	if s.traffic != nil {
-		var reservationIDs []string
-		if reservation != "" {
-			reservationIDs = []string{reservation}
-		}
 		rep, rerr := s.traffic.Record(ctx, traffic.Operation{
-			ReportID: binding.ReportID, OperationID: binding.OperationID,
-			ReservationIDs: reservationIDs,
+			ReportID: credit.OperationID(), OperationID: credit.OperationID(),
+			ReservationIDs: credit.ReservationIDs(),
 			Owner:          owner, KeyID: keyID, Service: "cdn", Endpoint: "fetch-external",
 			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
 		})
@@ -216,22 +313,17 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 			return nil, rerr
 		}
 	}
-	// Settle the external-download leg (the delivery leg is settled
-	// by the transport credit). Failure is logged and recorded on
-	// the report, never ignored.
-	if serr := s.traffic.SettleReservation(ctx, binding, reservation, int64(len(data))); serr != nil {
-		log.Printf("traffic: settle cdn/fetch-external: %v", serr)
-		if s.traffic != nil {
-			_ = s.traffic.NoteSettleError(ctx, reportID, serr)
+	if credit != nil {
+		if serr := credit.Settle(ctx); serr != nil {
+			log.Printf("traffic: settle cdn/fetch-external: %v", serr)
+			if s.traffic != nil {
+				_ = s.traffic.NoteSettleError(ctx, reportID, serr)
+			}
 		}
 	}
 	return json.Marshal(s.toResponse(meta))
 }
 
-// filenameFromURL takes the last path segment of a URL as a display
-// filename ("https://example.com/a/b/photo.jpg" -> "photo.jpg"), falling
-// back to "file" for a URL with no usable segment (a bare domain, or one
-// ending in "/") rather than leaving it empty.
 func filenameFromURL(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {

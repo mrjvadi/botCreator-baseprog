@@ -65,11 +65,11 @@ func TestFormatStamp_FollowsTheLabelsLanguage(t *testing.T) {
 	}
 }
 
-func TestPersianDigits(t *testing.T) {
-	if got, want := persianDigits("27 · 13:42"), "۲۷ · ۱۳:۴۲"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if got := persianDigits("شهریور"); got != "شهریور" {
-		t.Errorf("non-digits must pass through unchanged, got %q", got)
+func TestStampUsesEnglishDigits(t *testing.T) {
+	stamp := formatStamp(time.Date(2026, 9, 18, 9, 48, 0, 0, time.UTC), true)
+	for _, r := range stamp {
+		if r >= '\u06f0' && r <= '\u06f9' {
+			t.Fatalf("stamp %q contains Persian digits, want English digits", stamp)
+		}
 	}
 }

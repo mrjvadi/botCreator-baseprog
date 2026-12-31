@@ -24,11 +24,13 @@ type fakeCDN struct {
 	mu       sync.Mutex
 	saved    []string // ids, in save order
 	deleted  []string // ids, in delete order
+	owners   map[string]string
+	failDel  int
 	n        int
 	failNext bool
 }
 
-func (f *fakeCDN) save(data []byte, filename, contentType string) (string, string, error) {
+func (f *fakeCDN) save(data []byte, filename, contentType, owner string) (string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failNext {
@@ -38,12 +40,23 @@ func (f *fakeCDN) save(data []byte, filename, contentType string) (string, strin
 	f.n++
 	id := fmt.Sprintf("file%d", f.n)
 	f.saved = append(f.saved, id)
+	if f.owners == nil {
+		f.owners = map[string]string{}
+	}
+	f.owners[id] = owner
 	return id, "https://cdn.test/f/" + id + "/" + filename, nil
 }
 
-func (f *fakeCDN) delete(id string) error {
+func (f *fakeCDN) delete(id, owner string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failDel > 0 {
+		f.failDel--
+		return errors.New("cdn delete down")
+	}
+	if known, ok := f.owners[id]; ok && known != owner {
+		return errors.New("not owner")
+	}
 	f.deleted = append(f.deleted, id)
 	return nil
 }
@@ -97,10 +110,11 @@ func newTestService(t *testing.T, cdn *fakeCDN, pub Publisher, tweak ...func(*pl
 
 func seed(s *Service, symbol string, price float64) {
 	s.feed.store(Quote{
-		Symbol:   symbol,
-		Label:    "US Dollar",
-		Price:    price,
-		Currency: "IRT",
+		Symbol:    symbol,
+		Label:     "US Dollar",
+		Price:     price,
+		Currency:  "IRT",
+		UpdatedAt: time.Now(),
 		History: []Candle{
 			{Time: time.Now().Add(-2 * time.Hour), Close: price * 0.99},
 			{Time: time.Now().Add(-1 * time.Hour), Close: price},

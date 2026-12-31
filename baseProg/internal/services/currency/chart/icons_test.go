@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"baseprog/internal/platform/safehttp"
 	"time"
 )
 
@@ -21,6 +23,12 @@ var onePixelPNG = []byte{
 	0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89,
 	0, 0, 0, 0x0a, 'I', 'D', 'A', 'T', 0x78, 0x9c, 0x63, 0, 1, 0, 0, 5, 0, 1,
 	0x0d, 0x0a, 0x2d, 0xb4, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82,
+}
+
+func newTestIconStore(path string, timeout time.Duration) *iconStore {
+	s := newIconStore(path, timeout)
+	s.fetcher = safehttp.NewClientForTest(safehttp.Config{Timeout: timeout})
+	return s
 }
 
 func writeIconTable(t *testing.T, body string) string {
@@ -44,7 +52,7 @@ func TestIconStore_FetchesOnceAndCaches(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newIconStore(writeIconTable(t, "icons:\n  usd: "+srv.URL+"/usd\n"), time.Second)
+	s := newTestIconStore(writeIconTable(t, "icons:\n  usd: "+srv.URL+"/usd\n"), time.Second)
 
 	first := s.dataURI(context.Background(), "usd")
 	if !strings.HasPrefix(first, "data:image/png;base64,") {
@@ -78,7 +86,7 @@ func TestIconStore_EveryFailureIsJustNoIcon(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newIconStore(writeIconTable(t, strings.Join([]string{
+	s := newTestIconStore(writeIconTable(t, strings.Join([]string{
 		"icons:",
 		"  a: " + srv.URL + "/missing",
 		"  b: " + srv.URL + "/huge",
@@ -104,7 +112,7 @@ func TestIconStore_RemembersFailures(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newIconStore(writeIconTable(t, "icons:\n  usd: "+srv.URL+"/x\n"), time.Second)
+	s := newTestIconStore(writeIconTable(t, "icons:\n  usd: "+srv.URL+"/x\n"), time.Second)
 	for range 5 {
 		s.dataURI(context.Background(), "usd")
 	}
@@ -139,7 +147,7 @@ func TestIconStore_SniffsSVGServedWithoutAType(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newIconStore(writeIconTable(t, "icons:\n  eur: "+srv.URL+"/file\n"), time.Second)
+	s := newTestIconStore(writeIconTable(t, "icons:\n  eur: "+srv.URL+"/file\n"), time.Second)
 	if got := s.dataURI(context.Background(), "eur"); !strings.HasPrefix(got, "data:image/svg+xml;base64,") {
 		t.Errorf("got %q, want the SVG recognised despite the generic content type", got[:min(len(got), 60)])
 	}
@@ -154,7 +162,7 @@ func TestIconStore_ConcurrentLookupsAreSafe(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := newIconStore(writeIconTable(t, "icons:\n  usd: "+srv.URL+"/a\n  eur: "+srv.URL+"/b\n"), time.Second)
+	s := newTestIconStore(writeIconTable(t, "icons:\n  usd: "+srv.URL+"/a\n  eur: "+srv.URL+"/b\n"), time.Second)
 	var wg sync.WaitGroup
 	for range 40 {
 		wg.Add(1)
@@ -172,7 +180,7 @@ func TestIconStore_ConcurrentLookupsAreSafe(t *testing.T) {
 // generated, so the risk is it being truncated or emptied by a bad
 // regeneration, not a single wrong entry.
 func TestIconTable_CoversTheSymbolsThatMatter(t *testing.T) {
-	urls := loadIconURLs("../../../config/chart-icons.yaml")
+	urls := loadIconURLs("../../../../config/chart-icons.yaml")
 	if len(urls) < 100 {
 		t.Fatalf("the shipped icon table has %d entries — it looks truncated", len(urls))
 	}

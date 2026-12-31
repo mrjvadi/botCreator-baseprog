@@ -35,7 +35,18 @@ type RawServer struct {
 	traffic        *traffic.Recorder
 	store          *Store
 	maxUploadBytes int64
+	publicBaseURL  string
+	uploadSem      chan struct{}
 	httpServer     *http.Server
+}
+
+// RawOption configures the raw listener.
+type RawOption func(*RawServer)
+
+// WithPublicBaseURL sets the configured public base for upload
+// response links; the request Host is never reflected when set.
+func WithPublicBaseURL(u string) RawOption {
+	return func(s *RawServer) { s.publicBaseURL = strings.TrimRight(u, "/") }
 }
 
 // NewRawServer builds the raw upload/serve listener. rdb may be nil
@@ -43,6 +54,19 @@ type RawServer struct {
 // static API_KEYS the process was given, same degrade-gracefully-but-
 // never-open-access rule httpapi.New documents for its own auth.
 func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Client, staticKeys map[string]string, recorders ...*traffic.Recorder) *RawServer {
+	return newRawServer(addr, store, maxUploadBytes, rdb, staticKeys, recorders, nil)
+}
+
+// NewRawServerWithOptions is NewRawServer with explicit options.
+func NewRawServerWithOptions(addr string, store *Store, maxUploadBytes int64, rdb *redis.Client, staticKeys map[string]string, rec *traffic.Recorder, opts ...RawOption) *RawServer {
+	var recs []*traffic.Recorder
+	if rec != nil {
+		recs = []*traffic.Recorder{rec}
+	}
+	return newRawServer(addr, store, maxUploadBytes, rdb, staticKeys, recs, opts)
+}
+
+func newRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Client, staticKeys map[string]string, recorders []*traffic.Recorder, opts []RawOption) *RawServer {
 	var rec *traffic.Recorder
 	if len(recorders) > 0 {
 		rec = recorders[0]
@@ -51,6 +75,10 @@ func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Cl
 	}
 	keys := apikeys.NewStore(rdb, staticKeys)
 
+	srv := &RawServer{traffic: rec, store: store, maxUploadBytes: maxUploadBytes, uploadSem: make(chan struct{}, 8)}
+	for _, o := range opts {
+		o(srv)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	// Upload charges the same shared plan quota counter as the JSON
@@ -58,7 +86,7 @@ func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Cl
 	// cannot bypass its 30/min cap by switching to this listener.
 	mux.Handle("POST /upload", httpapi.AuthMiddlewareScoped(keys, "cdn", "upload")(
 		httpapi.RateLimitMiddleware(rdb, httpapi.DefaultPlanLimits)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			handleUpload(w, r, store, maxUploadBytes, rec)
+			srv.handleUpload(w, r)
 		}))))
 	// Serving is deliberately public — no auth — since an unguessable id
 	// is what makes a link usable as a CDN URL at all (a subscriber's
@@ -67,27 +95,29 @@ func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Cl
 		handleServe(w, r, store, rec)
 	})
 
-	return &RawServer{
-		traffic:        rec,
-		store:          store,
-		maxUploadBytes: maxUploadBytes,
-		httpServer: &http.Server{
-			Addr:              addr,
-			Handler:           mux,
-			ReadHeaderTimeout: 10 * time.Second,
-		},
+	srv.httpServer = &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Minute,
+		WriteTimeout:      10 * time.Minute,
+		IdleTimeout:       60 * time.Second,
 	}
+	return srv
 }
 
 func (s *RawServer) ListenAndServe() error              { return s.httpServer.ListenAndServe() }
 func (s *RawServer) Shutdown(ctx context.Context) error { return s.httpServer.Shutdown(ctx) }
 
-type uploadResponse struct {
-	Meta
-	URL string `json:"url"`
-}
-
-func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploadBytes int64, rec *traffic.Recorder) {
+func (s *RawServer) handleUpload(w http.ResponseWriter, r *http.Request) {
+	store, maxUploadBytes, rec := s.store, s.maxUploadBytes, s.traffic
+	select {
+	case s.uploadSem <- struct{}{}:
+		defer func() { <-s.uploadSem }()
+	default:
+		writeJSONError(w, http.StatusTooManyRequests, "too many concurrent uploads")
+		return
+	}
 	owner, keyID := traffic.PlatformOwner, ""
 	if id, ok := httpapi.IdentityFromContext(r.Context()); ok && !id.Legacy {
 		owner = traffic.CredentialOwner(id.Owner, false)
@@ -117,7 +147,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil { // 32MB held in memory; the rest spills to a temp file — standard multipart behavior
 		release()
-		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid upload (over the %dMB limit, or malformed multipart form): %v", maxUploadBytes>>20, err))
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid upload (over the %dMB limit, or malformed multipart form)", maxUploadBytes>>20))
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
@@ -130,34 +160,42 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	}
 	defer file.Close()
 
-	data, err := io.ReadAll(file)
-	if err != nil {
-		release()
-		writeJSONError(w, http.StatusInternalServerError, "read upload")
-		return
-	}
-	if len(data) == 0 {
+	// Sniff from the first bytes, then stream the whole file to
+	// disk; a large upload never sits whole in memory.
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(file, head)
+	head = head[:n]
+	if n == 0 {
 		release()
 		writeJSONError(w, http.StatusBadRequest, "empty file")
 		return
 	}
-
-	// Sniffed from the actual bytes, not trusted from the client-supplied
-	// header — this link gets embedded in <img>/<video> tags, so serving
-	// a wrong/spoofable Content-Type back out is a real risk (a browser
-	// can MIME-sniff a mislabeled response and execute it as script).
-	contentType := http.DetectContentType(data)
-
-	meta, err := store.SaveWithOwner(data, header.Filename, contentType, "", owner)
+	contentType := http.DetectContentType(head)
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		release()
+		writeJSONError(w, http.StatusInternalServerError, "read upload")
+		return
+	}
+	meta, err := store.SaveReaderWithOwner(io.LimitReader(file, maxUploadBytes), header.Filename, contentType, "", owner)
 	if err != nil {
 		release()
 		log.Printf("cdn: save: %v", err)
+		if err != nil && strings.Contains(err.Error(), "quota") {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "storage quota exceeded")
+			return
+		}
 		writeJSONError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	dataLen := meta.Size
 
 	w.Header().Set("Content-Type", "application/json")
-	resp, _ := json.Marshal(uploadResponse{Meta: meta, URL: fileURL(r, meta)})
+	svc := &Service{publicBaseURL: s.publicBaseURL}
+	respMeta := svc.toResponse(meta)
+	if s.publicBaseURL == "" {
+		respMeta.URL = fileURL(r, meta)
+	}
+	resp, _ := json.Marshal(respMeta)
 	w.Write(resp)
 	// File payload is the download leg (multipart framing excluded);
 	// the JSON reply is the delivery/upload leg (TRAFFIC-02/06).
@@ -172,7 +210,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 			ReservationIDs: reservationIDs,
 			Owner:          owner, KeyID: keyID, Service: "cdn", Endpoint: "upload",
 			Legs: []traffic.LegBytes{
-				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
+				{Leg: traffic.LegRequest, Bytes: dataLen},
 				{Leg: traffic.LegDelivery, Bytes: int64(len(resp))},
 			},
 		})
@@ -183,7 +221,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	}
 	// Settle ALL legs (file payload + delivery reply); a settle
 	// failure is logged and recorded on the report, never ignored.
-	if serr := rec.SettleReservation(r.Context(), binding, reservation, int64(len(data))+int64(len(resp))); serr != nil {
+	if serr := rec.SettleReservation(r.Context(), binding, reservation, dataLen+int64(len(resp))); serr != nil {
 		log.Printf("traffic: settle cdn/upload: %v", serr)
 		if rec != nil {
 			_ = rec.NoteSettleError(r.Context(), reportID, serr)
@@ -280,7 +318,7 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store, rec *traf
 	// this origin, download rather than render active content.
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+meta.Filename+"\"")
+	w.Header().Set("Content-Disposition", contentDisposition(meta.Filename))
 	// Immutable: an id is never reused or overwritten (Store.Save always
 	// mints a fresh one), so a client — or Cloudflare's own edge cache —
 	// can cache this response forever without ever needing to revalidate.
@@ -339,6 +377,25 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store, rec *traf
 			_ = rec.NoteSettleError(r.Context(), reportID, serr)
 		}
 	}
+}
+
+// contentDisposition escapes the filename for the header: quotes,
+// backslashes and controls can never break out of the value, and a
+// UTF-8 filename* carries non-ASCII names.
+func contentDisposition(filename string) string {
+	var b strings.Builder
+	for _, r := range filename {
+		if r < 0x20 || r == 0x7f || r == '"' || r == '\\' {
+			b.WriteByte('_')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	safe := b.String()
+	if safe == "" {
+		safe = "file"
+	}
+	return "attachment; filename=\"" + safe + "\"; filename*=UTF-8''" + url.PathEscape(filename)
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {

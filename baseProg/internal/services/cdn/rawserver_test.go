@@ -65,7 +65,7 @@ func TestRawUploadThenServe(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("upload status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	var up uploadResponse
+	var up metaResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &up); err != nil {
 		t.Fatalf("decode upload response: %v", err)
 	}

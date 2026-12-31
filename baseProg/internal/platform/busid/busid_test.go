@@ -185,12 +185,12 @@ func TestEdgeMapDefaultDeny(t *testing.T) {
 		}
 		return false
 	}
-	for _, id := range []string{AdminPanel, Traffic, "telegram"} {
+	for _, id := range []string{AdminPanel, Traffic, "telegram", "chart"} {
 		if contains(acl[id].Publish, "_INBOX.>") {
 			t.Fatalf("%s may publish to any inbox", id)
 		}
 	}
-	for _, id := range []string{Platform, CreatorBot, "currency", "chart"} {
+	for _, id := range []string{Platform, CreatorBot, "currency"} {
 		if !contains(acl[id].Publish, "_INBOX.>") {
 			t.Fatalf("%s cannot publish request replies", id)
 		}

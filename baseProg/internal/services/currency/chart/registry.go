@@ -26,14 +26,15 @@ type variant struct {
 	currency string // "" — the symbol's own default
 	lang     string // "" — the label's own language
 
-	// title, when set, overrides whatever name the currency service's own
-	// catalog alias would have supplied — see prices.go's fetch for why.
-	// It is deliberately excluded from key()/isDefault(): it does not
-	// identify a different picture, it is a second way of asking for the
-	// one the symbol/currency/lang triple already names. A default-card
-	// request never sets it, so the warm background render is unaffected
-	// either way.
+	// title overrides the catalog label and IS part of the cache
+	// key and of isDefault: a custom-title card is a different
+	// picture and must never populate the shared default entry.
 	title string
+	// owner is the requesting credential owner for a custom
+	// variant (file owner + traffic); empty for the platform
+	// default variant. Part of the key so customers never share a
+	// custom file.
+	owner string
 }
 
 // key is the variant's identity in the cache. The default variant keys on
@@ -41,10 +42,27 @@ type variant struct {
 // — the stats endpoint, invalidate, the warm set — keeps working on it
 // unchanged.
 func (v variant) key() string {
-	if v.currency == "" && v.lang == "" && v.title == "" {
+	if v.isDefault() {
 		return v.symbol
 	}
-	return v.symbol + "|" + v.currency + "|" + v.lang + "|" + v.title
+	return v.symbol + "|" + v.currency + "|" + v.lang + "|" + v.title + "|" + v.owner
+}
+
+// statsKey identifies a variant in stats without leaking a custom
+// title or owner.
+func (v variant) statsKey() string {
+	if v.isDefault() {
+		return v.symbol
+	}
+	return v.symbol + "|" + v.currency + "|" + v.lang + "|custom"
+}
+
+// fileOwner is who owns the rendered cdn file.
+func (v variant) fileOwner() string {
+	if v.isDefault() || v.owner == "" {
+		return "platform"
+	}
+	return v.owner
 }
 
 // isDefault reports whether this is the canonical version of a symbol.
@@ -91,19 +109,51 @@ type registry struct {
 	entries map[string]*entry
 }
 
+// maxRegistryEntries bounds variant growth; a new variant beyond
+// the cap evicts the coldest idle entry or is rejected explicitly.
+const maxRegistryEntries = 512
+
 func newRegistry() *registry { return &registry{entries: make(map[string]*entry)} }
 
 // entryLocked returns symbol's slot, creating it on first sight. Callers
 // must already hold r.mu — the name says so because every read of an
 // entry's fields is made under that same lock.
 func (r *registry) entryLocked(v variant) *entry {
-	key := v.key()
-	e, ok := r.entries[key]
-	if !ok {
-		e = &entry{symbol: v.symbol, v: v}
-		r.entries[key] = e
-	}
+	e, _ := r.entryLockedCapped(v)
 	return e
+}
+
+// entryLockedCapped returns nil when the registry is full of
+// in-flight entries and no cold entry can be evicted. Evicted
+// images are returned for retirement by the caller.
+func (r *registry) entryLockedCapped(v variant) (*entry, []Image) {
+	key := v.key()
+	if e, ok := r.entries[key]; ok {
+		return e, nil
+	}
+	var evicted []Image
+	if len(r.entries) >= maxRegistryEntries {
+		var coldKey string
+		var cold *entry
+		for k, e := range r.entries {
+			if e.inflight != nil {
+				continue
+			}
+			if cold == nil || e.lastHit.Before(cold.lastHit) {
+				coldKey, cold = k, e
+			}
+		}
+		if cold == nil {
+			return nil, nil
+		}
+		delete(r.entries, coldKey)
+		if cold.img.Valid() {
+			evicted = append(evicted, cold.img)
+		}
+	}
+	e := &entry{symbol: v.symbol, v: v}
+	r.entries[key] = e
+	return e, evicted
 }
 
 // Stat is one symbol's cache state, as the stats endpoint reports it.
@@ -134,7 +184,7 @@ func (r *registry) stats() []Stat {
 	for _, e := range r.entries {
 		s := Stat{
 			Symbol:     e.symbol,
-			Key:        e.v.key(),
+			Key:        e.v.statsKey(),
 			Lang:       e.v.lang,
 			Hits:       e.hits,
 			URL:        e.img.URL,
@@ -144,7 +194,7 @@ func (r *registry) stats() []Stat {
 			Rendering:  e.inflight != nil,
 		}
 		if e.lastErr != nil {
-			s.Error = e.lastErr.Error()
+			s.Error = "render failed"
 		}
 		out = append(out, s)
 	}
@@ -161,21 +211,32 @@ func (r *registry) hotSet(n int) []variant {
 	if n <= 0 {
 		return nil
 	}
-	all := r.stats() // already ranked
-	out := make([]variant, 0, n)
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, s := range all {
-		if len(out) == n {
-			break
+	entries := make([]*entry, 0, len(r.entries))
+	for _, e := range r.entries {
+		if e.v.isDefault() {
+			entries = append(entries, e)
 		}
-		e, ok := r.entries[s.Key]
-		if !ok || !e.v.isDefault() {
-			continue
-		}
+	}
+	r.mu.Unlock()
+	sortEntriesByPopularity(entries)
+	if len(entries) > n {
+		entries = entries[:n]
+	}
+	out := make([]variant, 0, len(entries))
+	for _, e := range entries {
 		out = append(out, e.v)
 	}
 	return out
+}
+
+func sortEntriesByPopularity(entries []*entry) {
+	slices.SortFunc(entries, func(a, b *entry) int {
+		if c := cmp.Compare(b.hits, a.hits); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.symbol, b.symbol)
+	})
 }
 
 func sortByPopularity(s []Stat) {

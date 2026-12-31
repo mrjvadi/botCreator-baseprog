@@ -1,4 +1,4 @@
-# رجیستری اتصال خارجی baseprog — بخش هسته و currency و news و translation و dictionary
+# رجیستری اتصال خارجی baseprog — هسته و currency و news و translation و dictionary و cdn و chart و telegram
 
 - کلیدواژه: رجیستری اتصال خارجی، استثنای امضا | external connection registry, signature exception
 - مبنا: LAW-BASEPROG-USE-13 و حکم C5 دادگاه بررسی کل کد 2026-12-31؛ موج 0 اصلاح مجوز بازنشر خبر. هیچ secret واقعی در این سند نیست؛ فقط نام env کلید آمده است. مدل درآمد اشتراک است و مالک واسطه پول نمی‌شود. اعمال در مخزن دیگری فرض نمی‌شود.
@@ -59,3 +59,14 @@
 - بقیه بخش‌های baseprog رجیستری اتصال خودشان را در چرخه اصلاح همان بخش می‌گیرند؛ این سند هسته و currency و سه بخش خبر و ترجمه و لغت‌نامه را پوشش می‌دهد و کامل‌بودن کل پلتفرم ادعا نمی‌شود.
 - credential و نقش جدا هر سرویس روی Redis و Mongo و Elasticsearch سرور واقعی و backup با restore آزموده عملیات مالک و صریح باز است.
 - B2-P1-12 باقی‌مانده صریح: سقف هزینه و quota coinmarketcap با شمارش credit و توقف خودکار، سیاست robots و licence و rate limit اختصاصی alanchand و retry و backoff اختصاصی منبع‌ها چرخه بعد است؛ فقط scheme مقصد منبع‌های currency (https و wss و plaintext فقط به میزبان خصوصی) در دور 2 موج 1 بسته شد.
+
+## cdn و chart و telegram (موج 1 این بخش)
+
+| اتصال | مالک و هدف | مقصد و داده | credential و چرخش | سقف و redirect |
+|---|---|---|---|---|
+| fetch-external cdn | cdn؛ کش pull-through URL کاربر | فقط http/https عمومی از safehttp؛ خروجی فایل مالک درخواست‌کننده | ندارد؛ استثنای امضای قالب‌دار USE-13 | سقف حجم آپلود، رزرو ترافیک تکه‌ای، redirect فقط safehttp، خطا بدون URL و کوئری |
+| آپلود و سرو خام cdn | cdn؛ بایت فایل | listener خام؛ آپلود با کلید و scope cdn/upload و سرو عمومی با شناسه غیرقابل‌حدس | کلید API فقط هدر؛ مالک از credential | quota ذخیره هر مالک، سقف هم‌زمانی آپلود، timeout خواندن و نوشتن و بیکار، ترافیک سرو به مالک فایل |
+| آیکون chart | chart داخل currency؛ آیکون نماد | جدول آیکون فقط https از safehttp؛ داده داخل SVG | ندارد؛ استثنای امضای قالب‌دار | حداکثر 256KiB، allowlist نوع تصویر، شکست با TTL و تلاش محدود؛ مجوز و provenance آیکون باز و تصمیم مالک است |
+| resvg chart | chart داخل currency؛ رستر SVG به PNG | باینری محلی پیکربندی‌شده، بدون شبکه | ندارد | سقف workers و timeout رندر جدا از مسیر قیمت؛ نسخه و هش و مجوز resvg و فونت سند عملیات باز است |
+| گرم‌کردن sendPhoto و sendMessage telegram | chart و telegram؛ پیش‌نمایش و نوتیفایر قیمت | Bot API https؛ http فقط میزبان داخلی تک‌برچسب یا loopback ثبت‌شده | توکن فقط از env نام‌برده و هرگز در خطا و لاگ؛ چرخش عملیات مالک | سقف پاسخ و نرخ و retry محدود 429، مهلت جدا گرم‌کردن، فقط variant پیش‌فرض گرم می‌شود |
+| اکانت تلگرامی | telegram؛ اجاره انحصاری و مدت‌دار | هیچ اتصال واقعی در این موج؛ هسته فقط داده تستی | credential و session فقط مهرشده و هرگز متن ساده یا بیرون baseprog | اکانت واقعی و MTProto و تحویل تا تصمیم مالک 1 و 2 و اثبات امن‌سازی ممنوع |

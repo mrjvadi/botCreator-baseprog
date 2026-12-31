@@ -119,7 +119,7 @@ func TestFetchExternalDownloadsAndCaches(t *testing.T) {
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.Size != int64(len("fake-png-bytes")) || resp.ContentType != "image/png" || resp.SourceURL != srv.URL+"/pic.png" {
+	if resp.Size != int64(len("fake-png-bytes")) || resp.ContentType != "text/plain; charset=utf-8" || resp.SourceURL != srv.URL+"/pic.png" {
 		t.Fatalf("unexpected meta: %+v", resp)
 	}
 	if resp.Filename != "pic.png" {

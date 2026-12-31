@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"baseprog/internal/platform/traffic"
 )
 
 // warmer makes Telegram fetch a chart's URL before anyone shows it.
@@ -34,6 +39,32 @@ type warmer struct {
 	token      string
 	chatID     string
 	http       *http.Client
+	traffic    *traffic.Recorder
+
+	mu       sync.Mutex
+	tokens   float64
+	lastWarm time.Time
+}
+
+// validTelegramBaseURL requires https, except the explicit
+// internal-network exception: a single-label host or loopback
+// (the self-hosted bot-api on the private network).
+func validTelegramBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return !strings.Contains(host, ".")
 }
 
 // newWarmer returns nil when warming isn't configured, which is a
@@ -45,6 +76,10 @@ func newWarmer(apiBaseURL, token, chatID string, timeout time.Duration) *warmer 
 	}
 	if apiBaseURL == "" {
 		apiBaseURL = "https://api.telegram.org"
+	}
+	if !validTelegramBaseURL(apiBaseURL) {
+		log.Printf("chart: warm api base url must be https (or internal single-label host) — warming disabled")
+		return nil
 	}
 	return &warmer{
 		apiBaseURL: strings.TrimRight(apiBaseURL, "/"),
@@ -61,6 +96,27 @@ func newWarmer(apiBaseURL, token, chatID string, timeout time.Duration) *warmer 
 // is to make Telegram's own servers pull from our CDN, which is exactly
 // the request a link preview would later make.
 func (w *warmer) warm(ctx context.Context, imageURL, caption string) error {
+	// Rate cap + short separate deadline: warming never holds a
+	// render to its own timeout.
+	w.mu.Lock()
+	now := time.Now()
+	if w.lastWarm.IsZero() {
+		w.tokens = 20
+	} else {
+		w.tokens += now.Sub(w.lastWarm).Seconds() * 5 // 5/s sustained
+		if w.tokens > 20 {
+			w.tokens = 20
+		}
+	}
+	w.lastWarm = now
+	if w.tokens < 1 {
+		w.mu.Unlock()
+		return nil
+	}
+	w.tokens--
+	w.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	form := url.Values{
 		"chat_id":              {w.chatID},
 		"photo":                {imageURL},
@@ -86,11 +142,17 @@ func (w *warmer) warm(ctx context.Context, imageURL, caption string) error {
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
 		return fmt.Errorf("sendPhoto: unreadable response (%s)", resp.Status)
 	}
 	if !body.OK {
-		return fmt.Errorf("sendPhoto: %s", body.Description)
+		return fmt.Errorf("sendPhoto: %s", strings.ReplaceAll(body.Description, w.token, "[redacted]"))
+	}
+	if w.traffic != nil {
+		_, _ = w.traffic.Record(ctx, traffic.Operation{
+			Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-warm",
+			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalUpload, Bytes: int64(len(form.Encode()))}},
+		})
 	}
 	return nil
 }

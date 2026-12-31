@@ -43,6 +43,16 @@ type imageUpdatedV1 struct {
 	// (the file is deleted right after this event unless
 	// chart.retain_on_replace is set). Empty on a symbol's first render.
 	ReplacedFileID string `json:"replaced_file_id,omitempty"`
+
+	// Variant is always the default variant: custom renders never
+	// publish this event. PriceAt/Stale carry price freshness.
+	Variant struct {
+		Currency string `json:"currency,omitempty"`
+		Lang     string `json:"lang,omitempty"`
+		Default  bool   `json:"default"`
+	} `json:"variant"`
+	PriceAt time.Time `json:"price_at,omitempty"`
+	Stale   bool      `json:"stale"`
 }
 
 // newEventID returns a correlation id for one envelope — the same
@@ -59,7 +69,7 @@ func newEventID() string {
 // NATS in this process) and a marshal failure are both silent no-ops:
 // producing the image is this service's job, and announcing it must never
 // be able to fail that job.
-func (s *Service) publishImageUpdated(q Quote, img, previous Image) {
+func (s *Service) publishImageUpdated(q Quote, img, previous Image, v variant) {
 	if s.publish == nil {
 		return
 	}
@@ -77,7 +87,12 @@ func (s *Service) publishImageUpdated(q Quote, img, previous Image) {
 		PreviousPrice:  q.PreviousPrice,
 		Currency:       img.Currency,
 		ReplacedFileID: previous.FileID,
+		PriceAt:        img.PriceAt,
+		Stale:          img.Stale,
 	}
+	ev.Variant.Currency = v.currency
+	ev.Variant.Lang = v.lang
+	ev.Variant.Default = true
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return

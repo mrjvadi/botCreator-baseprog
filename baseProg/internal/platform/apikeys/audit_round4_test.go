@@ -25,7 +25,7 @@ func TestStoreAuditGuardHashesShortUserNames(t *testing.T) {
 	fixed := []string{
 		"keys", "legacy", "generated", "currency",
 		"currency/symbol-create", "currency/tgju-fetcher",
-		"chart/stats", "keys op=" + op,
+		"currency/chart-stats", "keys op=" + op,
 	}
 	for _, target := range append(append([]string{}, userControlled...), fixed...) {
 		if err := s.Audit(ctx, "op-1", "admin.test", target, "requested"); err != nil {

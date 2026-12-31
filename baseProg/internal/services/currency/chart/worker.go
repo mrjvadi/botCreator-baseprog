@@ -1,21 +1,32 @@
 package chart
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	pngdec "image/png"
 	"log"
 	"time"
 
 	"baseprog/internal/core"
 )
 
+// maxPriceAge is the freshness cap: a price older than this is
+// labelled stale and never restamps a cached image as fresh.
+const maxPriceAge = 5 * time.Minute
+
+func priceStale(priceAt, now time.Time) bool {
+	return priceAt.IsZero() || now.Sub(priceAt) > maxPriceAge
+}
+
 // job is one unit of work for the render pool. done is the entry's
 // inflight channel: whoever runs the job closes it, which is how both the
 // waiting requester and any later arrival learn the render finished.
 type job struct {
-	v    variant
-	done chan struct{}
+	v     variant
+	done  chan struct{}
+	entry *entry // identity guard: invalidate during render wins
 }
 
 // startWorkers launches the render pool. Config.Workers of them, because
@@ -66,12 +77,19 @@ func (s *Service) image(ctx context.Context, v variant) (img Image, cached bool,
 	}
 
 	s.reg.mu.Lock()
-	e := s.reg.entryLocked(v)
+	e, evicted := s.reg.entryLockedCapped(v)
+	if e == nil {
+		s.reg.mu.Unlock()
+		return Image{}, false, fmt.Errorf("%w: chart variant capacity reached", core.ErrBadRequest)
+	}
 	e.hits++
 	e.lastHit = time.Now()
-	if e.fresh(s.cfg.CacheTTL, time.Now()) {
+	if e.fresh(s.cfg.CacheTTL, time.Now()) && !priceStale(e.img.PriceAt, time.Now()) {
 		img = e.img
 		s.reg.mu.Unlock()
+		for _, dead := range evicted {
+			s.retire(dead)
+		}
 		return img, true, nil
 	}
 	wait := e.inflight
@@ -81,9 +99,12 @@ func (s *Service) image(ctx context.Context, v variant) (img Image, cached bool,
 		e.inflight = wait
 	}
 	s.reg.mu.Unlock()
+	for _, dead := range evicted {
+		s.retire(dead)
+	}
 
 	if mine {
-		s.dispatch(ctx, job{v: v, done: wait})
+		s.dispatch(ctx, job{v: v, done: wait, entry: e})
 	}
 
 	select {
@@ -94,11 +115,10 @@ func (s *Service) image(ctx context.Context, v variant) (img Image, cached bool,
 		return Image{}, false, ctx.Err()
 	}
 
-	// Look the entry up again rather than reusing the pointer from above:
-	// an invalidate that landed while the render was running removed that
-	// slot from the map, and the finished image is on its replacement.
+	// Read the captured entry: an invalidate during render removes
+	// it from the map (no resurrection) but the waiting caller
+	// still receives the image it waited for.
 	s.reg.mu.Lock()
-	e = s.reg.entryLocked(v)
 	img, err = e.img, e.lastErr
 	s.reg.mu.Unlock()
 	switch {
@@ -113,17 +133,15 @@ func (s *Service) image(ctx context.Context, v variant) (img Image, cached bool,
 	}
 }
 
-// dispatch hands a priority job to the pool, or runs it here when the pool
-// can't take it. Running it inline deliberately exceeds Config.Workers:
-// the alternative, under a burst big enough to fill a 128-deep queue, is
-// making every waiting caller sit behind the same two workers, and a
-// caller that is already blocked is the right place to spend a render.
-// (It also covers a process with no pool at all — see New.)
+// dispatch hands a priority job to the pool. A full queue is an
+// explicit render-capacity rejection, never an inline render beyond
+// the worker cap (CHART-04).
 func (s *Service) dispatch(ctx context.Context, j job) {
 	select {
 	case s.priority <- j:
 	default:
-		s.run(ctx, j)
+		s.recordErr(j.v, fmt.Errorf("%w: chart render capacity reached", core.ErrBadRequest))
+		s.finish(j.v, j.done)
 	}
 }
 
@@ -137,8 +155,8 @@ func (s *Service) dispatch(ctx context.Context, j job) {
 // would render the same chart twice).
 func (s *Service) enqueueBackground(v variant) (<-chan struct{}, bool) {
 	s.reg.mu.Lock()
-	e := s.reg.entryLocked(v)
-	if e.inflight != nil {
+	e, _ := s.reg.entryLockedCapped(v)
+	if e == nil || e.inflight != nil {
 		s.reg.mu.Unlock()
 		return nil, false
 	}
@@ -147,7 +165,7 @@ func (s *Service) enqueueBackground(v variant) (<-chan struct{}, bool) {
 	s.reg.mu.Unlock()
 
 	select {
-	case s.background <- job{v: v, done: done}:
+	case s.background <- job{v: v, done: done, entry: e}:
 		return done, true
 	default:
 		s.finish(v, done)
@@ -188,8 +206,10 @@ func (s *Service) run(ctx context.Context, j job) {
 	// nothing — no chart was updated.
 	s.reg.mu.Lock()
 	e := s.reg.entryLocked(j.v)
-	if e.img.Valid() && e.img.Price == q.Price && e.img.Currency == q.Currency {
+	if e.img.Valid() && e.img.Price == q.Price && e.img.Currency == q.Currency && !priceStale(q.UpdatedAt, time.Now()) {
 		e.img.RenderedAt = time.Now()
+		e.img.PriceAt = q.UpdatedAt
+		e.img.Stale = false
 		e.lastErr = nil
 		s.reg.mu.Unlock()
 		return
@@ -212,21 +232,28 @@ func (s *Service) run(ctx context.Context, j job) {
 	// the old picture until it asks again, rather than seeing a changed
 	// image under an unchanged address.
 	name := fmt.Sprintf("%s-%d.png", j.v.symbol, time.Now().UTC().UnixNano())
-	id, url, err := s.saveFile(png, name, "image/png")
+	id, url, err := s.saveFile(png, name, "image/png", j.v.fileOwner())
 	if err != nil {
-		s.recordErr(j.v, fmt.Errorf("chart: upload %s: %w", j.v.key(), err))
+		s.recordErr(j.v, fmt.Errorf("chart: upload %s: %w", j.v.statsKey(), err))
 		return
 	}
 
+	width, height := s.cfg.Width, s.cfg.Height
+	if cfg, derr := pngdec.DecodeConfig(bytes.NewReader(png)); derr == nil && cfg.Width > 0 && cfg.Height > 0 {
+		width, height = cfg.Width, cfg.Height
+	}
 	img := Image{
 		URL:        url,
 		FileID:     id,
-		Width:      s.cfg.Width,
-		Height:     s.cfg.Height,
+		Width:      width,
+		Height:     height,
 		Bytes:      len(png),
 		Price:      q.Price,
 		Currency:   q.Currency,
 		RenderedAt: time.Now(),
+		Owner:      j.v.fileOwner(),
+		PriceAt:    q.UpdatedAt,
+		Stale:      priceStale(q.UpdatedAt, time.Now()),
 	}
 	// Warmed BEFORE the image is published as ready, not after. A caller
 	// waiting on this render will use the URL within a second or two, and
@@ -234,14 +261,30 @@ func (s *Service) run(ctx context.Context, j job) {
 	// so the second this costs on a cold render is what buys the picture
 	// actually appearing. Every request inside the cache window pays none
 	// of it.
-	s.warmImage(ctx, q, img)
+	if j.v.isDefault() {
+		s.warmImage(ctx, q, img)
+	}
 
 	s.reg.mu.Lock()
-	e = s.reg.entryLocked(j.v)
+	current, ok := s.reg.entries[j.v.key()]
+	if !ok || (j.entry != nil && current != j.entry) {
+		// Invalidated while rendering: never resurrected into the
+		// cache or announced; the waiting caller still gets it and
+		// the file retires after the grace period.
+		if j.entry != nil {
+			j.entry.img, j.entry.lastErr = img, nil
+		}
+		s.reg.mu.Unlock()
+		s.retire(img)
+		return
+	}
+	e = current
 	e.img, e.lastErr = img, nil
 	s.reg.mu.Unlock()
 
-	s.publishImageUpdated(q, img, previous)
+	if j.v.isDefault() {
+		s.publishImageUpdated(q, img, previous, j.v)
+	}
 	s.retire(previous)
 	s.sweepRetired(time.Now())
 }
@@ -280,33 +323,43 @@ func (s *Service) retire(old Image) {
 // is an unbounded CDN.
 func (s *Service) sweepRetired(now time.Time) {
 	s.pendingMu.Lock()
-	var due []Image
+	var due []pendingDelete
 	keep := make([]pendingDelete, 0, len(s.pending))
 	for _, p := range s.pending {
 		if now.After(p.due) {
-			due = append(due, p.img)
+			due = append(due, p)
 			continue
 		}
 		keep = append(keep, p)
 	}
 	if excess := len(keep) - maxPendingDeletes; excess > 0 {
-		for _, p := range keep[:excess] {
-			due = append(due, p.img)
-		}
+		due = append(due, keep[:excess]...)
 		keep = keep[excess:]
 	}
 	s.pending = keep
 	s.pendingMu.Unlock()
 
-	for _, img := range due {
-		if err := s.deleteFile(img.FileID); err != nil {
-			log.Printf("chart: could not delete replaced image %s: %v", img.FileID, err)
+	for _, p := range due {
+		owner := p.img.Owner
+		if owner == "" {
+			owner = "platform"
+		}
+		if err := s.deleteFile(p.img.FileID, owner); err != nil {
+			p.attempts++
+			if p.attempts < 5 {
+				p.due = now.Add(time.Minute)
+				s.pendingMu.Lock()
+				s.pending = append(s.pending, p)
+				s.pendingMu.Unlock()
+			} else {
+				log.Printf("chart: could not delete replaced image %s after %d attempts: %v", p.img.FileID, p.attempts, err)
+			}
 		}
 	}
 }
 
 func (s *Service) recordErr(v variant, err error) {
-	log.Printf("chart: %s: %v", v.key(), err)
+	log.Printf("chart: %s: %v", v.statsKey(), err)
 	s.reg.mu.Lock()
 	s.reg.entryLocked(v).lastErr = err
 	s.reg.mu.Unlock()

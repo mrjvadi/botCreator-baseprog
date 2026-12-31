@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"baseprog/internal/platform/safehttp"
+	"baseprog/internal/platform/traffic"
 )
 
 // iconStore turns a symbol into an inline image the SVG can carry.
@@ -27,19 +30,30 @@ import (
 // Everything here is best-effort. A missing map, an unreachable CDN, an
 // unknown symbol: the card renders without an icon. None of it can fail a
 // chart.
+type iconEntry struct {
+	uri     string
+	expires time.Time // zero = success, kept; failure retries after TTL
+}
+
 type iconStore struct {
-	urls map[string]string
-	http *http.Client
+	urls    map[string]string
+	fetcher *safehttp.Client
+	traffic *traffic.Recorder
 
 	mu     sync.RWMutex
-	cached map[string]string // symbol -> data URI, "" meaning "tried and failed"
+	cached map[string]iconEntry
 }
+
+const (
+	iconFailureTTL = 5 * time.Minute
+	maxIconCache   = 1024
+)
 
 func newIconStore(path string, timeout time.Duration) *iconStore {
 	s := &iconStore{
-		urls:   loadIconURLs(path),
-		http:   &http.Client{Timeout: timeout},
-		cached: make(map[string]string),
+		urls:    loadIconURLs(path),
+		fetcher: safehttp.NewClient(safehttp.Config{Timeout: timeout, UserAgent: "BaseProgChart/1.0"}),
+		cached:  make(map[string]iconEntry),
 	}
 	log.Printf("chart: %d symbol icons available", len(s.urls))
 	return s
@@ -65,10 +79,13 @@ func loadIconURLs(path string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(file.Icons))
-	for symbol, url := range file.Icons {
-		if url = strings.TrimSpace(url); url != "" {
-			out[normalizeSymbol(symbol)] = url
+	for symbol, raw := range file.Icons {
+		raw = strings.TrimSpace(raw)
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
+			continue // icon table is https-only (loopback http is test-only)
 		}
+		out[normalizeSymbol(symbol)] = raw
 	}
 	return out
 }
@@ -85,10 +102,10 @@ func (s *iconStore) dataURI(ctx context.Context, symbol string) string {
 	symbol = normalizeSymbol(symbol)
 
 	s.mu.RLock()
-	uri, known := s.cached[symbol]
+	entry, known := s.cached[symbol]
 	s.mu.RUnlock()
-	if known {
-		return uri
+	if known && (entry.expires.IsZero() || time.Now().Before(entry.expires)) {
+		return entry.uri
 	}
 
 	url, ok := s.urls[symbol]
@@ -96,52 +113,72 @@ func (s *iconStore) dataURI(ctx context.Context, symbol string) string {
 		s.remember(symbol, "")
 		return ""
 	}
-	uri = s.fetch(ctx, url)
+	uri := s.fetch(ctx, url)
 	s.remember(symbol, uri)
 	return uri
 }
 
 func (s *iconStore) remember(symbol, uri string) {
 	s.mu.Lock()
-	s.cached[symbol] = uri
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if len(s.cached) >= maxIconCache {
+		for k, e := range s.cached {
+			if !e.expires.IsZero() {
+				delete(s.cached, k)
+				break
+			}
+		}
+		if len(s.cached) >= maxIconCache {
+			return
+		}
+	}
+	entry := iconEntry{uri: uri}
+	if uri == "" {
+		entry.expires = time.Now().Add(iconFailureTTL)
+	}
+	s.cached[symbol] = entry
 }
 
-func (s *iconStore) fetch(ctx context.Context, url string) string {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func (s *iconStore) fetch(ctx context.Context, rawURL string) string {
+	// safehttp only: private/reserved targets and unsafe redirects
+	// are rejected by the shared client (CHART-10).
+	resp, err := s.fetcher.Get(ctx, rawURL, maxIconBytes)
 	if err != nil {
+		log.Printf("chart: icon unavailable (%v)", err)
 		return ""
 	}
-	resp, err := s.http.Do(req)
-	if err != nil {
-		log.Printf("chart: icon %s unavailable (%v)", url, err)
+	data := resp.Body
+	if len(data) == 0 || len(data) > maxIconBytes {
 		return ""
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("chart: icon %s returned %s", url, resp.Status)
+	ct := iconContentType(resp.ContentType, data)
+	if ct == "" {
 		return ""
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIconBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxIconBytes {
-		return ""
+	if s.traffic != nil {
+		_, _ = s.traffic.Record(ctx, traffic.Operation{
+			Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-icon",
+			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
+		})
 	}
-	return fmt.Sprintf("data:%s;base64,%s", iconContentType(resp, data), base64.StdEncoding.EncodeToString(data))
+	return fmt.Sprintf("data:%s;base64,%s", ct, base64.StdEncoding.EncodeToString(data))
 }
 
-// iconContentType trusts the CDN's own Content-Type when it gives a usable
-// one, and otherwise sniffs the bytes. The sniff matters: these URLs end
-// in "/file" with no extension, and an SVG served as a generic
-// octet-stream would be embedded under a type resvg refuses to decode.
-func iconContentType(resp *http.Response, data []byte) string {
-	if ct := strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]); strings.HasPrefix(ct, "image/") {
+var iconTypeAllowlist = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/gif": true,
+	"image/webp": true, "image/svg+xml": true,
+}
+
+// iconContentType accepts only allowlisted image types, from the
+// header or from sniffing; a crafted header can never inject into
+// the SVG data URI.
+func iconContentType(header string, data []byte) string {
+	if ct := strings.TrimSpace(strings.SplitN(header, ";", 2)[0]); iconTypeAllowlist[ct] {
 		return ct
 	}
-	if sniffed := http.DetectContentType(data); strings.HasPrefix(sniffed, "image/") {
+	if sniffed := http.DetectContentType(data); iconTypeAllowlist[sniffed] {
 		return sniffed
 	}
-	// DetectContentType does not recognise SVG at all, so this is the one
-	// format worth checking for by hand.
 	if head := strings.ToLower(string(data[:min(len(data), 256)])); strings.Contains(head, "<svg") {
 		return "image/svg+xml"
 	}

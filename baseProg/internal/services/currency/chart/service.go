@@ -9,9 +9,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/traffic"
 )
 
 // FileSaver and FileDeleter are how this service reaches the CDN. Function
@@ -23,9 +26,12 @@ import (
 // A nil FileSaver leaves the service running but unable to produce a URL,
 // which every render then reports as its error; a nil FileDeleter simply
 // means replaced images are left behind.
+// FileSaver/FileDeleter carry the file owner explicitly: the cdn
+// contract checks ownership on save quota and on delete, so chart
+// can only delete its own files (INTERNAL-08).
 type (
-	FileSaver   func(data []byte, filename, contentType string) (id, url string, err error)
-	FileDeleter func(id string) error
+	FileSaver   func(data []byte, filename, contentType, owner string) (id, url string, err error)
+	FileDeleter func(id, owner string) error
 )
 
 // Config combines this service's typed settings (loaded centrally — see
@@ -38,6 +44,9 @@ type Config struct {
 	Request    Requester
 	SaveFile   FileSaver
 	DeleteFile FileDeleter
+	// Traffic records icon-download and warm-upload legs in the
+	// platform bucket; nil disables recording (tests).
+	Traffic *traffic.Recorder
 }
 
 // priorityQueueDepth is how many on-demand renders can be waiting before
@@ -60,6 +69,7 @@ type Service struct {
 	publish    Publisher
 	saveFile   FileSaver
 	deleteFile FileDeleter
+	traffic    *traffic.Recorder
 
 	// rasterize is the shell-out to resvg, held as a field so tests can
 	// replace it and never need the binary installed.
@@ -78,6 +88,9 @@ type Service struct {
 
 func New(cfg Config) *Service {
 	c := withFallbacks(cfg.ChartConfig)
+	if err := validateChartConfig(c); err != nil {
+		panic(err.Error())
+	}
 	s := &Service{
 		cfg:        c,
 		reg:        newRegistry(),
@@ -89,6 +102,7 @@ func New(cfg Config) *Service {
 		publish:    cfg.Publish,
 		saveFile:   cfg.SaveFile,
 		deleteFile: cfg.DeleteFile,
+		traffic:    cfg.Traffic,
 		rasterize:  runResvg(c.ResvgPath),
 	}
 
@@ -99,6 +113,10 @@ func New(cfg Config) *Service {
 	// is rooted at Background and cancelled by Close, which in the server
 	// means "when the process ends" — its jobs are individually bounded by
 	// RenderTimeout, so there is nothing to drain.
+	s.icons.traffic = cfg.Traffic
+	if s.warm != nil {
+		s.warm.traffic = cfg.Traffic
+	}
 	unsub, err := s.feed.subscribe(cfg.Subscribe)
 	if err != nil {
 		log.Printf("chart: price subscription unavailable (%v) — falling back to direct queries", err)
@@ -108,8 +126,80 @@ func New(cfg Config) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.stopWorkers = cancel
 	s.startWorkers(ctx)
+	// Idle eviction and delete sweeping run even when the hot-set
+	// refresher is disabled (HotSetSize=0).
+	go s.evictLoop(ctx)
 
 	return s
+}
+
+func (s *Service) evictLoop(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			for _, dead := range s.reg.evictIdle(idleRetention, now) {
+				s.retire(dead)
+			}
+			s.sweepRetired(now)
+		}
+	}
+}
+
+// validateChartConfig caps config so a hand-edited YAML cannot
+// allocate unbounded workers, pixels or queues; over-cap is a loud
+// startup failure, never a silent clamp.
+func validateChartConfig(c platformconfig.ChartConfig) error {
+	switch {
+	case c.Workers > 8:
+		return fmt.Errorf("chart: workers %d exceeds cap 8", c.Workers)
+	case c.Width > 2048 || c.Height > 2048:
+		return fmt.Errorf("chart: dimensions %dx%d exceed cap 2048", c.Width, c.Height)
+	case c.HotSetSize > 200:
+		return fmt.Errorf("chart: hot_set_size %d exceeds cap 200", c.HotSetSize)
+	case c.RenderTimeout > 2*time.Minute:
+		return fmt.Errorf("chart: render_timeout %s exceeds cap 2m", c.RenderTimeout)
+	case c.Timeout > 2*time.Minute:
+		return fmt.Errorf("chart: timeout %s exceeds cap 2m", c.Timeout)
+	case c.CacheTTL > time.Hour:
+		return fmt.Errorf("chart: cache_ttl %s exceeds cap 1h", c.CacheTTL)
+	}
+	return nil
+}
+
+// validateVariant bounds every caller-controlled variant field.
+func validateVariant(v variant) error {
+	if len(v.symbol) > 64 {
+		return fmt.Errorf("%w: symbol too long", core.ErrBadRequest)
+	}
+	for _, r := range v.symbol {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return fmt.Errorf("%w: invalid symbol", core.ErrBadRequest)
+		}
+	}
+	if len(v.currency) > 8 {
+		return fmt.Errorf("%w: currency too long", core.ErrBadRequest)
+	}
+	for _, r := range v.currency {
+		if r < 'A' || r > 'Z' {
+			return fmt.Errorf("%w: invalid currency", core.ErrBadRequest)
+		}
+	}
+	if v.lang != "" && v.lang != "fa" && v.lang != "en" {
+		return fmt.Errorf("%w: unsupported lang", core.ErrBadRequest)
+	}
+	if utf8.RuneCountInString(v.title) > 80 {
+		return fmt.Errorf("%w: title too long", core.ErrBadRequest)
+	}
+	for _, r := range v.title {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("%w: invalid title", core.ErrBadRequest)
+		}
+	}
+	return nil
 }
 
 // withFallbacks guards against a config that would make the service
@@ -144,6 +234,8 @@ func withFallbacks(c platformconfig.ChartConfig) platformconfig.ChartConfig {
 	return c
 }
 
+// Name is the sub-identity inside currency; chart is not a
+// separately registered service (court C7).
 func (s *Service) Name() string    { return "chart" }
 func (s *Service) Version() string { return "v1" }
 
@@ -168,15 +260,12 @@ func (s *Service) Close() {
 }
 
 func (s *Service) Endpoints() []core.Endpoint {
+	// Endpoints are appended to currency's surface:
+	// svc.v1.currency.chart plus internal chart-stats/invalidate.
 	return []core.Endpoint{
-		{Name: "get", Handler: s.get},
-
-		// Operational surface, NATS-only: what is cached, how popular it
-		// is and what failed last are the shape of this platform's
-		// traffic, and invalidate lets anything drop a chart it knows is
-		// wrong. None of that belongs behind a customer API key.
-		{Name: "stats", Handler: s.stats, Internal: true},
-		{Name: "invalidate", Handler: s.invalidate, Internal: true, Write: true},
+		{Name: "chart", Handler: s.get},
+		{Name: "chart-stats", Handler: s.stats, Internal: true},
+		{Name: "chart-invalidate", Handler: s.invalidate, Internal: true, Write: true},
 	}
 }
 
@@ -193,6 +282,16 @@ type getResponse struct {
 	Currency   string    `json:"currency,omitempty"`
 	RenderedAt time.Time `json:"rendered_at"`
 	Cached     bool      `json:"cached"`
+	// Price freshness is explicit: a stale price is labelled, with
+	// its age, never restamped as fresh (CHART-02).
+	PriceAt         time.Time `json:"price_at,omitempty"`
+	PriceAgeSeconds int64     `json:"price_age_seconds,omitempty"`
+	Stale           bool      `json:"stale"`
+	Variant         struct {
+		Currency string `json:"currency,omitempty"`
+		Lang     string `json:"lang,omitempty"`
+		Default  bool   `json:"default"`
+	} `json:"variant"`
 }
 
 // get returns a chart image URL for one symbol, rendering it first if
@@ -231,11 +330,19 @@ func (s *Service) get(ctx context.Context, req []byte) ([]byte, error) {
 	if v.lang == defaultCardLang {
 		v.lang = ""
 	}
+	v.symbol = normalizeSymbol(v.symbol)
+	if err := validateVariant(v); err != nil {
+		return nil, err
+	}
+	if !v.isDefault() {
+		owner, _ := traffic.OwnerFromContext(ctx)
+		v.owner = owner
+	}
 	img, cached, err := s.image(ctx, v)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(getResponse{
+	resp := getResponse{
 		Symbol:     normalizeSymbol(body.Symbol),
 		URL:        img.URL,
 		FileID:     img.FileID,
@@ -245,7 +352,19 @@ func (s *Service) get(ctx context.Context, req []byte) ([]byte, error) {
 		Currency:   img.Currency,
 		RenderedAt: img.RenderedAt,
 		Cached:     cached,
-	})
+		PriceAt:    img.PriceAt,
+		Stale:      img.Stale || priceStale(img.PriceAt, time.Now()),
+	}
+	if !img.PriceAt.IsZero() {
+		resp.PriceAgeSeconds = int64(time.Since(img.PriceAt).Seconds())
+		if resp.PriceAgeSeconds < 0 {
+			resp.PriceAgeSeconds = 0
+		}
+	}
+	resp.Variant.Currency = v.currency
+	resp.Variant.Lang = v.lang
+	resp.Variant.Default = v.isDefault()
+	return json.Marshal(resp)
 }
 
 // stats reports the cache, most-requested first — the hot set the

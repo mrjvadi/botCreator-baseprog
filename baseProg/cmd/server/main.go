@@ -29,8 +29,8 @@ import (
 	"baseprog/internal/platform/config"
 	"baseprog/internal/platform/traffic"
 	"baseprog/internal/services/cdn"
-	"baseprog/internal/services/chart"
 	"baseprog/internal/services/currency"
+	"baseprog/internal/services/currency/chart"
 	"baseprog/internal/services/dictionary"
 	"baseprog/internal/services/fortune"
 	"baseprog/internal/services/jokes"
@@ -143,13 +143,23 @@ func main() {
 	if err != nil {
 		log.Fatalf("cdn: %v", err)
 	}
-	saveFile := func(data []byte, filename, contentType string) (string, string, error) {
-		meta, err := cdnStore.Save(data, filename, contentType, "")
+	if cfg.Services.CDN.OwnerQuotaMB > 0 {
+		cdnStore.SetQuota(int64(cfg.Services.CDN.OwnerQuotaMB) << 20)
+	}
+	// Chart's whole view of cdn: save/delete with explicit owner;
+	// delete only ever removes the same owner's file.
+	saveFile := func(data []byte, filename, contentType, owner string) (string, string, error) {
+		meta, err := cdnStore.SaveWithOwner(data, filename, contentType, "", owner)
 		if err != nil {
 			return "", "", err
 		}
 		return meta.ID, fmt.Sprintf("%s/f/%s/%s", cfg.Services.CDN.PublicBaseURL, meta.ID, meta.Filename), nil
 	}
+	deleteFile := func(id, owner string) error {
+		_, err := cdnStore.DeleteForOwner(id, owner)
+		return err
+	}
+	chartSvc := chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publishFor("chart"), Subscribe: subscribeFor("chart"), Request: request, SaveFile: saveFile, DeleteFile: deleteFile, Traffic: trafficRec})
 
 	// Every service gets registered regardless of role — Registry just
 	// holds metadata (which endpoints/agents exist). What Role controls is
@@ -158,7 +168,7 @@ func main() {
 	// config.Load()); the shared Redis/Mongo/Elasticsearch clients built
 	// above are injected only into the services that use them.
 	reg := core.NewRegistry()
-	reg.Register(currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("currency"), Subscribe: subscribeFor("currency")}))
+	reg.Register(currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("currency"), Subscribe: subscribeFor("currency"), Chart: chartSvc}))
 	reg.Register(news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")}))
 	reg.Register(movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")}))
 	reg.Register(music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")}))
@@ -168,8 +178,7 @@ func main() {
 	reg.Register(dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")}))
 	reg.Register(translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")}))
 	reg.Register(telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")}))
-	reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec}))
-	reg.Register(chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publishFor("chart"), Subscribe: subscribeFor("chart"), Request: request, SaveFile: saveFile, DeleteFile: cdnStore.Delete}))
+	reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec, Store: cdnStore}))
 	// Register the next services here — add its typed config to
 	// ServicesConfig (internal/platform/config/services.go) and its
 	// default values (defaults.go); nothing else in this file changes.
@@ -263,7 +272,7 @@ func main() {
 	// cdn's raw upload/serve listener — a second HTTP server, deliberately
 	// separate from srv above: file bytes don't fit httpapi's JSON-body
 	// transport. It shares the same Redis client and key fallback.
-	cdnRaw := cdn.NewRawServer(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys(), trafficRec)
+	cdnRaw := cdn.NewRawServerWithOptions(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys(), trafficRec, cdn.WithPublicBaseURL(cfg.Services.CDN.PublicBaseURL))
 	go func() {
 		log.Printf("cdn: raw listener on %s", cfg.Services.CDN.RawAddr)
 		if err := cdnRaw.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

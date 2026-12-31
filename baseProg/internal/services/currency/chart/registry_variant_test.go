@@ -15,11 +15,11 @@ func TestVariantKey(t *testing.T) {
 	// on their own — a request differing in only one of them must not
 	// collide with the bare/default entry or with each other.
 	keys := map[string]variant{
-		"gold18|USD||":                 {symbol: "gold18", currency: "USD"},
-		"gold18||en|":                  {symbol: "gold18", lang: "en"},
-		"gold18|||18K Gold":            {symbol: "gold18", title: "18K Gold"},
-		"gold18|USD|en|":               {symbol: "gold18", currency: "USD", lang: "en"},
-		"gold18|USD|en|18K Gold (USD)": {symbol: "gold18", currency: "USD", lang: "en", title: "18K Gold (USD)"},
+		"gold18|USD|||":                 {symbol: "gold18", currency: "USD"},
+		"gold18||en||":                  {symbol: "gold18", lang: "en"},
+		"gold18|||18K Gold|":            {symbol: "gold18", title: "18K Gold"},
+		"gold18|USD|en||":               {symbol: "gold18", currency: "USD", lang: "en"},
+		"gold18|USD|en|18K Gold (USD)|": {symbol: "gold18", currency: "USD", lang: "en", title: "18K Gold (USD)"},
 	}
 	seen := make(map[string]bool)
 	for want, v := range keys {

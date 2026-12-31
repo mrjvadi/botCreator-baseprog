@@ -5,7 +5,7 @@
 - مدل: پروژه کامل چندبخشی؛ 14 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده و nil ایجنت مشترک ساخته‌نشده داخل baseprog) و پنل عملیات جدا baseprog-admin
 - زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
 - مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
-- شمار قوانین خاص این رجیستری: 319 قانون؛ 282 approved و 37 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 375 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- شمار قوانین خاص این رجیستری: 319 قانون؛ 283 approved و 36 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 375 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
 - تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
 
 ## ترتیب خواندن
@@ -1532,6 +1532,7 @@
 - تست و مدرک: `TestRawUploadRequiresAPIKey`، `TestRawHealthNeedsNoAPIKey`، `TestTwoUploadsGetDistinctIDs`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: احراز هویت آپلود، لینک عمومی، شناسه تصادفی، provider key, public link, unguessable id
+- اصلاحیه موج 1 cdn/chart/telegram (فقط commit محلی و بدون push): سرو عمومی لینک غیرقابل‌حدس می‌ماند ولی list و get و delete فقط مالک credential خودشان را می‌بینند و حذف می‌کنند؛ فایل بی‌مالک legacy سطل پلتفرم است و فقط صدا‌زننده پلتفرم/داخلی به آن می‌رسد و مشتری دیگر نه فهرستش می‌کند نه می‌خواند نه حذف می‌کند. Owner و source_url خام در پاسخ مشتری نمی‌آید و کوئری source_url ماسک است؛ حذف حسابرسی append-only با هویت حذف‌کننده دارد. تست منفی دو کلید: کلید دیگر خواندن و فهرست و حذف فایل مالک را نتواند و جعل owner در بدنه اثر نکند.
 
 ### LAW-BASEPROG-CDN-03 — سقف حجم و رد فایل خالی در آپلود و fetch
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1543,6 +1544,7 @@
 - تست و مدرک: `TestRawUploadEmptyFileIsRejected`، `TestFetchExternalRequiresURL`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: سقف حجم، فایل خالی، max upload, empty file, size cap
+- اصلاحیه موج 1: quota ذخیره هر مالک صریح و محافظه‌کارانه پیش‌فرض بسته است (owner_quota_mb در config، پیش‌فرض 1024) و پیش از نوشتن با قفل store چک می‌شود؛ عبور یعنی رد بدون نوشتن فایل. نگهداری و سرنوشت فایل بی‌مالک legacy تصمیم مالک 3 دادگاه است و حدس زده نمی‌شود: تا تصمیم حذف خودکار و انتقال مالکیت انجام نمی‌شود و فقط quota و بسته‌بودن بین‌پروژه‌ای اعمال می‌شود. list صفحه‌بندی سقف‌دار دارد و ایندکس source_url به‌ازای مالک است.
 
 ### LAW-BASEPROG-CDN-04 — Content-Type آپلود از بایت واقعی، نه ادعای کلاینت
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1565,6 +1567,7 @@
 - تست و مدرک: `TestRawUploadThenServe`، `TestRawServeUnknownIDIs404`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: سرو امن، دانلود اجباری، کش همیشگی، nosniff, csp sandbox, immutable cache, range
+- اصلاحیه موج 1: حذف فایل، کش immutable لبه و مرورگر را پس نمی‌گیرد؛ معنای حذف فقط origin است و این محدودیت صریح در قرارداد مصرف‌کننده است، نه تضمین ناپدیدشدن از کش. نام فایل در Content-Disposition و URL escape می‌شود و لینک آپلود از PublicBaseURL پیکربندی‌شده می‌آید نه Host درخواست.
 
 ### LAW-BASEPROG-CDN-06 — ضد traversal: فقط شناسه 32 hex به فایل‌سیستم می‌رسد
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1587,6 +1590,7 @@
 - تست و مدرک: `TestFetchExternalDownloadsAndCaches`، `TestFindBySourceURL`، `TestFilenameFromURL`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش کششی، دانلود یک‌باره، pull-through cache, source url, dedup
+- اصلاحیه موج 1: کش pull-through فقط برای همان مالک hit می‌شود و URL نرمال‌شده (scheme و host کوچک، پورت پیش‌فرض و fragment حذف) کلید است؛ fetch هم‌زمان همان مالک و URL تک‌رندری و یک فایل می‌سازد. TTL کش 24 ساعت پیش‌فرض صریح محافظه‌کارانه تا تصمیم نگهداری مالک است و پس از آن fetch تازه فایل تازه می‌سازد. نوع محتوای fetch از بایت sniff می‌شود نه ادعای مبدأ و خطای fetch URL و کوئری حساس را برنمی‌گرداند. رزرو ترافیک fetch تکه‌ای است نه سقف کامل.
 
 ### LAW-BASEPROG-CDN-08 — fetch خارجی فقط از کلاینت SSRF-safe مشترک
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1600,7 +1604,7 @@
 - کلیدواژه: SSRF، هدف خصوصی، safehttp, private target, metadata endpoint
 
 ### LAW-BASEPROG-CDN-09 — مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد
-- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: مالکیت/مستأجر فایل در مدل داده نیست؛ پیش از مصرف چندپروژه‌ای باید ساخته شود.
+- وضعیت: approved — تاریخ: 2026-12-31؛ موج 1 cdn/chart/telegram مالکیت را اعمال کرد (اصلاحیه پایین) و فایل بی‌مالک legacy سطل پلتفرم با تصمیم سرنوشت مالک می‌ماند.
 - دامنه: سرویس cdn و فایل‌های آن و مصرف‌کننده‌های فایل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: حذف شناسه ناموجود خطا نیست؛ `list` همه فایل‌ها را جدیدبه‌قدیم با لینک دائمی برمی‌گرداند. در مدل داده هیچ فیلد مالک/مستأجر/پروژه‌ای نیست (`Meta` فقط id/filename/content_type/size/source_url/uploaded_at) — یعنی هر صدا‌زننده‌ای که به endpointها برسد همه را می‌بیند و هر فایلی را حذف می‌کند؛ جداسازی فقط به مرز شبکه/کلید وابسته است.
 - جای زندگی: `baseProg/internal/services/cdn/service.go`، `baseProg/internal/services/cdn/store.go`
@@ -1608,7 +1612,8 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestDeleteIsIdempotent`، `TestDeleteUnknownIDIsNotAnError`، `TestListReflectsSavedFiles`، `TestListReturnsNewestFirst`.
 - اشتباه نیازمند اصلاح: مالکیت/مستأجر فایل در مدل داده نیست؛ پیش از مصرف چندپروژه‌ای باید ساخته شود.
-- کلیدواژه: حذف بی‌اثر، مالکیت فایل، فهرست، idempotent delete, ownership, tenant
+- کلیدواژه: مالکیت فایل cdn، حذف فقط مالک، quota ذخیره مالک، فایل بی‌مالک legacy | cdn file ownership, owner only delete list get, storage quota per owner, legacy unowned file
+- اصلاحیه موج 1: مالکیت اعمال شد و این قانون از draft به هنجار اجراشده رسید: مالک فقط از credential، list و get و delete فقط مالک، کش hit فقط همان مالک، فایل chart پیش‌فرض پلتفرم و variant سفارشی درخواست‌کننده، و تست دو مستاجر منفی و مثبت. فایل بی‌مالک legacy سطل پلتفرم و تصمیم سرنوشتش مالک است.
 
 ### LAW-BASEPROG-CDN-10 — ذخیره محلی دیسکی و fatal بودن نبود ذخیره
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1622,89 +1627,97 @@
 - کلیدواژه: ذخیره دیسکی، لینک دائمی، local disk, public base url, fatal storage
 
 ## بخش CHART
+- اصلاحیه موج 1: یک Store واحد تزریق‌شده بین endpoint و listener خام و chart مشترک است؛ نوشتن اتمیک با فایل موقت و rename و مجوز 0600 و دایرکتوری 0700، ساخت شناسه انحصاری و تطابق meta.ID با شناسه خواسته‌شده، sidecar دست‌کاری‌شده سرو نمی‌شود، یتیم داده یا sidecar کهنه جاروب می‌شود و خرابی sidecar در list بی‌صدا گم نمی‌شود. آپلود استریم به دیسک با سقف هم‌زمانی است و listener خام timeout خواندن و نوشتن و بیکار دارد.
 
 ### LAW-BASEPROG-CHART-01 — مصرف‌کننده فقط نماد می‌دهد، قیمت کار خود سرویس است
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: `get` فقط `symbol` (و اختیاری currency/lang/title) می‌گیرد و URL تصویر به‌همراه قیمتی که تصویر از آن کشیده شده برمی‌گرداند؛ قیمت هرگز از مصرف‌کننده گرفته نمی‌شود. قیمت از رویداد `currency.symbol.price_changed.v1` و در نبودش از پرس‌وجوی مستقیم `svc.v1.currency.symbol` و `svc.v1.currency.history` می‌آید. هیچ سرویسی پکیج سرویس دیگر را import نمی‌کند؛ قرارداد فقط شکل JSON روی سیم است.
-- جای زندگی: `baseProg/internal/services/chart/model.go`، `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/prices.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/model.go`، `baseProg/internal/services/currency/chart/service.go`، `baseProg/internal/services/currency/chart/prices.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestGet_ResponseCarriesThePriceItWasDrawnFrom`، `TestFeed_LearnsPricesFromTheEventStream`، `TestFeed_FallsBackToQueryingCurrency`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: نماد، قیمت، خوراک قیمت، symbol only, price feed, wire format
+- کلیدواژه: chart داخل currency، نمودار داخل ارز، پکیج داخلی جدا، credential محدود نمودار | chart inside currency, internal chart package, limited chart credential, chart consumer contract
+- اصلاحیه موج 1 طبق حکم C7 دادگاه: chart داخل currency است و سرویس جدا نیست؛ پکیج داخلی جدا baseProg/internal/services/currency/chart با مرز روشن داخل currency زندگی می‌کند و currency مالک آن است. قرارداد مصرف‌کننده نسخه 1: svc.v1.currency.chart (خواندن عمومی) و svc.v1.currency.chart-stats و svc.v1.currency.chart-invalidate (داخلی) و رویداد chart.image.updated.v1 با variant و سن قیمت؛ subject قدیمی svc.v1.chart.* دیگر مسیر مجاز نیست و اعمال گیرنده‌ها در PROPAGATION pending است. credential chart محدود است: هویت باس chart فقط publish رویداد تصویر و subscribe رویداد قیمت و request خواندنی نماد و تاریخچه currency را دارد و توکن گرم‌کردن و حق حذف فایل cdn فقط داخل همین پکیج است؛ خرابی یا کندی رندر مسیر قیمت و گیت پول currency را نمی‌خواباند (worker و timeout جدا).
 
 ### LAW-BASEPROG-CHART-02 — کش کوتاه و تک‌رندری هم‌زمان (singleflight)
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: تصویر تازه داخل TTL کش (پیش‌فرض 15 ثانیه) بدون رندر برگردانده می‌شود؛ برای هر variant حداکثر یک رندر در جریان است و درخواست‌های هم‌زمان روی همان منتظر می‌مانند، نه رندر تکراری. اگر رندر شکست بخورد ولی تصویر کهنه‌ای هست، همان کهنه با `cached=true` برگردانده می‌شود؛ خطا فقط وقتی است که هیچ تصویری نیست.
-- جای زندگی: `baseProg/internal/services/chart/registry.go`، `baseProg/internal/services/chart/worker.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/registry.go`، `baseProg/internal/services/currency/chart/worker.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestImage_SecondRequestIsServedFromCache`، `TestImage_ConcurrentRequestsRenderOnce`، `TestImage_UploadFailureFallsBackToTheStaleImage`، `TestImage_UnknownSymbolIsNotFound`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش، تک‌رندر، تصویر کهنه، cache ttl, singleflight, stale fallback
+- اصلاحیه موج 1: قیمت کهنه مهر تازه نمی‌گیرد؛ پاسخ و رویداد price_at و price_age_seconds و stale صریح دارند و قیمت کهنه‌تر از 5 دقیقه restamp نمی‌شود و با برچسب stale برگردانده می‌شود، هرگز به‌عنوان تازه. کش قیمت و رجیستری variant سقف‌دار و اخراج بی‌کار مستقل از agent گرم‌کردن است.
 
 ### LAW-BASEPROG-CHART-03 — variant جدا برای ارز/زبان/عنوان؛ فقط پیش‌فرض گرم نگه داشته می‌شود
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: کلید کش ترکیب symbol+currency+lang+title است تا کارت تومانی فارسی با کارت دلاری انگلیسی قاطی نشود؛ `fa` همان کارت پیش‌فرض است و دوباره کش نمی‌شود. فقط variant پیش‌فرض در پس‌زمینه گرم می‌شود و عنوان سفارشی هرگز وارد ورودی مشترک پیش‌فرض نمی‌شود. خوراک رویدادی فقط variant پیش‌فرض را پر می‌کند.
-- جای زندگی: `baseProg/internal/services/chart/registry.go`، `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/prices.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/registry.go`، `baseProg/internal/services/currency/chart/service.go`، `baseProg/internal/services/currency/chart/prices.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestVariantKey`، `TestVariantTitleNeverCollapsesToTheDefault`، `TestHotSetSkipsNonDefaultVariants`، `TestFetchTitleOverride`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: گونه کارت، ارز و زبان، variant, currency, lang, title override
+- اصلاحیه موج 1: variant سقف دارد: symbol حداکثر 64 نویسه مجاز، currency حداکثر 8 حرف، lang فقط fa و en یا خالی، title حداکثر 80 rune بدون نویسه کنترلی؛ رجیستری حداکثر 512 ورودی و ورودی تازه با اخراج سردترین یا رد صریح است. variant سفارشی مالک درخواست‌کننده دارد و در کلید کش مالک هم هست تا فایل و ترافیک مشتری دیگر قاطی نشود؛ فقط پیش‌فرض پلتفرم گرم می‌شود.
 
 ### LAW-BASEPROG-CHART-04 — اولویت درخواست زنده بر گرم‌کردن پس‌زمینه و سقف worker
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: رندر درخواستی صف پس‌زمینه را دور می‌زند؛ workerها اول صف اولویت را خالی می‌کنند. تعداد worker پیکربندی‌شده سقف رندر هم‌زمان resvg است، ولی وقتی صف اولویت (128) پر شود رندر inline در گوروتین صدا‌زننده اجرا می‌شود و عمداً از سقف worker عبور می‌کند. صف پس‌زمینه پر یعنی گرم‌کردن آن دور انداخته می‌شود، نه صف‌بندی بی‌پایان.
-- جای زندگی: `baseProg/internal/services/chart/worker.go`، `baseProg/internal/services/chart/service.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/worker.go`، `baseProg/internal/services/currency/chart/service.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestImage_OnDemandJumpsTheBackgroundQueue`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: اولویت، صف رندر، priority queue, worker pool, inline render
+- اصلاحیه موج 1: رندر inline بیرون سقف worker حذف شد؛ صف اولویت پر یعنی رد صریح سقف رندر، نه اجرای بی‌سقف در گوروتین صدا‌زننده. سقف هم‌زمانی resvg همان workers پیکربندی‌شده با سقف کانفیگ است و timeout رندر جدا از مسیر قیمت می‌ماند.
 
 ### LAW-BASEPROG-CHART-05 — قیمت ثابت یعنی بدون رستر، بدون رویداد
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: اگر قیمت و ارز تصویر کش‌شده با قیمت فعلی یکی است فقط مهر زمانی تازه می‌شود؛ نه PNG تازه، نه آپلود، نه رویداد. رویداد `chart.image.updated.v1` فقط وقتی منتشر می‌شود که تصویر واقعاً عوض شده و قیمت، لینک و شناسه فایل جایگزین‌شده را حمل می‌کند؛ نبود publisher یا خطای marshal هرگز رندر را شکست نمی‌دهد.
-- جای زندگی: `baseProg/internal/services/chart/worker.go`، `baseProg/internal/services/chart/events.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/worker.go`، `baseProg/internal/services/currency/chart/events.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestRender_UnchangedPriceSkipsRasterizing`، `TestRender_PublishesAnEventOnlyWhenTheImageActuallyChanged`، `TestRefreshAgent_UnchangedPricesCostNothing`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: بدون تغییر قیمت، رویداد به‌روزرسانی، restamp, image updated event
+- اصلاحیه موج 1: رویداد chart.image.updated.v1 فقط برای variant پیش‌فرض منتشر می‌شود و variant کامل (currency و lang و default) و price_at و stale را حمل می‌کند؛ رندر عنوان سفارشی مشتری رویداد پیش‌فرض نمی‌سازد و عنوان سفارشی در رویداد و stats و لاگ نمی‌آید.
 
 ### LAW-BASEPROG-CHART-06 — تصویر روی CDN مشترک، نه ذخیره خودش؛ نام فایل یکتا
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: chart فایل را خودش نمی‌نویسد؛ از تابع تزریق‌شده `SaveFile/DeleteFile` به CDN می‌رسد (دومین ذخیره ساخته نمی‌شود). نام هر فایل timestamp نانوثانیه دارد تا URL جایگزین هرگز URL قبلی نباشد. نبود `SaveFile` یعنی هر رندر خطای صریح «CDN پیکربندی نشده» می‌دهد؛ نبود `DeleteFile` یعنی فایل‌های جایگزین جا می‌مانند.
-- جای زندگی: `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/worker.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/service.go`، `baseProg/internal/services/currency/chart/worker.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestRender_MovedPriceReplacesAndDeletesTheOldFile`، `TestRender_RetainOnReplaceKeepsTheOldFile`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: ذخیره مشترک، آپلود CDN، file saver, unique filename
+- اصلاحیه موج 1 طبق پیشنهاد دادگاه و تا تصمیم مالک 4: فایل مجموعه داغ و variant پیش‌فرض مالک پلتفرم و فایل variant سفارشی مالک درخواست‌کننده credential است؛ حذف chart فقط فایل خودش با همان مالک را حذف می‌کند و سرو فایل سفارشی به مالک نسبت داده و در اجرا گیت می‌شود. leg آیکون (external_download) و گرم‌کردن (external_upload) سطل پلتفرم با report_id یکتا ثبت می‌شود.
 
 ### LAW-BASEPROG-CHART-07 — مهلت حذف فایل جایگزین و بی‌کار و سقف صف حذف
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: فایل جایگزین‌شده فوری حذف نمی‌شود؛ 5 دقیقه قابل دریافت می‌ماند (مصرف‌کننده/تلگرام لینک را دیر fetch می‌کند)، ورودی بی‌درخواست بعد از 10 دقیقه از کش می‌افتد و فایلش بازنشسته می‌شود، و صف حذف معلق سقف 2000 دارد که با عبور، قدیمی‌ترین‌ها زودتر حذف می‌شوند. `RetainOnReplace` حذف را کامل خاموش می‌کند.
-- جای زندگی: `baseProg/internal/services/chart/agent.go`، `baseProg/internal/services/chart/worker.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/agent.go`، `baseProg/internal/services/currency/chart/worker.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestRetire_ReplacedFileStaysFetchableDuringTheGracePeriod`، `TestSweepRetired_CapForcesTheOldestOut`، `TestSweepRetired_RetainOnReplaceQueuesNothing`، `TestEvictIdle_ReleasesColdEntriesAndTheirFiles`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: مهلت حذف، اخراج بی‌کار، grace period, idle eviction, pending deletes
+- اصلاحیه موج 1: شکست حذف فایل chart با تلاش دوباره سقف‌دار صف می‌شود و یتیم همیشگی نمی‌سازد؛ invalidate حین رندر تصویر در حال ساخت را زنده نمی‌کند و فایلش بازنشسته می‌شود.
 
 ### LAW-BASEPROG-CHART-08 — مجموعه داغ بر اساس تقاضای اخیر
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: هر `get` یک hit حساب می‌شود (نه هر رندر)؛ رتبه‌بندی با decay سه‌چهارم در هر دور تازه‌سازی، تقاضای اخیر را می‌سنجد نه مجموع از شروع پروسه. agent تازه‌ساز پرتقاضاترین‌ها را در پس‌زمینه رندر و منتظر پایان دسته می‌ماند؛ `HotSetSize<=0` یعنی گرم‌کردن خاموش و رندر فقط درخواستی.
-- جای زندگی: `baseProg/internal/services/chart/registry.go`، `baseProg/internal/services/chart/agent.go`، `baseProg/internal/services/chart/service.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/registry.go`، `baseProg/internal/services/currency/chart/agent.go`، `baseProg/internal/services/currency/chart/service.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestHotSet_RanksByRequestCount`، `TestDecay_MakesPopularityMeanRecentDemand`، `TestRefreshAgent_RerendersTheHotSetWithNewPrices`، `TestAgents_DisabledWhenHotSetIsZero`.
@@ -1715,7 +1728,7 @@
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: کارت اول SVG ساخته و با باینری خارجی resvg (مسیر پیکربندی‌شده، با timeout رندر) به PNG تبدیل می‌شود؛ فایل‌های موقت SVG/PNG همیشه حذف می‌شوند و خروجی خالی خطاست. همه متن‌های برچسب/قیمت/برند از XML escape می‌گذرند. نمودار بدون تاریخچه کافی هم رندر می‌شود (قیمت بدون خط) و سری تخت تقسیم بر صفر نمی‌کند. درصد تغییر همیشه مبنای یک روز اخیر از تاریخچه است، نه تیک قبلی و نه هفته.
-- جای زندگی: `baseProg/internal/services/chart/render.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/render.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestRenderPNG_RealRasterizer`، `TestRenderPNG_LeavesNothingOnDisk`، `TestRenderPNG_EmptyOutputIsAnError`، `TestBuildSVG_IsWellFormedAndEscapesLabels`، `TestBuildSVG_NoHistoryStillRenders`، `TestPlot_FlatSeriesDoesNotDivideByZero`، `TestChangePercent_IsAlwaysTheSamePeriod`.
@@ -1726,29 +1739,31 @@
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: آیکون نماد از جدول YAML مسیر پیکربندی‌شده خوانده، یک بار fetch و به‌صورت data URI داخل SVG جاسازی می‌شود (resvg شبکه نمی‌رود) و برای همیشه کش می‌شود؛ شکست هم به‌خاطر سپرده می‌شود و دوباره تلاش نمی‌شود. نبود/خرابی جدول یا آیکون هرگز رندر را شکست نمی‌دهد، فقط کارت بی‌آیکون می‌شود. سقف آیکون 256KB و نوعش از هدر image/* یا sniff بایت (شامل SVG دستی) است.
-- جای زندگی: `baseProg/internal/services/chart/icons.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/icons.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestIconStore_FetchesOnceAndCaches`، `TestIconStore_EveryFailureIsJustNoIcon`، `TestIconStore_RemembersFailures`، `TestIconStore_MissingOrMalformedTableIsNotFatal`، `TestIconStore_SniffsSVGServedWithoutAType`، `TestIconStore_ConcurrentLookupsAreSafe`، `TestIconTable_CoversTheSymbolsThatMatter`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: آیکون نماد، جاسازی، icon store, data uri, best effort
+- اصلاحیه موج 1: fetch آیکون فقط از safehttp مشترک است (redirect به مقصد خصوصی رد) و جدول آیکون فقط https؛ نوع محتوا allowlist صریح image/png و jpeg و gif و webp و svg+xml است و href در SVG escape می‌شود؛ شکست آیکون TTL دارد و دوباره تلاش محدود می‌شود و کش آیکون سقف‌دار است. مجوز و provenance آیکون و فونت و resvg تصمیم و سند مالک/عملیات است و از کد اثبات نمی‌شود.
 
 ### LAW-BASEPROG-CHART-11 — گرم‌کردن پیش‌نمایش تلگرام قبل از تحویل، best-effort
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: هر تصویر تازه قبل از آماده اعلام شدن با `sendPhoto` به‌صورت URL (نه بایت) به یک چت آرشیو فرستاده می‌شود تا تلگرام خودش از CDN fetch و پیش‌نمایش را کش کند؛ شکست گرم‌کردن فقط لاگ می‌شود و هرگز به صدا‌زننده نمی‌رسد. نبود توکن/چت یعنی گرم‌کردن خاموش. توکن بات گرم‌کردن هرگز در خطای برگشتی نمی‌آید.
-- جای زندگی: `baseProg/internal/services/chart/warm.go`، `baseProg/internal/services/chart/worker.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/warm.go`، `baseProg/internal/services/currency/chart/worker.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestWarmer_PostsTheImageURLToTheArchiveChat`، `TestWarmer_UnconfiguredIsOff`، `TestWarmer_FailuresNeverReachTheCaller`، `TestService_WarmsEveryNewImageExactlyOnce`، `TestWarmer_TokenIsNeverInAnError`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: گرم‌کردن پیش‌نمایش، چت آرشیو، telegram preview warm, sendPhoto
+- اصلاحیه موج 1: گرم‌کردن فقط variant پیش‌فرض، با مهلت جدا و کوتاه، سقف پاسخ و سقف نرخ است و رندر را تا timeout خودش نگه نمی‌دارد؛ base URL گرم‌کردن https است جز استثنای صریح شبکه داخلی تک‌برچسب یا loopback ثبت‌شده در رجیستری اتصال.
 
 ### LAW-BASEPROG-CHART-12 — سطح عملیاتی داخلی و تاریخ/عدد بومی کارت
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس chart و تصویرهای نمودار آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: `stats` و `invalidate` endpoint داخلی‌اند (Internal) و نباید پشت کلید مشتری باشند؛ invalidate همه variantهای نماد را می‌اندازد و idempotent است. کارت فارسی مهر جلالی به وقت تهران با رقم انگلیسی (123) دارد و کارت غیرفارسی ISO/UTC؛ جهت متن از خود برچسب تشخیص داده می‌شود ولی محور زمان نمودار هرگز آینه نمی‌شود. زمان دیواری بدون منطقه از currency حدس زده نمی‌شود و صفر می‌ماند.
-- جای زندگی: `baseProg/internal/services/chart/service.go`، `baseProg/internal/services/chart/time.go`، `baseProg/internal/services/chart/render.go`، `baseProg/internal/services/chart/prices.go`
+- جای زندگی: `baseProg/internal/services/currency/chart/service.go`، `baseProg/internal/services/currency/chart/time.go`، `baseProg/internal/services/currency/chart/render.go`، `baseProg/internal/services/currency/chart/prices.go`
 - چرا و منبع: برگه منشی C؛ حکم نهایی در C و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestStats_ReportsTheCacheMostRequestedFirst`، `TestInvalidate_DropsTheCacheAndTheFile`، `TestForgetDropsEveryVariant`، `TestToJalali`، `TestFormatStamp_FollowsTheLabelsLanguage`، `TestBuildSVG_MirrorsForRTL`، `TestParseQuoteTime`، `TestFeed_WallClockUpdatedAtDoesNotFailTheLookup`.
@@ -1756,6 +1771,7 @@
 - کلیدواژه: آمار داخلی، باطل‌کردن، تاریخ جلالی، stats, invalidate, jalali, rtl
 
 ## بخش TELEGRAM
+- اصلاحیه موج 1: stats عنوان سفارشی و خطای خام حاوی آن را نشان نمی‌دهد؛ کانفیگ chart سقف بالا دارد و مقدار غول‌پیکر شروع را با خطای صریح رد می‌کند؛ ابعاد پاسخ از PNG واقعی خوانده می‌شود نه ادعای کانفیگ؛ خوراک قیمت اعتبارسنجی و سقف برچسب و کندل دارد و رویداد خراب کش را مسموم نمی‌کند.
 
 ### LAW-BASEPROG-TELEGRAM-02 — نوتیفایر قیمت تک‌چت، بدون API خودش
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1778,6 +1794,7 @@
 - تست و مدرک: `TestNewDisabledWithoutTokenOrChatID`، `TestNewDisabledWithoutSubscribe`، `TestNewDisabledWithoutSymbols`، `TestNewWatchesConfiguredSymbolsCaseInsensitively`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: خاموش در نبود تنظیم، disabled when unconfigured, symbols
+- اصلاحیه موج 1: کانفیگ نیمه‌درست fail-closed است: enabled با توکن یا چت یا نماد غیرخالی ناقص یعنی خاموش با لاگ صریح و هیچ baseURL بی‌توکن ساخته نمی‌شود؛ نماد خالی مجموعه نمی‌سازد.
 
 ### LAW-BASEPROG-TELEGRAM-04 — فقط نماد زیر نظر، رویداد خراب اشتراک را نمی‌کشد
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1800,6 +1817,7 @@
 - تست و مدرک: `TestSendMessagePostsChatIDAndTextToSendMessageEndpoint`، `TestSendMessagePropagatesTelegramAPIError`، `TestSendMessageMalformedResponseIsAnError`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: ارسال پیام بات، توکن در URL، sendMessage, bot token
+- اصلاحیه موج 1: توکن بات هرگز در خطا و لاگ نمی‌آید، از جمله خطای ساخت درخواست و خطای شبکه و description؛ base URL فقط https است جز استثنای صریح شبکه داخلی تک‌برچسب یا loopback. چرخش توکنی که ممکن است در لاگ واقعی نشسته باشد عملیات مالک است.
 
 ### LAW-BASEPROG-TELEGRAM-06 — قالب پیام: برچسب و واحد و بازه روزانه و وقت تهران
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1811,6 +1829,7 @@
 - تست و مدرک: `TestFormatMessageIncludesLabelPriceUnitAndTimestamp`، `TestFormatMessageOmitsMissingTimestamp`، `TestFormatMessageIncludesDailyRangeWhenPresent`، `TestFormatMessageOmitsDailyRangeWhenAbsent`، `TestFormatMessageShowsDownArrowForADecrease`، `TestCurrencyLabel`، `TestFormatThousandsIntegersAndFractions`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: قالب پیام، تومان و ریال، وقت تهران، message format, toman, rial
+- اصلاحیه موج 1: برچسب و واحد در پیام HTML escape می‌شود، نماد رویداد normalize می‌شود، قیمت نامعتبر و جهت نامعلوم و بازه روزانه یک‌طرفه یا وارونه رد می‌شود و ارسال سقف نرخ و retry محدود برای 429 و خطای گذرا دارد.
 
 ### LAW-BASEPROG-TELEGRAM-07 — اشتراک ماندگار رویدادی، نه poll
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1835,6 +1854,7 @@
 - کلیدواژه: بدون ذخیره، بدون تکرارزدایی، stateless, no storage, no dedup
 
 ## بخش NEWS
+- اصلاحیه موج 1: تکرارزدایی رویداد با event_id در حافظه سقف‌دار و TTLدار انجام می‌شود و رویداد تکراری پیام دوم نمی‌سازد؛ این حافظه وضعیت حساب و اجاره نیست.
 
 ### LAW-BASEPROG-NEWS-01 — کشف فقط در پس‌زمینه، خواندن فقط محلی
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -3075,7 +3095,8 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: تست مستقیمی در برگه منشی برای این قانون ثبت نشده است؛ نبود تست نقص اثبات است، نه دلیل بی‌اعتباری هنجار.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: اکانت تلگرامی داخل baseprog، نتیجه مجاز، بخش اکانت | telegram accounts inside baseprog, authorized result only, account section
+- کلیدواژه: اکانت تلگرامی داخل baseprog، اجاره انحصاری مدت‌دار، credential مهرشده، نتیجه مجاز | telegram account lease inside baseprog, exclusive timed lease, sealed credential, authorized result only
+- اصلاحیه موج 1: هسته بخش اکانت داخل telegram baseprog با داده تستی ساخته شد (مدل اکانت و اجاره و حسابرسی در account.go) و مصرف‌کننده فقط نتیجه مجاز می‌گیرد؛ سرویس فعلی telegram همچنان price notifier است و اکانت واقعی و اتصال MTProto و واگذاری واقعی تا تصمیم‌های مالک 1 و 2 دادگاه و اثبات امن‌سازی ممنوع و ساخته فرض نمی‌شود.
 
 ### LAW-BASEPROG-TELEGRAM-10 — credential و session اکانت هرگز متن ساده و هرگز بیرون مسیر مجاز baseprog نمی‌رود
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -3087,6 +3108,7 @@
 - تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: نشست مهرشده، اطلاعات ورود، هرگز متن ساده | sealed session, credential, never plaintext, never outside allowed path
+- اصلاحیه موج 1: credential و session فقط مهرشده AES-GCM با کلید بیرون از رکورد نگه داشته می‌شود و متن ساده در ذخیره و پاسخ و رویداد و لاگ و حسابرسی نمی‌آید؛ بازکردن مهر فقط داخل همین بخش است و نتیجه مجاز بیرون می‌رود.
 
 ### LAW-BASEPROG-TELEGRAM-11 — اجاره اختصاصی اکانت: یک سرویس تا آزادسازی مالک یا همان سرویس مالک اجاره است
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: در کد فعلی هیچ lease نیست؛ طراحی مصوب مالک است. برنامه ساخت: مدل اجاره اختصاصی در بخش اکانت baseprog با قفل یکتا و تست واگذاری دوم.
@@ -3098,6 +3120,7 @@
 - تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
 - اشتباه نیازمند اصلاح: در کد فعلی هیچ lease نیست؛ طراحی مصوب مالک است. برنامه ساخت: مدل اجاره اختصاصی در بخش اکانت baseprog با قفل یکتا و تست واگذاری دوم.
 - کلیدواژه: اجاره اختصاصی اکانت، اختصاصی کامل، آزادسازی مالک | exclusive account lease, fully exclusive, owner release
+- اصلاحیه موج 1: اجاره انحصاری در هسته اکانت با قفل اتمیک per account ساخته و با داده تستی اثبات شد؛ آزادسازی فقط مالک اجاره یا اپراتور داخلی است.
 
 ### LAW-BASEPROG-TELEGRAM-12 — اجاره مدت‌دار اکانت شروع و پایان دارد و در پایان خودکار آزاد می‌شود
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: در کد فعلی هیچ lease مدت‌دار نیست. برنامه ساخت: شروع/پایان، آزادسازی خودکار زمان‌بندی‌شده و تست انقضا با ساعت تستی.
@@ -3109,6 +3132,7 @@
 - تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
 - اشتباه نیازمند اصلاح: در کد فعلی هیچ lease مدت‌دار نیست. برنامه ساخت: شروع/پایان، آزادسازی خودکار زمان‌بندی‌شده و تست انقضا با ساعت تستی.
 - کلیدواژه: اجاره مدت‌دار، شروع و پایان، آزاد شدن خودکار | timed lease, start and end, automatic release
+- اصلاحیه موج 1: اجاره مدت‌دار شروع و پایان صریح دارد و در پایان خودکار آزاد می‌شود؛ تمدید فقط پیش از انقضا و توسط همان گیرنده است.
 
 ### LAW-BASEPROG-TELEGRAM-13 — واگذاری هم‌زمان یک اکانت ممنوع است؛ درخواست دوم رد یا صف می‌شود
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: قفل واگذاری و سیاست رد/صف در کد نیست و انتخاب رد یا صف تصمیم مالک است. برنامه ساخت پس از تصمیم: قفل اتمیک per account و تست هم‌زمانی.
@@ -3120,6 +3144,7 @@
 - تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
 - اشتباه نیازمند اصلاح: قفل واگذاری و سیاست رد/صف در کد نیست و انتخاب رد یا صف تصمیم مالک است. برنامه ساخت پس از تصمیم: قفل اتمیک per account و تست هم‌زمانی.
 - کلیدواژه: واگذاری هم‌زمان ممنوع، درخواست دوم، رد یا صف | no simultaneous assignment, second request, reject or queue
+- اصلاحیه موج 1: درخواست دوم هم‌زمان پیش‌فرض بسته رد می‌شود تا تصمیم مالک رد یا صف؛ صف ساخته فرض نمی‌شود و واگذاری هم‌زمان هرگز رخ نمی‌دهد.
 
 ### LAW-BASEPROG-TELEGRAM-14 — چرخه اجاره: رزرو، تحویل، تمدید پیش از انقضا، لغو، انقضا و قطع گیرنده قبلی
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: چرخه رزرو تا قطع گیرنده قبلی در کد نیست. برنامه ساخت: ماشین حالت اجاره با گذارهای مجاز و تست هر گذار و لغو/انقضا.
@@ -3131,6 +3156,7 @@
 - تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
 - اشتباه نیازمند اصلاح: چرخه رزرو تا قطع گیرنده قبلی در کد نیست. برنامه ساخت: ماشین حالت اجاره با گذارهای مجاز و تست هر گذار و لغو/انقضا.
 - کلیدواژه: چرخه اجاره، رزرو و تحویل، تمدید پیش از انقضا، قطع گیرنده قبلی | lease lifecycle, reserve and deliver, renew before expiry, revoke previous holder
+- اصلاحیه موج 1: ماشین حالت رزرو و تحویل و تمدید و لغو و انقضا و قطع گیرنده قبلی با گذار مجاز و تست هر گذار ساخته شد؛ گذار بیرون چرخه رد است.
 
 ### LAW-BASEPROG-TELEGRAM-15 — تحویل امن اکانت: امن‌سازی نشست پیش از واگذاری بعدی و هویت گیرنده از credential خودش
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: روش امن‌سازی نشست هنوز اثبات نشده و تصمیم امنیتی مالک می‌خواهد. برنامه ساخت: قطع نشست‌های قبلی/ورود دوباره طبق روش مصوب و تست اینکه گیرنده بعدی رد قبلی را نمی‌بیند.
@@ -3142,6 +3168,7 @@
 - تست و مدرک: تست قرارداد مصرف‌کننده و تست منفی مسیر ممنوع پیش از روشن‌شدن قابلیت؛ در کد فعلی برای این هنجار تست مستقیمی نیست و نبودش در نقص‌ها ثبت است.
 - اشتباه نیازمند اصلاح: روش امن‌سازی نشست هنوز اثبات نشده و تصمیم امنیتی مالک می‌خواهد. برنامه ساخت: قطع نشست‌های قبلی/ورود دوباره طبق روش مصوب و تست اینکه گیرنده بعدی رد قبلی را نمی‌بیند.
 - کلیدواژه: تحویل امن، امن‌سازی نشست، هویت گیرنده | secure handover, session sanitization, holder identity
+- اصلاحیه موج 1: تحویل بعدی بدون اثبات امن‌سازی نشست ثبت‌شده رد می‌شود؛ روش امن‌سازی و اثبات روی اکانت تستی مالک تصمیم مالک 2 است و تا آن تحویل واقعی ممنوع است و گیرنده بعدی رد قبلی را نمی‌بیند.
 
 ### LAW-BASEPROG-TELEGRAM-16 — سابقه حسابرسی اکانت و اجاره کامل و دست‌نخورده می‌ماند
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: سابقه حسابرسی اکانت/اجاره وجود ندارد. برنامه ساخت: رویداد حسابرسی append-only با هویت credential گیرنده و نگهداری مصوب مالک.
@@ -3155,6 +3182,7 @@
 - کلیدواژه: حسابرسی اکانت، سابقه اجاره | account audit trail, lease history
 
 ## بخش TRAFFIC
+- اصلاحیه موج 1: حسابرسی اکانت و اجاره append-only با هویت credential گیرنده و زمان است و پاک یا بازنویسی نمی‌شود و credential در آن نیست.
 
 ### LAW-BASEPROG-TRAFFIC-01 — مصرف ترافیک هر پروژه جدا، دانلود و آپلود جدا
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -3210,6 +3238,7 @@
 - تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
 - اشتباه نیازمند اصلاح: draft — در کد امروز کلید فقط plan دارد، NATS هیچ هویتی ندارد و فایل CDN مالک ندارد (بخش 2.1). برنامه ساخت: فیلد پروژه/instance در store کلید با مهاجرت کلیدهای موجود، هویت در context هر دو transport، مالک فایل در مدل CDN (هم‌مسیر با LAW-BASEPROG-CDN-09 draft)، تست جعل هویت از بدنه و تست رد درخواست بدون هویت در مسیر ترافیک‌بر.
 - کلیدواژه: هویت پروژه در کلید، مالک فایل، هویت NATS | project identity in credential, file owner, NATS identity
+- اصلاحیه موج 1 cdn/chart/telegram: مالک فایل cdn و chart از credential اعمال می‌شود و سرو و حذف و فهرست به همان مالک گره خورده است؛ instance جدا از مالک هنوز نیست و draft آن بخش می‌ماند.
 
 ### LAW-BASEPROG-TRAFFIC-06 — اندازه‌گیری بایت در همه مسیرها: HTTP و NATS و CDN خام و فچ و آپلود بیرونی
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — امروز هیچ اندازه‌گیری بایتی نیست. برنامه ساخت: شمارنده مشترک در transportها و safehttp و raw CDN، اول در حالت سایه (فقط اندازه‌گیری و گزارش داخلی، بدون کسر) تا عددها با اندازه فایل و لاگ شبکه تطبیق داده شوند، بعد اتصال به کسر؛ تست Range و abort و retry و کش hit و پاسخ خطا.
@@ -3221,6 +3250,7 @@
 - تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
 - اشتباه نیازمند اصلاح: draft — امروز هیچ اندازه‌گیری بایتی نیست. برنامه ساخت: شمارنده مشترک در transportها و safehttp و raw CDN، اول در حالت سایه (فقط اندازه‌گیری و گزارش داخلی، بدون کسر) تا عددها با اندازه فایل و لاگ شبکه تطبیق داده شوند، بعد اتصال به کسر؛ تست Range و abort و retry و کش hit و پاسخ خطا.
 - کلیدواژه: شمارنده جریان، اندازه‌گیری بایت مسیرها | stream byte counter, measure all paths, range abort
+- اصلاحیه موج 1: leg آیکون chart و گرم‌کردن تلگرام و fetch و آپلود و سرو cdn جدا و با report_id یکتا و دانلود و آپلود جدا ثبت می‌شود و کسر فقط یک جا در گیرنده است؛ هویت از credential است نه بدنه.
 
 ### LAW-BASEPROG-TRAFFIC-07 — سابقه حسابرسی هر عملیات و گزارش تجمیعی با شناسه یکتا
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — امروز فقط شمارنده روزانه تعداد درخواست در Redis هست، بدون سابقه و بدون TTL. برنامه ساخت: ذخیره ماندگار سابقه با شناسه یکتا و outbox گزارش، نگهداری طبق تصمیم مالک در بخش 10، تست تجمیع بدون گم‌شدن بایت.
@@ -3545,6 +3575,7 @@
 - تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
 - اشتباه نیازمند اصلاح: هنجار حاکم است ولی سازوکارش هنوز ساخته نشده؛ فاصله کد تا قانون در متن وضعیت همین مدخل و laws/reports/defects.md ثبت است و تا بستن آن، رفتار فعلی مجاز فرض نمی‌شود.
 - کلیدواژه: closure داخل‌پروسه‌ای، دور زدن قرارداد ممنوع، مالک فایل تصویر | in-process edge, no direct store access, contract bypass forbidden
+- اصلاحیه موج 1: یال chart به cdn قرارداد مالک‌دار است (save و delete با مالک صریح و چک مالکیت در store) و closure مستقیم بدون مالک و سهمیه و حسابرسی دیگر نیست؛ یال chart داخل currency و credential محدود آن در CHART-01 ثبت است و همه‌به‌همه ممنوع می‌ماند.
 
 ### LAW-BASEPROG-INTERNAL-09 — یال تازه اول قانون و گراف، بعد کد؛ نقشه و ACL و تست منفی با هم حرکت می‌کنند
 - وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار رجیستری یال و تست منفی — امروز رجیستری مرکزی رویداد و یال وجود ندارد (`NATS-04` draft) و هیچ تست ACLای نیست. برنامه ساخت در بخش 7.
@@ -3799,6 +3830,7 @@
 - تست و مدرک: تست منفی روی NATS واقعی محلی: کلاینت بی‌هویت، credential سرویس دیگر، جعل رویداد و ack و اپراتور در بدنه، replay، و publish و subscribe بیرون ACL رد شوند؛ skip سبز حساب نمی‌شود.
 - اشتباه نیازمند اصلاح: ساخت credential و گواهی و شبکه اختصاصی باس روی سرور واقعی و چرخش هر توکن مشترک قبلی عملیات مالک است و از این مخزن اثبات نمی‌شود؛ تا اثبات آنجا انتشار روی باس و شبکه مشترک بسته می‌ماند.
 - کلیدواژه: هویت داخلی، هویت هر سرویس، ACL سمت سرور، زمینه واگذاری امضاشده، جعل اپراتور، اتصال بی‌هویت ممنوع | internal identity, per-service identity, server-side ACL, signed delegation context, operator forgery, anonymous connection forbidden
+- اصلاحیه موج 1 cdn/chart/telegram: chart هویت باس محدود خودش را به‌عنوان زیرهویت داخل currency نگه می‌دارد (فقط رویداد تصویر و subscribe قیمت و request خواندنی currency) و endpoint مصرف‌کننده‌اش svc.v1.currency.chart و داخلی‌هایش chart-stats و chart-invalidate زیر currency است؛ admin-panel فقط همان داخلی‌ها را صدا می‌زند و هیچ یال تازه همه‌به‌همه ساخته نشد.
 
 ### LAW-BASEPROG-ADMIN-19 — نشست امن و دامنه پنل عملیات سطح بالاتر
 - وضعیت: approved — تاریخ: 2026-12-31

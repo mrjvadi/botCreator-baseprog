@@ -66,6 +66,13 @@ type Image struct {
 	Price      float64   `json:"price"`
 	Currency   string    `json:"currency"`
 	RenderedAt time.Time `json:"rendered_at"`
+	// Owner is the cdn file owner: platform for the default/hot
+	// variant, the requesting credential owner for a custom one.
+	Owner string `json:"-"`
+	// PriceAt is when the drawn price was observed; Stale marks a
+	// price older than the freshness cap, never restamped as fresh.
+	PriceAt time.Time `json:"price_at,omitempty"`
+	Stale   bool      `json:"stale,omitempty"`
 }
 
 // Valid reports whether this is a real rendered image rather than the
@@ -75,6 +82,7 @@ func (i Image) Valid() bool { return i.URL != "" }
 // pendingDelete is one superseded file waiting out its grace period before
 // being removed from the CDN (see Service.retire).
 type pendingDelete struct {
-	img Image
-	due time.Time
+	img      Image
+	due      time.Time
+	attempts int
 }

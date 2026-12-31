@@ -9,6 +9,8 @@
 package telegram
 
 import (
+	"html"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,7 @@ import (
 // of a symbol's several sources hasn't ticked recently, which is common
 // once a symbol blends multiple exchanges.
 type symbolPriceChangedEvent struct {
+	EventID    string    `json:"event_id"`
 	Symbol     string    `json:"symbol"`
 	Label      string    `json:"label"`
 	Price      float64   `json:"price"`
@@ -85,6 +88,26 @@ func currencyLabel(code string) string {
 // label/unit come straight from the event rather than a separately
 // configured name, since the same agent now watches any number of
 // symbols, not just one hardcoded key.
+// validEvent rejects malformed price events before formatting.
+func validEvent(evt symbolPriceChangedEvent) bool {
+	if evt.Price <= 0 || math.IsNaN(evt.Price) || math.IsInf(evt.Price, 0) {
+		return false
+	}
+	if evt.Direction != "up" && evt.Direction != "down" {
+		return false
+	}
+	if (evt.DailyMin == 0) != (evt.DailyMax == 0) {
+		return false
+	}
+	if evt.DailyMin < 0 || evt.DailyMax < evt.DailyMin {
+		return false
+	}
+	if len([]rune(evt.Label)) > 200 {
+		return false
+	}
+	return true
+}
+
 func formatMessage(evt symbolPriceChangedEvent) string {
 	var b strings.Builder
 	if evt.Direction == "down" {
@@ -93,10 +116,10 @@ func formatMessage(evt symbolPriceChangedEvent) string {
 		b.WriteString("📈")
 	}
 	b.WriteString(" قیمت به‌روزشده‌ی <b>")
-	b.WriteString(evt.Label)
+	b.WriteString(html.EscapeString(evt.Label))
 	b.WriteString("</b>\n")
 	b.WriteString(formatThousands(evt.Price))
-	unit := currencyLabel(evt.Currency)
+	unit := html.EscapeString(currencyLabel(evt.Currency))
 	if unit != "" {
 		b.WriteString(" ")
 		b.WriteString(unit)

@@ -84,7 +84,7 @@ func TestRawUploadServeTraffic(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("upload status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	var up uploadResponse
+	var up metaResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &up); err != nil {
 		t.Fatal(err)
 	}

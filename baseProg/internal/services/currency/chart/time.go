@@ -2,7 +2,6 @@ package chart
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -47,22 +46,6 @@ func formatStamp(t time.Time, rtl bool) string {
 	// reads as a mistake.
 	return rightToLeftMark + fmt.Sprintf("%d %s %d · %02d:%02d",
 		jd, persianMonths[jm-1], jy, local.Hour(), local.Minute())
-}
-
-// persianDigits swaps ASCII digits for their Persian forms. Applied only
-// to the Persian stamp — the price itself stays in Latin figures, which is
-// how prices are written in Persian financial media.
-func persianDigits(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune('۰' + (r - '0'))
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }
 
 // toJalali converts a Gregorian date to the Solar Hijri (Jalali) calendar.

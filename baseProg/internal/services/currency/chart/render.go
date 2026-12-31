@@ -430,7 +430,7 @@ func buildSVG(c card) string {
 		// makes both sit together without looking like a mistake.
 		fmt.Fprintf(&b, `<defs><clipPath id="iconclip"><circle cx="%.1f" cy="%.1f" r="%.1f"/></clipPath></defs>`, cx, cy, r)
 		fmt.Fprintf(&b, `<image x="%.1f" y="%.1f" width="%.1f" height="%.1f" href="%s" preserveAspectRatio="xMidYMid slice" clip-path="url(#iconclip)"/>`,
-			iconX, iconY, iconSize, iconSize, c.IconURI)
+			iconX, iconY, iconSize, iconSize, escape(c.IconURI))
 		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" stroke="%s" stroke-width="1"/>`, cx, cy, r, colPanelEdge)
 	}
 	fmt.Fprintf(&b, `<text x="%.0f" y="74" fill="%s" font-family="%s" font-size="29" font-weight="600" text-anchor="%s"%s>%s</text>`,

@@ -1595,8 +1595,8 @@
       "title": "مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد",
       "title_fa": "مالکیت فایل CDN باید پیش از مصرف چندپروژه‌ای وجود داشته باشد",
       "title_en": "",
-      "keywords": "حذف بی‌اثر، مالکیت فایل، فهرست، idempotent delete, ownership, tenant",
-      "status": "draft",
+      "keywords": "مالکیت فایل cdn، حذف فقط مالک، quota ذخیره مالک، فایل بی‌مالک legacy | cdn file ownership, owner only delete list get, storage quota per owner, legacy unowned file",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {
@@ -1615,7 +1615,7 @@
       "title": "مصرف‌کننده فقط نماد می‌دهد، قیمت کار خود سرویس است",
       "title_fa": "مصرف‌کننده فقط نماد می‌دهد، قیمت کار خود سرویس است",
       "title_en": "",
-      "keywords": "نماد، قیمت، خوراک قیمت، symbol only, price feed, wire format",
+      "keywords": "chart داخل currency، نمودار داخل ارز، پکیج داخلی جدا، credential محدود نمودار | chart inside currency, internal chart package, limited chart credential, chart consumer contract",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2905,7 +2905,7 @@
       "title": "بخش اکانت‌های تلگرامی داخل baseprog است و مصرف‌کننده فقط نتیجه مجاز می‌گیرد",
       "title_fa": "بخش اکانت‌های تلگرامی داخل baseprog است و مصرف‌کننده فقط نتیجه مجاز می‌گیرد",
       "title_en": "",
-      "keywords": "اکانت تلگرامی داخل baseprog، نتیجه مجاز، بخش اکانت | telegram accounts inside baseprog, authorized result only, account section",
+      "keywords": "اکانت تلگرامی داخل baseprog، اجاره انحصاری مدت‌دار، credential مهرشده، نتیجه مجاز | telegram account lease inside baseprog, exclusive timed lease, sealed credential, authorized result only",
       "status": "approved",
       "source": "LAWS.md"
     },

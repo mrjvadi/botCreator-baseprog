@@ -23,7 +23,11 @@ type Config struct {
 }
 
 type Service struct {
-	agent *notifyAgent // nil disables the service entirely (no config, no NATS)
+	agent *notifyAgent // nil disables the notifier entirely
+	// accounts is the telegram account/lease section core. It is
+	// test-data only in this wave: real accounts and handover stay
+	// blocked until owner decisions 1 and 2 (TELEGRAM-09..16).
+	accounts *accountSection
 }
 
 // New returns a Service with no agents (not fatal) if cfg.Enabled is
@@ -33,28 +37,41 @@ type Service struct {
 func New(cfg Config) *Service {
 	if !cfg.Enabled {
 		log.Printf("telegram: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set — price notifier disabled")
-		return &Service{}
+		return &Service{accounts: newAccountSection(nil)}
 	}
 	if cfg.Subscribe == nil {
 		log.Printf("telegram: NATS unavailable — price notifier disabled")
-		return &Service{}
+		return &Service{accounts: newAccountSection(nil)}
 	}
-	if len(cfg.Symbols) == 0 {
-		log.Printf("telegram: no symbols configured (TELEGRAM_SYMBOLS) — price notifier disabled")
-		return &Service{}
-	}
-
-	token := os.Getenv(cfg.BotTokenEnv)
 	symbols := make(map[string]bool, len(cfg.Symbols))
 	for _, s := range cfg.Symbols {
-		symbols[strings.ToLower(strings.TrimSpace(s))] = true
+		if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
+			symbols[s] = true
+		}
+	}
+	if len(symbols) == 0 {
+		log.Printf("telegram: no symbols configured (TELEGRAM_SYMBOLS) — price notifier disabled")
+		return &Service{accounts: newAccountSection(nil)}
+	}
+	// Half-configured is fail-closed: enabled but token/chat/base
+	// incomplete disables loudly, never builds a tokenless URL.
+	token := os.Getenv(cfg.BotTokenEnv)
+	apiBase := strings.TrimRight(cfg.APIBaseURL, "/")
+	if apiBase == "" {
+		apiBase = "https://api.telegram.org"
+	}
+	if token == "" || strings.TrimSpace(cfg.ChatID) == "" || !validAPIBaseURL(apiBase) {
+		log.Printf("telegram: incomplete or insecure config (token/chat/https) — price notifier disabled")
+		return &Service{accounts: newAccountSection(nil)}
 	}
 
 	return &Service{
+		accounts: newAccountSection(nil),
 		agent: &notifyAgent{
 			subscribe: cfg.Subscribe,
 			bot: &botClient{
-				baseURL: cfg.APIBaseURL + "/bot" + token,
+				baseURL: apiBase + "/bot" + token,
+				token:   token,
 				chatID:  cfg.ChatID,
 				http:    &http.Client{Timeout: cfg.Timeout},
 			},

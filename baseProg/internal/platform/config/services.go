@@ -287,14 +287,18 @@ type TelegramConfig struct {
 // httpapi's 1MB-JSON-body assumption.
 type CDNConfig struct {
 	ServiceConfig `yaml:",inline"`
-	DataDir       string        `yaml:"data_dir"`
-	RawAddr       string        `yaml:"raw_addr"`
-	PublicBaseURL string        `yaml:"public_base_url"` // e.g. "https://cdn.ir404.site" — used to build every returned file URL
-	MaxUploadMB   int           `yaml:"max_upload_mb"`
-	FetchTimeout  time.Duration `yaml:"fetch_timeout"` // fetch-external's own HTTP client timeout
+	DataDir       string `yaml:"data_dir"`
+	RawAddr       string `yaml:"raw_addr"`
+	PublicBaseURL string `yaml:"public_base_url"` // e.g. "https://cdn.ir404.site" — used to build every returned file URL
+	MaxUploadMB   int    `yaml:"max_upload_mb"`
+	// OwnerQuotaMB is the per-owner stored-bytes quota (CDN-03):
+	// explicit and conservative until the owner decides retention
+	// policy; zero in YAML keeps the default, never unlimited.
+	OwnerQuotaMB int           `yaml:"owner_quota_mb"`
+	FetchTimeout time.Duration `yaml:"fetch_timeout"` // fetch-external's own HTTP client timeout
 }
 
-// ChartConfig backs the chart service (internal/services/chart), which
+// ChartConfig backs the chart service (internal/services/currency/chart), which
 // renders price-history chart images, stores them on the CDN, and keeps
 // the most-requested ones warm in the background.
 //

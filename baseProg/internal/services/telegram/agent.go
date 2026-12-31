@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,8 +32,60 @@ type Subscriber func(subject string, handler func(data []byte)) (unsubscribe fun
 type notifyAgent struct {
 	subscribe      Subscriber
 	bot            *botClient
-	symbols        map[string]bool // canonical symbol ids to watch, e.g. {"usd": true, "gold18": true}
-	reconnectDelay time.Duration   // delay before the Scheduler retries Run after a failure
+	symbols        map[string]bool
+	reconnectDelay time.Duration
+
+	mu       sync.Mutex
+	seen     map[string]time.Time // event_id dedup, bounded
+	lastSend time.Time
+}
+
+const (
+	maxSeenEvents = 1024
+	seenTTL       = time.Hour
+	minSendGap    = 200 * time.Millisecond
+)
+
+// markSeen reports whether eventID was already handled.
+func (a *notifyAgent) markSeen(eventID string) bool {
+	if eventID == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen == nil {
+		a.seen = map[string]time.Time{}
+	}
+	now := time.Now()
+	for id, at := range a.seen {
+		if now.Sub(at) > seenTTL {
+			delete(a.seen, id)
+		}
+	}
+	if _, ok := a.seen[eventID]; ok {
+		return true
+	}
+	if len(a.seen) >= maxSeenEvents {
+		for id := range a.seen {
+			delete(a.seen, id)
+			break
+		}
+	}
+	a.seen[eventID] = now
+	return false
+}
+
+func (a *notifyAgent) rateWait(ctx context.Context) {
+	a.mu.Lock()
+	wait := minSendGap - time.Since(a.lastSend)
+	a.lastSend = time.Now()
+	a.mu.Unlock()
+	if wait > 0 {
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
 }
 
 func (a *notifyAgent) Name() string { return "price-notifier" }
@@ -67,9 +121,18 @@ func (a *notifyAgent) handleEvent(ctx context.Context, data []byte) {
 		log.Printf("telegram: decode currency.symbol.price_changed.v1: %v", err)
 		return
 	}
+	evt.Symbol = strings.ToLower(strings.TrimSpace(evt.Symbol))
 	if !a.symbols[evt.Symbol] {
-		return // this event's symbol isn't one we're watching
+		return
 	}
+	if !validEvent(evt) {
+		log.Printf("telegram: invalid price event for %s dropped", evt.Symbol)
+		return
+	}
+	if a.markSeen(evt.EventID) {
+		return // duplicate delivery, one message only
+	}
+	a.rateWait(ctx)
 	if err := a.bot.SendMessage(ctx, formatMessage(evt)); err != nil {
 		log.Printf("telegram: send message: %v", err)
 		return

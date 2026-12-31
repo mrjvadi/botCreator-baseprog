@@ -190,6 +190,7 @@ func Defaults() Config {
 				RawAddr:       ":8095",
 				PublicBaseURL: "https://cdn.ir404.site",
 				MaxUploadMB:   500,
+				OwnerQuotaMB:  1024,
 				FetchTimeout:  30 * time.Second,
 			},
 			Chart: ChartConfig{

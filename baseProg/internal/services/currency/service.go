@@ -21,6 +21,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/services/currency/chart"
 )
 
 // Config combines this service's own typed settings
@@ -36,10 +37,15 @@ type Config struct {
 	Redis     *redis.Client
 	Mongo     *mongo.Database
 	Publish   Publisher
-	Subscribe Subscriber // nil disables symbolChangeAgent (see symbol_change_agent.go), same as telegram's identically-shaped field
+	Subscribe Subscriber
+	// Chart is the chart subpackage instance owned by currency
+	// (court C7): not a separate service. Nil disables chart
+	// endpoints/agents (tests).
+	Chart *chart.Service
 }
 
 type Service struct {
+	chartSvc    *chart.Service
 	store       *Store
 	agents      []core.Agent
 	providerIdx providerIndex // loaded from cfg.ProvidersConfigPath — nil/empty if the file is missing/broken
@@ -291,6 +297,10 @@ func New(cfg Config) *Service {
 		agents = append(agents, &usdtPegAdjustAgent{svc: svc, store: store, subscribe: cfg.Subscribe, publish: cfg.Publish, reconnectDelay: cfg.WSReconnectDelay})
 		agents = append(agents, &fiatRateAgent{store: store, subscribe: cfg.Subscribe, publish: cfg.Publish, reconnectDelay: cfg.WSReconnectDelay})
 	}
+	if cfg.Chart != nil {
+		svc.chartSvc = cfg.Chart
+		agents = append(agents, cfg.Chart.Agents()...)
+	}
 	svc.agents = agents
 	return svc
 }
@@ -331,7 +341,7 @@ func (s *Service) Agents() []core.Agent { return s.agents }
 // per-source quality, and the catalog writes that define which upstream
 // backs which symbol.
 func (s *Service) Endpoints() []core.Endpoint {
-	return []core.Endpoint{
+	eps := []core.Endpoint{
 		// Consumer surface — canonical symbols only.
 		{Name: "symbols", Handler: s.symbols},
 		{Name: "symbol", Handler: s.symbol},
@@ -356,6 +366,10 @@ func (s *Service) Endpoints() []core.Endpoint {
 		{Name: "symbol-delete", Write: true, Handler: s.symbolDelete, Internal: true},
 		{Name: "symbol-get", Handler: s.symbolGet, Internal: true},
 	}
+	if s.chartSvc != nil {
+		eps = append(eps, s.chartSvc.Endpoints()...)
+	}
+	return eps
 }
 
 type flexibleInt int
