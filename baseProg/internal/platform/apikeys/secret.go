@@ -85,68 +85,154 @@ func ParseStaticKeys(raw string) (map[string]string, error) {
 	return store, nil
 }
 
-// MinCustomerKeyLength is the minimum length for a customer API key
-// (LAW-BASEPROG-AUTH-05, A2-P1-02). Keys are stored only as SHA-256
-// hashes, so a short operator-chosen key would be brute-forceable
-// from its hash; the strength gate keeps low-entropy keys out.
+// MinCustomerKeyLength is kept for callers that reference the old
+// floor; the real manual-key gate is the random format below
+// (LAW-BASEPROG-AUTH-05, A2-P1-02 round 4).
 const MinCustomerKeyLength = 32
 
-// ValidateCustomerKey rejects a weak supplied customer key
-// (LAW-BASEPROG-AUTH-05, A2-P1-02 rounds 2-3): too short, a retired
-// sample or placeholder, whitespace/control characters, or
-// predictable despite length and distinct characters. Shannon
-// entropy alone accepted fixed-step and interleaved walks with many
-// distinct characters, so the gate also rejects any fixed-step walk
-// (any step size, either direction), interleaved/odd-even
-// subsequence walks, block-swapped walks, keyboard walks, periodic
-// repetition, repeated substrings and long runs. A detected pattern
-// is never overridden by the entropy estimate. Server-generated bp_
-// keys and reasonable random keys pass.
-func ValidateCustomerKey(key string) error {
-	if err := ValidateBootstrapSecret("api key", key); err != nil {
-		return err
+// manualKeyFormatHint is the operator-facing format contract. Every
+// manual-key rejection carries it, so the error always names the
+// required formats and server generation; it never carries the key.
+const manualKeyFormatHint = "use server generation, or supply a manual key in a real random format: bp_ plus a base64url body of at least 43 characters decoding to at least 32 bytes, at least 64 hexadecimal characters, or an unprefixed base64url string of at least 43 characters decoding to at least 32 bytes"
+
+func manualKeyError(reason string) error {
+	return fmt.Errorf("apikeys: %s; %s", reason, manualKeyFormatHint)
+}
+
+// isWordPhrase detects a hyphen/underscore-separated lowercase word
+// phrase (correct-horse-battery-staple-...) that happens to fit the
+// base64url shape. A random base64url key essentially never has 4+
+// all-lowercase-letter segments, so this cannot false-reject one.
+func isWordPhrase(s string) bool {
+	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == '_' })
+	if len(parts) < 4 {
+		return false
 	}
+	for _, part := range parts {
+		if len(part) < 2 {
+			return false
+		}
+		for _, r := range part {
+			if r < 'a' || r > 'z' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// manualKeyRandomPart validates the round-4 random format
+// (LAW-BASEPROG-AUTH-05, A2-P1-02) and returns the random part the
+// pattern check runs on: the bp_ body, or the whole key for the hex
+// and unprefixed base64url forms. Anything else — a short
+// alphabetic key, a passphrase, a pattern in a non-random shape —
+// is rejected by the format itself, without a pattern arms race.
+func manualKeyRandomPart(key string) (string, bool) {
+	if body, ok := strings.CutPrefix(key, "bp_"); ok {
+		if base64URLDecodesTo(body, 43, 32) {
+			return body, true
+		}
+		return "", false
+	}
+	if len(key) >= 64 && isHexString(key) {
+		return key, true
+	}
+	if base64URLDecodesTo(key, 43, 32) {
+		return key, true
+	}
+	return "", false
+}
+
+// base64URLDecodesTo reports whether s is base64url (raw or padded)
+// with at least minChars data characters decoding to at least
+// minBytes bytes. Standard-base64 '+' and '/' are not base64url.
+func base64URLDecodesTo(s string, minChars, minBytes int) bool {
+	data := strings.TrimRight(s, "=")
+	if len(s)-len(data) > 2 || len(data) < minChars {
+		return false
+	}
+	for _, r := range data {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' ||
+			r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(data)
+	return err == nil && len(decoded) >= minBytes
+}
+
+func isHexString(s string) bool {
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// ValidateCustomerKey rejects a supplied customer key that is not in
+// a real random format, or is predictable inside an allowed format
+// (LAW-BASEPROG-AUTH-05, A2-P1-02 round 4). It gates only creating,
+// rotating, or migrating to a new key; resolving an already-stored
+// key never calls it, so existing keys keep working whatever their
+// shape. Server generation is the default and always passes.
+func ValidateCustomerKey(key string) error {
 	if key != strings.TrimSpace(key) {
-		return fmt.Errorf("api key must not have surrounding whitespace")
+		return manualKeyError("api key must not have surrounding whitespace")
+	}
+	// A retired sample value is rejected in any shape (by hash).
+	// Placeholder substrings are not checked here: the format gate
+	// already rejects placeholder shapes, and a random allowed-
+	// format key containing e.g. "todo" or "xxxx" by chance is not
+	// weaker — substring markers false-rejected about 1 in 2000
+	// generated bp_ keys (round 4 measurement).
+	sum := sha256.Sum256([]byte(key))
+	if retiredSampleKeyHashes[hex.EncodeToString(sum[:])] {
+		return manualKeyError("api key is a retired sample value")
+	}
+	randomPart, ok := manualKeyRandomPart(key)
+	if !ok {
+		return manualKeyError("api key is not in an accepted random format")
 	}
 	lower := strings.ToLower(key)
 	for _, weak := range []string{"password", "qwerty", "letmein", "admin123"} {
 		if strings.Contains(lower, weak) {
-			return fmt.Errorf("api key is a known weak pattern: generate a fresh random key")
+			return manualKeyError("api key is a known weak pattern")
 		}
 	}
-	runes := []rune(key)
+	if isWordPhrase(randomPart) {
+		return manualKeyError("api key is a word phrase, not a random key")
+	}
+	runes := []rune(randomPart)
 	freq := map[rune]int{}
 	for _, r := range runes {
-		if r <= ' ' || r == 0x7f {
-			return fmt.Errorf("api key must not contain whitespace or control characters")
-		}
 		freq[r]++
 	}
-	// Diversity: a 32-char key needs at least 16 distinct characters;
-	// a long hex-style key (56+) may have as few as 12 (random hex64
-	// misses 3+ symbols about 0.25% of the time, which is chance,
-	// not weakness; pattern checks below carry the real gate).
+	// Diversity: a base64url body needs at least 16 distinct
+	// characters; a long hex-style key (56+) may have as few as 12
+	// (random hex64 misses 3+ symbols about 0.25% of the time,
+	// which is chance, not weakness; the pattern check below
+	// carries the real gate).
 	minDistinct := 16
 	if len(runes) >= 56 {
 		minDistinct = 12
 	}
 	if len(freq) < minDistinct {
-		return fmt.Errorf("api key has too little entropy: generate a fresh random key")
+		return manualKeyError("api key has too little entropy")
 	}
-	// Estimated entropy: Shannon entropy per character times length.
-	// A sequential 12-symbol key estimates about 112 bits and fails;
-	// a generated bp_ key estimates well above 180.
+	// Estimated entropy: Shannon entropy per character times
+	// length. A random allowed-format key estimates far above
+	// 128 bits; this only stops degenerate alphabets.
 	var entropy float64
 	for _, n := range freq {
 		p := float64(n) / float64(len(runes))
 		entropy -= p * math.Log2(p)
 	}
 	if entropy*float64(len(runes)) < 128 {
-		return fmt.Errorf("api key has too little entropy: generate a fresh random key")
+		return manualKeyError("api key has too little entropy")
 	}
 	if predictablePattern(runes) {
-		return fmt.Errorf("api key is a predictable pattern: generate a fresh random key")
+		return manualKeyError("api key is a predictable pattern")
 	}
 	return nil
 }
@@ -163,27 +249,37 @@ func ValidateCustomerKey(key string) error {
 //     order, base64) or raw codepoints. This catches fixed-step
 //     walks of any size/direction/start, odd/even blocks and
 //     block-swapped walks (the step survives the swap).
-//   - window: one step explaining >=6 of 7 transitions in any
-//     8-character window, catching a walk segment inside a longer
-//     key or blocks with different steps.
+//   - window: one step explaining all 7 transitions in any
+//     8-character window, catching an exact walk segment inside a
+//     longer key. (Round 4: 6 of 7 false-rejected random hex64
+//     keys at about 0.15%; an exact segment is the obvious pattern
+//     that must stay rejected inside an allowed format.)
 //   - interleaved: splitting into 2..6 subsequences, the dominant
 //     step of each subsequence together explaining >=65% of
 //     intra-subsequence transitions (a1b2c3..., step cycles).
+//   - step cycle: the transition sequence itself periodic with
+//     period 1..12 explaining >=80% of transitions, catching a
+//     repeating step cycle (1,2,...,7) and interleaved strands of
+//     any stride up to 12 inside an allowed format.
+//   - affine recurrence: x(i+1) = a*x(i)+b (mod alphabet) explaining
+//     >=80% of transitions, catching modular multiplication.
 //
 // Random keys sit far below every threshold: a given step explains
 // roughly 1/alphabet of transitions, so the false-reject rate for
-// generated keys is measured in tests and is effectively zero.
+// allowed-format keys is measured in tests with crypto/rand on at
+// least 2000 samples per class and is effectively zero.
 func predictablePattern(runes []rune) bool {
 	n := len(runes)
-	// Long same-character run. Six or more: a run of 4-5 occurs by
-	// chance in random hex keys (~1.5% at 4) and is not weakness
-	// when the rest is random; a full run key is caught by the
-	// period check above and a run segment by the window check.
+	// Long same-character run. Eight or more: a run of 6 occurs by
+	// chance in random hex64 keys (measured 3/20000 at threshold
+	// 6, round 4) and is not weakness when the rest is random; a
+	// full run key is caught by the period check and a run segment
+	// of 8+ is the obvious pattern that stays rejected.
 	run := 1
 	for i := 1; i < n; i++ {
 		if runes[i] == runes[i-1] {
 			run++
-			if run > 5 {
+			if run > 7 {
 				return true
 			}
 		} else {
@@ -191,11 +287,16 @@ func predictablePattern(runes []rune) bool {
 		}
 	}
 	// Periodic repetition: some period p <= n/2 explains most chars.
+	// Early exit keeps a long supplied key from making this O(n^2).
 	for p := 1; p <= n/2; p++ {
 		match := 0
+		need := int(0.6*float64(n-p)) + 1
 		for i := p; i < n; i++ {
 			if runes[i] == runes[i-p] {
 				match++
+			}
+			if match+(n-1-i) < need {
+				break
 			}
 		}
 		if float64(match)/float64(n-p) >= 0.6 {
@@ -240,11 +341,14 @@ func predictablePattern(runes []rune) bool {
 		if dominantStep(vals, alpha.modulus) >= 0.35 {
 			return true
 		}
-		// Any 8-char window that is (almost) one fixed-step walk.
+		// Any 8-char window that is exactly one fixed-step walk.
 		for i := 0; i+8 <= len(vals); i++ {
-			if dominantStepCount(vals[i:i+8], alpha.modulus) >= 6 {
+			if dominantStepCount(vals[i:i+8], alpha.modulus) >= 7 {
 				return true
 			}
+		}
+		if stepCyclePattern(vals, alpha.modulus) || affinePattern(vals, alpha.modulus) {
+			return true
 		}
 		// Interleaved subsequences, each with its own fixed step.
 		for stride := 2; stride <= 6; stride++ {
@@ -263,6 +367,72 @@ func predictablePattern(runes []rune) bool {
 			if total >= 12 && float64(explained)/float64(total) >= 0.65 {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// stepCyclePattern detects a periodic transition sequence: the step
+// from each character to the next repeats with a small period
+// (1..12), as in a 1,2,...,7 step cycle or interleaved fixed-step
+// strands of any stride up to 12. Random transitions repeat a given
+// step with probability about 1/alphabet, so >=80% agreement over at
+// least 20 comparisons is effectively never chance.
+func stepCyclePattern(vals []int, modulus int) bool {
+	if modulus <= 0 || len(vals) < 24 {
+		return false
+	}
+	diffs := make([]int, len(vals)-1)
+	for i := 1; i < len(vals); i++ {
+		d := (vals[i] - vals[i-1]) % modulus
+		if d < 0 {
+			d += modulus
+		}
+		diffs[i-1] = d
+	}
+	for period := 1; period <= 12 && period < len(diffs); period++ {
+		match, total := 0, len(diffs)-period
+		if total < 20 {
+			continue
+		}
+		for i := period; i < len(diffs); i++ {
+			if diffs[i] == diffs[i-period] {
+				match++
+			}
+		}
+		if float64(match)/float64(total) >= 0.8 {
+			return true
+		}
+	}
+	return false
+}
+
+// affinePattern detects x(i+1) = a*x(i)+b (mod alphabet) explaining
+// at least 80% of transitions — modular multiplication (b=0) and
+// linear congruential walks. Candidate (a,b) pairs are derived from
+// the first transition and pruned on the next few, so the cost is
+// trivial; a random key matches a given recurrence with probability
+// about 1/alphabet per transition.
+func affinePattern(vals []int, modulus int) bool {
+	if modulus <= 0 || len(vals) < 24 {
+		return false
+	}
+	total := len(vals) - 1
+	for a := 0; a < modulus; a++ {
+		b := ((vals[1]-a*vals[0])%modulus + modulus) % modulus
+		match := 0
+		for i := 1; i < len(vals); i++ {
+			if (a*vals[i-1]+b)%modulus == vals[i] {
+				match++
+			} else if i <= 6 {
+				break // prune: a real recurrence fits the head
+			}
+			if match+(total-i) < int(0.8*float64(total))+1 {
+				break
+			}
+		}
+		if float64(match)/float64(total) >= 0.8 {
+			return true
 		}
 	}
 	return false
@@ -295,6 +465,7 @@ var keyAlphabets = []keyAlphabet{
 	alphabetOf("0123456789", false),
 	alphabetOf("0123456789abcdef", true),
 	alphabetOf("1234567890qwertyuiopasdfghjklzxcvbnm", true),
+	alphabetOf("0123456789abcdefghijklmnopqrstuvwxyz-", false),
 	{modulus: 64, pos: func(r rune) (int, bool) {
 		switch {
 		case r >= 'A' && r <= 'Z':

@@ -10,21 +10,21 @@ import (
 
 // A2-P1-02 round 2: fully predictable keys with 12+ distinct
 // characters (the inspector probes and variants) are rejected;
-// generated bp_ keys and reasonable strong keys pass.
+// generated bp_ keys and allowed-format strong keys pass (round 4 format).
 func TestPredictableCustomerKeyRejected(t *testing.T) {
 	weak := []string{
-		"0123456789ab0123456789ab01234567",     // inspector probe
-		"abcdefghijklabcdefghijklabcdefgh",     // inspector probe
-		"0123456789abcdef0123456789abcdef",     // sequential hex repeat
-		"abcdefghijklmnopqrstuvwxyzabcdef",     // alphabet walk
-		"zyxwvutsrqponmlkjihgfedcbazyxwvu",     // reverse walk
-		"qwertyuiopqwertyuiopqwertyuiopqw",     // keyboard walk
-		"asdfghjklasdfghjklasdfghjklasdfg",     // keyboard row repeat
-		"X9kQ2mZ7X9kQ2mZ7X9kQ2mZ7X9kQ2mZ7",     // periodic block
-		"Password123!Password123!Password12",   // repeated word block
-		"abcabcabcabcabcabcabcabcabcabcab",     // short period
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", // run
-		"01234567890123456789012345678901",     // digit cycle
+		"0123456789ab0123456789ab01234567",             // inspector probe
+		"abcdefghijklabcdefghijklabcdefgh",             // inspector probe
+		"0123456789abcdef0123456789abcdef",             // sequential hex repeat
+		"abcdefghijklmnopqrstuvwxyzabcdef",             // alphabet walk
+		"zyxwvutsrqponmlkjihgfedcbazyxwvu",             // reverse walk
+		"qwertyuiopqwertyuiopqwertyuiopqw",             // keyboard walk
+		"asdfghjklasdfghjklasdfghjklasdfg",             // keyboard row repeat
+		"X9kQ2mZ7X9kQ2mZ7X9kQ2mZ7X9kQ2mZ7E7uI9oP2qW5e", // periodic block
+		"Password123!Password123!Password12",           // repeated word block
+		"abcabcabcabcabcabcabcabcabcabcab",             // short period
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",         // run
+		"01234567890123456789012345678901",             // digit cycle
 	}
 	for _, k := range weak {
 		if err := ValidateCustomerKey(k); err == nil {
@@ -32,9 +32,9 @@ func TestPredictableCustomerKeyRejected(t *testing.T) {
 		}
 	}
 	strong := []string{
-		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE",
+		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcEE7uI9oP2qW5",
 		"9f2c7a41b8e03d65f1a94c72e8b05d36a7f1c94e2b6085d3f7a1c9e4b25680d7f", // random-looking hex
-		"vK8$mQ2!zR7#pL4@wN9&tY3*sD6^fG1%",
+		"bp_vK8mQ2zR7pL4wN9tY3sD6fG1hJ5kM8nB4cX7aS0dF3gH",
 	}
 	for _, k := range strong {
 		if err := ValidateCustomerKey(k); err != nil {

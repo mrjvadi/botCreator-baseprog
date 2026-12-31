@@ -13,7 +13,7 @@ import (
 // A2-P1-13 round 2: a raw key mistakenly supplied as key_id never
 // lands in audit; only its hash does.
 func TestAuditTargetNeverRawKey(t *testing.T) {
-	raw := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2"
+	raw := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2E7uI"
 	ctx := context.Background()
 	empty := &fakeAuditor{}
 	if got := auditTarget(ctx, empty, raw); got == raw || strings.Contains(got, "bp_") {

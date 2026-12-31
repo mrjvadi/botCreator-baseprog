@@ -71,8 +71,8 @@ func TestFixedStepAndInterleavedKeyRejected(t *testing.T) {
 	weak = append(weak, cyc.String())
 	// Walk segment inside an otherwise strong-looking key, and a
 	// repeated 8-char block in swapped order.
-	weak = append(weak, "X9kQ2mZ7pL4vN8wR"+"abcdefghijklmnop")
-	weak = append(weak, "X9kQ2mZ7"+"pL4vN8wR"+"X9kQ2mZ7"+"tY6sD1fG")
+	weak = append(weak, "X9kQ2mZ7pL4vN8wRE7uI9oP2qW5eR8tY1uI4oP7aS9dF"+"abcdefghijklmnop")
+	weak = append(weak, "X9kQ2mZ7E7uI9oP2qW5eR8tY1uI4oP7aS9dF2gH5jK8l"+"pL4vN8wR"+"X9kQ2mZ7E7uI9oP2qW5eR8tY1uI4oP7aS9dF2gH5jK8l"+"tY6sD1fG")
 
 	for _, k := range weak {
 		if err := ValidateCustomerKey(k); err == nil {
@@ -92,7 +92,7 @@ func TestRandomKeyFalseRejectRate(t *testing.T) {
 		}
 	}
 	for _, k := range []string{
-		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE",
+		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcEE7uI9oP2qW5",
 		"9f2c7a41b8e03d65f1a94c72e8b05d36a7f1c94e2b6085d3f7a1c9e4b25680d7f",
 	} {
 		if err := ValidateCustomerKey(k); err != nil {
@@ -115,8 +115,8 @@ func TestRandomKeyFalseRejectRate(t *testing.T) {
 			return "bp_" + sample("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", 43)
 		}},
 		{"hex 64", func() string { return sample("0123456789abcdef", 64) }},
-		{"alnum 32", func() string {
-			return sample("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", 32)
+		{"base64url 43", func() string {
+			return sample("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", 43)
 		}},
 	}
 	const perClass = 2000

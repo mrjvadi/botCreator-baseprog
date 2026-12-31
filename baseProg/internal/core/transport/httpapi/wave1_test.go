@@ -16,7 +16,7 @@ import (
 func wave1Server(t *testing.T, handler core.HandlerFunc) (*http.Server, string) {
 	t.Helper()
 	rdb := newTestRedis(t)
-	key := "wave1-http-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	key := "wave1-http-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE"
 	store := apikeys.NewStore(rdb, nil)
 	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"stub"}}); err != nil {
@@ -119,7 +119,7 @@ func TestAuthBrakeOverHTTP(t *testing.T) {
 // traffic record; recording uses a detached deadline context.
 func TestClientDisconnectStillRecordsTraffic(t *testing.T) {
 	rdb := newTestRedis(t)
-	key := "wave1-disc-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	key := "wave1-disc-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE"
 	store := apikeys.NewStore(rdb, nil)
 	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"stub"}}); err != nil {

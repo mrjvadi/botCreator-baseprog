@@ -77,7 +77,7 @@ func gateKeys(t *testing.T) *apikeys.Store {
 	t.Cleanup(func() { rdb.Close() })
 	keys := apikeys.NewStore(rdb, nil)
 	if _, err := keys.CreateV2(context.Background(), apikeys.CreateInput{
-		Key: "proj-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", Owner: "proj-a", Plan: "pro", Scopes: []string{"news"}}); err != nil {
+		Key: "proj-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7", Owner: "proj-a", Plan: "pro", Scopes: []string{"news"}}); err != nil {
 		t.Fatal(err)
 	}
 	return keys
@@ -97,12 +97,12 @@ func TestNATSGateInsufficientAndSettle(t *testing.T) {
 	fr := &gateReserver{balance: 0}
 	rec := traffic.NewRecorder(traffic.NewMemoryStore(),
 		traffic.WithEnforce(true), traffic.WithReserver(fr))
-	if _, code, err := executeTraffic(consumerMsg(t, signers, "svc.v1.news.latest", "proj-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", strings.Repeat("q", 64)), "news", ep, keys, verifier, rec); err == nil || code != "402" || calls != 0 {
+	if _, code, err := executeTraffic(consumerMsg(t, signers, "svc.v1.news.latest", "proj-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7", strings.Repeat("q", 64)), "news", ep, keys, verifier, rec); err == nil || code != "402" || calls != 0 {
 		t.Fatalf("insufficient nats: code=%s err=%v calls=%d, want 402/no call", code, err, calls)
 	}
 	// Happy path settles request+delivery, no holds left.
 	fr.balance = 1 << 20
-	res, code, err := executeTraffic(consumerMsg(t, signers, "svc.v1.news.latest", "proj-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", strings.Repeat("q", 64)), "news", ep, keys, verifier, rec)
+	res, code, err := executeTraffic(consumerMsg(t, signers, "svc.v1.news.latest", "proj-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7", strings.Repeat("q", 64)), "news", ep, keys, verifier, rec)
 	if err != nil || code != "" || len(res) != 321 || calls != 1 {
 		t.Fatalf("nats ok: code=%s err=%v len=%d calls=%d", code, err, len(res), calls)
 	}

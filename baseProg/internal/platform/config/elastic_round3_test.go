@@ -38,6 +38,7 @@ func TestElasticInitJSONEncoding(t *testing.T) {
 	stub := "#!/usr/bin/env bash\n" +
 		"while [ $# -gt 0 ]; do\n" +
 		"  if [ \"$1\" = \"-d\" ]; then shift; printf '%s\\n---\\n' \"$1\" >> \"$CURL_CAPTURE\"; fi\n" +
+		"  if [ \"$1\" = \"--data-binary\" ]; then shift; cat \"${1#@}\" >> \"$CURL_CAPTURE\"; printf '\\n---\\n' >> \"$CURL_CAPTURE\"; fi\n" +
 		"  shift\ndone\n"
 	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)

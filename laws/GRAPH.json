@@ -735,7 +735,7 @@
       "title": "credential فقط در هدر و پاسخ 401 یکسان",
       "title_fa": "credential فقط در هدر و پاسخ 401 یکسان",
       "title_en": "",
-      "keywords": "کلید ضعیف، ترمز، ترمز تلاش ناموفق، قفل مشتری دیگر، هدر credential، احراز هویت، گام ثابت کلید | weak key, brake, failed auth brake, cross-tenant lockout, credential header, 401, fixed-step key",
+      "keywords": "کلید ضعیف، ترمز، ترمز تلاش ناموفق، قفل مشتری دیگر، هدر credential، احراز هویت، گام ثابت کلید، قالب کلید دستی | weak key, brake, failed auth brake, cross-tenant lockout, credential header, 401, fixed-step key, manual key format",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -775,7 +775,7 @@
       "title": "ساخت و لغو کلید runtime و اتمیک با Lua",
       "title_fa": "ساخت و لغو کلید runtime و اتمیک با Lua",
       "title_en": "",
-      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، گام ثابت، درهم‌تنیده، فرد زوج، تولید سروری کلید، ساخت کلید، لغو | weak key, brake, key entropy, predictable key, fixed step, interleaved subsequence, odd even key, server-generated key, create key, revoke, Lua atomic",
+      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، گام ثابت، درهم‌تنیده، فرد زوج، تولید سروری کلید، ساخت کلید، لغو، قالب کلید دستی، کلید تصادفی واقعی، قالب bp_ و base64url و هگز | weak key, brake, key entropy, predictable key, fixed step, interleaved subsequence, odd even key, server-generated key, create key, revoke, Lua atomic, manual key format, real random key format, bp_ base64url hex key",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -975,7 +975,7 @@
       "title": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
       "title_fa": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
       "title_en": "",
-      "keywords": "ثبت حسابرسی، هدف audit، کلید خام در audit، کلید هگز در audit، key_id بدون رکورد، ردپای عملیات، هویت اپراتور | admin audit log, audit target, raw key in audit, raw hex key audit, nonexistent key_id hashed, operator identity, audit trail",
+      "keywords": "ثبت حسابرسی، هدف audit، کلید خام در audit، کلید هگز در audit، key_id بدون رکورد، نام کوتاه در audit، ردپای عملیات، هویت اپراتور | admin audit log, audit target, raw key in audit, raw hex key audit, nonexistent key_id hashed, short name audit hashed, operator identity, audit trail",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3535,7 +3535,7 @@
       "title": "معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL",
       "title_fa": "معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL",
       "title_en": "",
-      "keywords": "معادل جدایی مستاجر، نقش دیتابیس | tenant isolation equivalent, database roles",
+      "keywords": "معادل جدایی مستاجر، نقش دیتابیس، رمز در argv، elastic-init | tenant isolation equivalent, database roles, password not in argv, elastic init curl config",
       "status": "approved",
       "source": "LAWS.md"
     },

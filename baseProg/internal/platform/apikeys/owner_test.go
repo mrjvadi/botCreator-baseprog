@@ -32,12 +32,12 @@ func TestReservedOwnerKeyRejectedEverywhere(t *testing.T) {
 	}
 	// Normal owner still works, and rotating it to a reserved owner fails.
 	rec, err := s.CreateV2(ctx, CreateInput{
-		Key: "good-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", Owner: "proj-a", Plan: "free", Scopes: []string{"news"}})
+		Key: "good-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u", Owner: "proj-a", Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Rotate(ctx, rec.KeyID, CreateInput{
-		Key: "rot-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", Owner: "platform", Plan: "free", Scopes: []string{"news"},
+		Key: "rot-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI", Owner: "platform", Plan: "free", Scopes: []string{"news"},
 	}); !errors.Is(err, ErrInvalidOwner) {
 		t.Fatalf("Rotate to platform err=%v", err)
 	}
@@ -67,7 +67,7 @@ func TestReservedOwnerKeyRejectedEverywhere(t *testing.T) {
 	if _, ok := s.LookupIdentity("wild-key"); ok {
 		t.Fatal("wildcard-scope v2 key resolved")
 	}
-	if id, ok := s.LookupIdentity("good-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); !ok || id.Owner != "proj-a" {
+	if id, ok := s.LookupIdentity("good-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u"); !ok || id.Owner != "proj-a" {
 		t.Fatalf("good key identity=%+v ok=%v", id, ok)
 	}
 }

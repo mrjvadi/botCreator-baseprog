@@ -48,7 +48,7 @@ func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 	if _, err := s.RevokeByID(ctx, rec.KeyID); err != nil {
 		t.Fatal(err)
 	}
-	dest := "rot-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	dest := "rot-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u"
 	if _, err := s.Rotate(ctx, rec.KeyID, CreateInput{Key: dest}); !errors.Is(err, ErrKeyNotActive) {
 		t.Fatalf("rotate revoked err=%v, want ErrKeyNotActive", err)
 	}
@@ -63,10 +63,10 @@ func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 // A2-P1-12: migration deadline is capped, and migrating a revoked
 // legacy key fails without creating the destination.
 func TestMigrateDeadlineCapAndRevokedLegacy(t *testing.T) {
-	legacy := "legacy-strong-X9kQ2mZ7pL4vN8wR3tY6sD1fG5"
+	legacy := "legacy-strong-X9kQ2mZ7pL4vN8wR3tY6sD1fG5E7uI"
 	s := NewStore(newTestRedis(t), map[string]string{legacy: "free"})
 	ctx := context.Background()
-	dest := "migrate-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ"
+	dest := "migrate-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJE7u"
 	if _, err := s.MigrateLegacy(ctx, legacy, CreateInput{Key: dest, Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}}, time.Now().Add(31*24*time.Hour)); err == nil {
 		t.Fatal("migration deadline beyond cap accepted")
@@ -104,7 +104,7 @@ func TestHandWrittenInconsistentRecordsRejected(t *testing.T) {
 			"plan": "free", "enabled": "1", "status": "active"},
 	}
 	for name, fields := range cases {
-		key := name + "-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+		key := name + "-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW5"
 		if err := rdb.HSet(ctx, recordKey(key), fields).Err(); err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +147,7 @@ func TestListQuotaAndCorruptIndex(t *testing.T) {
 	rdb := newTestRedis(t)
 	s := NewStore(rdb, nil)
 	ctx := context.Background()
-	key := "quota-display-X9kQ2mZ7pL4vN8wR3tY6sD1fG5"
+	key := "quota-display-X9kQ2mZ7pL4vN8wR3tY6sD1fG5E7uI"
 	rec, err := s.CreateV2(ctx, CreateInput{Key: key, Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}})
 	if err != nil {

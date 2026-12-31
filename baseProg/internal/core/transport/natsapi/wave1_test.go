@@ -24,7 +24,7 @@ func wave1Store(t *testing.T) (*apikeys.Store, string) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { rdb.Close() })
 	store := apikeys.NewStore(rdb, nil)
-	key := "wave1-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	key := "wave1-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE"
 	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"news"}}); err != nil {
 		t.Fatal(err)

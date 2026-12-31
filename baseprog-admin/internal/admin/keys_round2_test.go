@@ -19,6 +19,10 @@ func TestPanelGeneratedKeyJourney(t *testing.T) {
 		"generated_key", "showGeneratedKey",
 		"فقط همین یک بار نشان داده می‌شود",
 		"خالی = تولید سروری",
+		"فقط در قالب تصادفی واقعی",
+		"bp_ با بدنه base64url دست‌کم 43 نویسه",
+		"هگز دست‌کم 64 نویسه",
+		"base64url بدون پیشوند دست‌کم 43 نویسه",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("panel missing %q", want)

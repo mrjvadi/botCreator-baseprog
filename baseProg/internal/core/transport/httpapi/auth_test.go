@@ -52,7 +52,7 @@ func TestAuthMiddleware(t *testing.T) {
 }
 
 func TestLoadStaticKeyStore(t *testing.T) {
-	strong1 := "X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	strong1 := "X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW5e"
 	strong2 := "fedcba9876543210fedcba9876543210"
 	t.Setenv("API_KEYS", strong1+":pro, "+strong2+":free")
 	store, err := loadStaticKeyStore()

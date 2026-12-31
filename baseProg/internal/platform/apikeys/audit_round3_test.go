@@ -22,7 +22,7 @@ func TestStoreAuditGuardHashesRawAndNonexistent(t *testing.T) {
 		t.Fatal(err)
 	}
 	rawHex := "1a94c72e8b05d36a7f1c94e2b6085d3f7a1c9e4b25680d7f9f2c7a41b8e03d65"
-	rawNonHex := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2"
+	rawNonHex := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2E7uI"
 	nonexistent := HashID("never-created")
 	op := "0123456789abcdef0123456789abcdef"
 	// Corrupt halves: index entry without record, record without index.

@@ -23,10 +23,10 @@ func newTestRedis(t *testing.T) *redis.Client {
 func TestCreateThenLookup(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 
-	if err := mustCreate(t, s, "newkey-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
+	if err := mustCreate(t, s, "newkey-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	plan, ok := s.Lookup("newkey-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")
+	plan, ok := s.Lookup("newkey-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9")
 	if !ok || plan != "pro" {
 		t.Fatalf("Lookup(newkey) = %q, %v, want \"pro\", true", plan, ok)
 	}
@@ -38,14 +38,14 @@ func TestRevokeDeniesEvenWithMatchingFallback(t *testing.T) {
 	// fallback (e.g. an operator promoted an old env-seeded key into
 	// Redis) — revoking the Redis record must deny it outright, not let
 	// the stale fallback entry silently re-authorize it.
-	s := NewStore(newTestRedis(t), map[string]string{"shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc": "free"})
-	if err := mustCreate(t, s, "shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
+	s := NewStore(newTestRedis(t), map[string]string{"shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9": "free"})
+	if err := mustCreate(t, s, "shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := s.Revoke(ctx, "shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); err != nil {
+	if err := s.Revoke(ctx, "shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, ok := s.Lookup("shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); ok {
+	if _, ok := s.Lookup("shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9"); ok {
 		t.Fatal("Lookup(shared) after Revoke = ok, want denied despite a matching fallback entry")
 	}
 }
@@ -72,13 +72,13 @@ func TestLookupFallsBackWhenRedisUnavailable(t *testing.T) {
 func TestListReflectsCreateAndRevoke(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
-	if err := mustCreate(t, s, "a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "free"); err != nil {
+	if err := mustCreate(t, s, "a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW", "free"); err != nil {
 		t.Fatalf("Create a: %v", err)
 	}
-	if err := mustCreate(t, s, "b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
+	if err := mustCreate(t, s, "b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW", "pro"); err != nil {
 		t.Fatalf("Create b: %v", err)
 	}
-	if err := s.Revoke(ctx, "b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); err != nil {
+	if err := s.Revoke(ctx, "b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW"); err != nil {
 		t.Fatalf("Revoke b: %v", err)
 	}
 
@@ -93,13 +93,13 @@ func TestListReflectsCreateAndRevoke(t *testing.T) {
 	for _, r := range recs {
 		byKey[r.KeyID] = r
 	}
-	if !byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Enabled || byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Plan != "free" {
+	if !byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW")].Enabled || byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW")].Plan != "free" {
 		t.Fatalf("record a = %+v, want enabled/free", byKey["a"])
 	}
-	if byKey[HashID("b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Enabled || byKey[HashID("b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Plan != "pro" {
+	if byKey[HashID("b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW")].Enabled || byKey[HashID("b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW")].Plan != "pro" {
 		t.Fatalf("record b = %+v, want disabled/pro", byKey["b"])
 	}
-	if byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].CreatedAt.IsZero() {
+	if byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2qW")].CreatedAt.IsZero() {
 		t.Fatal("record a: CreatedAt is zero, want a real timestamp")
 	}
 }

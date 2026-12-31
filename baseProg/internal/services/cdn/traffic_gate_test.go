@@ -85,7 +85,7 @@ func projectMux(t *testing.T, rec *traffic.Recorder) (http.Handler, *Store, stri
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { rdb.Close() })
 	keys := apikeys.NewStore(rdb, nil)
-	const key = "proj-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	const key = "proj-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u"
 	if _, err := keys.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"cdn"}}); err != nil {
 		t.Fatal(err)

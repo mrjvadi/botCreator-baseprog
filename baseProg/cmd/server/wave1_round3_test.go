@@ -16,7 +16,7 @@ import (
 func TestAuditRawHexKeyNeverVerbatim(t *testing.T) {
 	ctx := context.Background()
 	rawHex := "9f2c7a41b8e03d65f1a94c72e8b05d36a7f1c94e2b6085d3f7a1c9e4b25680d7f"
-	rawNonHex := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2"
+	rawNonHex := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2E7uI"
 	nonexistent := apikeys.HashID("never-created")
 	realID := apikeys.HashID("real-created-key")
 	a := &fakeAuditor{recorded: map[string]bool{realID: true}}

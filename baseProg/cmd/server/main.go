@@ -408,13 +408,15 @@ func adminContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), adminOpTimeout)
 }
 
-// auditTarget sanitizes an audit target (A2-P1-13 round 3): a
-// key_id stays verbatim only when its record exists in the index —
-// a 64-hex string alone may be a raw strong hex key pasted into
-// key_id, and is hashed. A short safe name (keys, legacy,
-// service/agent) passes; anything else is hashed, so a raw secret
-// can never land in the durable audit stream. The store re-checks
-// every target again on write.
+// auditTarget sanitizes an audit target (A2-P1-13 round 3, P2
+// round 4): a key_id stays verbatim only when its record exists in
+// the index — a 64-hex string alone may be a raw strong hex key
+// pasted into key_id, and is hashed. Only a fixed internal name
+// (apikeys.FixedAuditTarget) passes verbatim; every user-controlled
+// target without an indexed record, at any length including a
+// short safe-looking name, is hashed, so a raw secret can never
+// land in the durable audit stream. The store re-checks every
+// target again on write.
 func auditTarget(ctx context.Context, store auditor, target string) string {
 	t := strings.TrimSpace(target)
 	if t == "" {
@@ -428,18 +430,8 @@ func auditTarget(ctx context.Context, store auditor, target string) string {
 			return apikeys.HashID(t)
 		}
 	}
-	if len(t) < 32 && !strings.HasPrefix(t, "bp_") {
-		safe := true
-		for _, r := range t {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
-				r == '.' || r == '_' || r == '-' || r == '/') {
-				safe = false
-				break
-			}
-		}
-		if safe {
-			return t
-		}
+	if apikeys.FixedAuditTarget(t) {
+		return t
 	}
 	return apikeys.HashID(t)
 }

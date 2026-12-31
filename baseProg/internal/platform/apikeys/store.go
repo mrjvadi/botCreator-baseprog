@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"baseprog/internal/platform/busid"
 )
 
 var (
@@ -885,14 +887,46 @@ func (s *Store) HasIndexedRecord(ctx context.Context, id string) bool {
 	return member.Val() && exists.Val() > 0
 }
 
+// FixedAuditTarget reports whether name is a fixed internal audit
+// target defined by the platform itself — never user-controlled
+// input: the key-list/legacy/generated markers, a registered
+// service name (config read), a registered service/agent pair
+// (agent control), or a registered internal endpoint
+// (service/endpoint). The registry in busid is the single source;
+// a name that merely looks safe is not fixed.
+func FixedAuditTarget(name string) bool {
+	switch name {
+	case "keys", "legacy", "generated", "unknown":
+		return true
+	}
+	if service, rest, ok := strings.Cut(name, "/"); ok {
+		if busid.KnownAgent(service, rest) {
+			return true
+		}
+		for _, ep := range busid.InternalEndpoints[service] {
+			if ep == rest {
+				return true
+			}
+		}
+		return false
+	}
+	for _, service := range busid.Services {
+		if service == name {
+			return true
+		}
+	}
+	return false
+}
+
 // sanitizeAuditTarget is the store-side last line of defence: every
 // target is re-checked here independently of its spacing or format
 // (including the "<target> op=<id>" form, whose operation suffix is
 // preserved only when it is a well-formed operation id). A key_id
-// stays verbatim only with an indexed record; a short safe name
-// stays; everything else — above all a raw key, hex or not, pasted
-// into key_id — is hashed, so a raw secret can never land in the
-// audit stream.
+// stays verbatim only with an indexed record and a fixed internal
+// name stays; every other target — user-controlled at any length,
+// including a short safe-looking name, and above all a raw key,
+// hex or not, pasted into key_id — is hashed, so a raw secret can
+// never land in the audit stream (round 4 P2).
 func (s *Store) sanitizeAuditTarget(ctx context.Context, target string) string {
 	core := strings.TrimSpace(target)
 	suffix := ""
@@ -911,7 +945,7 @@ func (s *Store) sanitizeAuditTarget(ctx context.Context, target string) string {
 		}
 		return HashID(core) + suffix
 	}
-	if len(core) < 32 && !strings.HasPrefix(core, "bp_") && isSafeAuditName(core) {
+	if FixedAuditTarget(core) {
 		return core + suffix
 	}
 	return HashID(core) + suffix
@@ -920,16 +954,6 @@ func (s *Store) sanitizeAuditTarget(ctx context.Context, target string) string {
 func isHex(s string) bool {
 	_, err := hex.DecodeString(s)
 	return err == nil
-}
-
-func isSafeAuditName(s string) bool {
-	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
-			r == '.' || r == '_' || r == '-' || r == '/') {
-			return false
-		}
-	}
-	return s != ""
 }
 
 // Audit appends one durable admin audit entry (LAW-BASEPROG-ADMIN-14).
