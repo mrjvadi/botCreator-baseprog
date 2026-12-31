@@ -772,10 +772,10 @@
     {
       "id": "LAW-BASEPROG-AUTH-05",
       "kind": "law",
-      "title": "ساخت و لغو کلید runtime و اتمیک با Lua",
-      "title_fa": "ساخت و لغو کلید runtime و اتمیک با Lua",
+      "title": "ساخت و لغو کلید runtime و اتمیک با Lua؛ کلید فقط تولید سروری server-generated key only",
+      "title_fa": "ساخت و لغو کلید runtime و اتمیک با Lua؛ کلید فقط تولید سروری server-generated key only",
       "title_en": "",
-      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، گام ثابت، درهم‌تنیده، فرد زوج، تولید سروری کلید، ساخت کلید، لغو، قالب کلید دستی، کلید تصادفی واقعی، قالب bp_ و base64url و هگز، کلید فقط تولید سروری، دستی ممنوع | weak key, brake, key entropy, predictable key, fixed step, interleaved subsequence, odd even key, server-generated key, server-generated key only, manual key forbidden, create key, revoke, Lua atomic, manual key format, real random key format, bp_ base64url hex key",
+      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، گام ثابت، درهم‌تنیده، فرد زوج، تولید سروری کلید، ساخت کلید، لغو، قالب کلید دستی، کلید تصادفی واقعی، قالب bp_ و base64url و هگز، کلید فقط تولید سروری، دستی ممنوع، فیلد جایگزین دستی، نمایش یک‌باره ثابت | alternate manual key field, one-time display stays, weak key, brake, key entropy, predictable key, fixed step, interleaved subsequence, odd even key, server-generated key, server-generated key only, manual key forbidden, create key, revoke, Lua atomic, manual key format, real random key format, bp_ base64url hex key",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -915,7 +915,7 @@
       "title": "ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است",
       "title_fa": "ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است",
       "title_en": "",
-      "keywords": "ساخت کلید مشتری، تولید سروری کلید، نمایش یک‌باره کلید، لغو کلید، کلید فقط تولید سروری، دستی ممنوع | create customer key, server-generated key, server-generated key only, manual key forbidden, one-time key display, revoke",
+      "keywords": "ساخت کلید مشتری، تولید سروری کلید، نمایش یک‌باره کلید، لغو کلید، کلید فقط تولید سروری، دستی ممنوع، فیلد جایگزین دستی، نمایش یک‌باره ثابت | alternate manual key field, one-time display stays, create customer key, server-generated key, server-generated key only, manual key forbidden, one-time key display, revoke",
       "status": "approved",
       "source": "LAWS.md"
     },

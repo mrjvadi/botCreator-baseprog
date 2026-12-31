@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -557,12 +559,222 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 	}
 }
 
+// adminKeyReq is the unified admin.keys.* request body. Key and
+// NewKey exist only so a manually supplied customer key can be
+// rejected explicitly (AUTH-05): a new key is server-generated
+// only, on create, rotate, and the migration destination alike.
+type adminKeyReq struct {
+	Key         string   `json:"key"`
+	NewKey      string   `json:"new_key"`
+	LegacyKey   string   `json:"legacy_key"`
+	KeyID       string   `json:"key_id"`
+	Owner       string   `json:"owner"`
+	Plan        string   `json:"plan"`
+	Scopes      []string `json:"scopes"`
+	LegacyUntil int64    `json:"legacy_until"`
+	Limit       int      `json:"limit"`
+	Offset      int      `json:"offset"`
+}
+
+// manualKeyFieldInBody reports whether the top-level JSON object
+// carries a non-empty manual-key field under any known name: key
+// or new_key in any case/underscore variant the JSON decoder would
+// accept (KEY, New_Key, newKey, ...), including a duplicate field
+// that a later empty duplicate would otherwise overwrite. The
+// value itself is never returned or logged.
+func manualKeyFieldInBody(data []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return false
+	}
+	for dec.More() {
+		ktok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		name, ok := ktok.(string)
+		if !ok {
+			return false
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return false
+		}
+		norm := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(name))
+		if norm != "key" && norm != "newkey" {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err == nil {
+			if value != "" {
+				return true
+			}
+		} else if string(raw) != "null" {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeAdminKeyReq parses an admin.keys.* body. For create,
+// rotate, and migrate (strict) any manual key/new_key field —
+// either field, on every one of the 3 operations, not only the
+// operation's primary field — is rejected with
+// ErrManualKeyForbidden before any record change and before
+// audit, and unknown fields are rejected instead of silently
+// ignored (DisallowUnknownFields). The other admin key paths
+// (list, revoke by key_id or key value, close-legacy) keep the
+// previous lenient decode so valid callers do not break.
+func decodeAdminKeyReq(data []byte, strict bool) (adminKeyReq, error) {
+	var req adminKeyReq
+	if len(data) == 0 {
+		return req, nil
+	}
+	if !strict {
+		if err := json.Unmarshal(data, &req); err != nil {
+			return req, errors.New("invalid body")
+		}
+		return req, nil
+	}
+	if manualKeyFieldInBody(data) {
+		return req, apikeys.ErrManualKeyForbidden
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return req, errors.New("invalid body")
+	}
+	if tok, err := dec.Token(); err != io.EOF || tok != nil {
+		return req, errors.New("invalid body")
+	}
+	if req.Key != "" || req.NewKey != "" {
+		return req, apikeys.ErrManualKeyForbidden
+	}
+	return req, nil
+}
+
+// executeAdminKeyOp runs one authenticated admin.keys.* operation:
+// strict/manual decode first (rejection happens before audit and
+// before any create/rotate/migrate), then the audited operation.
+// The generated value is delivered exactly once in the reply map.
+func executeAdminKeyOp(store *apikeys.Store, operator, action string, data []byte) (any, error) {
+	strict := action == "admin.keys.create" || action == "admin.keys.rotate" ||
+		action == "admin.keys.migrate"
+	req, err := decodeAdminKeyReq(data, strict)
+	if err != nil {
+		return nil, err
+	}
+	// Belt and braces: whatever manual value survived decoding is
+	// handed to the store, which rejects it explicitly; in
+	// practice strict decode already rejected it above.
+	manual := req.Key
+	if manual == "" {
+		manual = req.NewKey
+	}
+	withGenerated := func(v map[string]any, generated string) map[string]any {
+		v["generated_key"] = generated
+		return v
+	}
+	var target string
+	var op func(ctx context.Context) (any, string, error)
+	switch action {
+	case "admin.keys.list":
+		target = "keys"
+		op = func(ctx context.Context) (any, string, error) {
+			recs, total, err := store.ListPage(ctx, req.Offset, req.Limit)
+			if err != nil {
+				return nil, "", err
+			}
+			if recs == nil {
+				recs = []apikeys.Record{}
+			}
+			return map[string]any{"keys": recs, "total": total, "legacy_closed": store.LegacyClosed(ctx)}, "keys", nil
+		}
+	case "admin.keys.create":
+		target = "generated"
+		op = func(ctx context.Context) (any, string, error) {
+			rec, generated, err := store.CreateV2(ctx, apikeys.CreateInput{
+				Key: manual, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+			if err != nil {
+				return nil, "", err
+			}
+			return withGenerated(map[string]any{"created": true, "key": rec}, generated), rec.KeyID, nil
+		}
+	case "admin.keys.revoke":
+		ctx, cancel := adminContext()
+		target = auditKeyTarget(ctx, store, req.KeyID, req.Key)
+		cancel()
+		op = func(ctx context.Context) (any, string, error) {
+			if req.KeyID != "" {
+				rec, err := store.RevokeByID(ctx, req.KeyID)
+				if err != nil {
+					return nil, "", err // after target re-derived from the before target
+				}
+				return map[string]any{"revoked": true, "key": rec}, rec.KeyID, nil
+			}
+			if req.Key == "" {
+				return nil, "", errors.New("key_id is required")
+			}
+			if err := store.Revoke(ctx, req.Key); err != nil {
+				return nil, apikeys.HashID(req.Key), err
+			}
+			target := apikeys.HashID(req.Key)
+			return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, target, nil
+		}
+	case "admin.keys.rotate":
+		ctx, cancel := adminContext()
+		target = auditKeyTarget(ctx, store, req.KeyID, "")
+		cancel()
+		op = func(ctx context.Context) (any, string, error) {
+			rec, generated, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
+				Key: manual, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+			if err != nil {
+				return nil, "", err // after target re-derived from the before target
+			}
+			return withGenerated(map[string]any{"rotated": true, "key": rec}, generated), rec.KeyID, nil
+		}
+	case "admin.keys.migrate":
+		target = apikeys.HashID(req.LegacyKey)
+		op = func(ctx context.Context) (any, string, error) {
+			rec, generated, err := store.MigrateLegacy(ctx, req.LegacyKey,
+				apikeys.CreateInput{Key: manual, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
+				time.Unix(req.LegacyUntil, 0).UTC())
+			if err != nil {
+				return nil, apikeys.HashID(req.LegacyKey), err
+			}
+			return withGenerated(map[string]any{"migrated": true, "key": rec,
+				"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, generated), rec.KeyID, nil
+		}
+	case "admin.keys.close-legacy":
+		target = "legacy"
+		op = func(ctx context.Context) (any, string, error) {
+			closed, err := store.CloseLegacy(ctx)
+			if err != nil {
+				return nil, "legacy", err
+			}
+			return map[string]any{"legacy_closed": true, "closed_records": closed}, "legacy", nil
+		}
+	default:
+		return nil, errors.New("unknown admin keys action")
+	}
+	return runAuditedOp(store, operator, action, target, func() (any, string, error) {
+		ctx, cancel := adminContext()
+		defer cancel()
+		return op(ctx)
+	})
+}
+
 // subscribeAdminKeys wires admin.keys.* — request-reply, masked
 // responses only (LAW-BASEPROG-ADMIN-09), except a server-generated
 // key delivered exactly once. Every subject authenticates the signed
 // delegation BEFORE parsing, caps the payload, runs under a deadline
 // context, and audits before/after — including the sensitive list
-// read (A2-P1-13).
+// read (A2-P1-13). A manual key/new_key on create/rotate/migrate
+// is rejected in executeAdminKeyOp before audit (AUTH-05 round 6).
 func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 	respond := func(m *nats.Msg, v any) {
 		data, err := json.Marshal(v)
@@ -573,170 +785,49 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 	respondErr := func(m *nats.Msg, err error) {
 		respond(m, map[string]string{"error": adminSafeError(err).Error()})
 	}
-	type keyReq struct {
-		Key         string   `json:"key"`
-		NewKey      string   `json:"new_key"`
-		LegacyKey   string   `json:"legacy_key"`
-		KeyID       string   `json:"key_id"`
-		Owner       string   `json:"owner"`
-		Plan        string   `json:"plan"`
-		Scopes      []string `json:"scopes"`
-		LegacyUntil int64    `json:"legacy_until"`
-		Limit       int      `json:"limit"`
-		Offset      int      `json:"offset"`
-	}
-	// handle authenticates first, then caps and parses, then runs op
-	// under audit with a deadline context.
-	handle := func(m *nats.Msg, write bool, action string,
-		target func(keyReq) string,
-		op func(ctx context.Context, req keyReq) (any, string, error)) {
-		operator, ok := adminAuthorized(bus, m, write)
-		if !ok {
-			respondErr(m, errors.New("unauthorized admin caller"))
-			return
-		}
-		if len(m.Data) > adminMaxPayloadBytes {
-			respondErr(m, errors.New("payload too large"))
-			return
-		}
-		var req keyReq
-		if len(m.Data) > 0 {
-			if err := json.Unmarshal(m.Data, &req); err != nil {
-				respondErr(m, errors.New("invalid body"))
+	handle := func(subject string, write bool) func(*nats.Msg) {
+		return func(m *nats.Msg) {
+			operator, ok := adminAuthorized(bus, m, write)
+			if !ok {
+				respondErr(m, errors.New("unauthorized admin caller"))
 				return
 			}
-		}
-		v, err := runAuditedOp(store, operator, action, target(req), func() (any, string, error) {
-			ctx, cancel := adminContext()
-			defer cancel()
-			return op(ctx, req)
-		})
-		if err != nil {
-			var aerr *auditAfterError
-			if errors.As(err, &aerr) {
-				// Recoverable: the operation may have applied; the
-				// operator gets the operation id and real key_id to
-				// find/revoke it. No generated key is delivered.
-				respond(m, map[string]any{"error": "audit_unavailable",
-					"operation_id": aerr.opID, "key_id": aerr.keyID, "recoverable": true})
+			if len(m.Data) > adminMaxPayloadBytes {
+				respondErr(m, errors.New("payload too large"))
 				return
 			}
-			respondErr(m, err)
-			return
+			v, err := executeAdminKeyOp(store, operator, subject, m.Data)
+			if err != nil {
+				var aerr *auditAfterError
+				if errors.As(err, &aerr) {
+					// Recoverable: the operation may have applied; the
+					// operator gets the operation id and real key_id to
+					// find/revoke it. No generated key is delivered.
+					respond(m, map[string]any{"error": "audit_unavailable",
+						"operation_id": aerr.opID, "key_id": aerr.keyID, "recoverable": true})
+					return
+				}
+				respondErr(m, err)
+				return
+			}
+			respond(m, v)
 		}
-		respond(m, v)
 	}
-	sub := func(subject string, h func(*nats.Msg)) {
-		if _, err := bus.conns[busid.Platform].Subscribe(subject, h); err != nil {
-			log.Printf("%s: subscribe failed: %v", subject, err)
+	for _, sub := range []struct {
+		subject string
+		write   bool
+	}{
+		{"admin.keys.list", false},
+		{"admin.keys.create", true},
+		{"admin.keys.revoke", true},
+		{"admin.keys.rotate", true},
+		{"admin.keys.migrate", true},
+		{"admin.keys.close-legacy", true},
+	} {
+		if _, err := bus.conns[busid.Platform].Subscribe(sub.subject, handle(sub.subject, sub.write)); err != nil {
+			log.Printf("%s: subscribe failed: %v", sub.subject, err)
 		}
 	}
-	// Server-generated only (AUTH-05 round 5): a manually supplied
-	// key/new_key is passed to the store only so it is rejected
-	// explicitly with no record created; the generated value from
-	// the store is delivered exactly once in this signed reply.
-	withGenerated := func(v map[string]any, generated string) map[string]any {
-		v["generated_key"] = generated
-		return v
-	}
-
-	sub("admin.keys.list", func(m *nats.Msg) {
-		handle(m, false, "admin.keys.list", func(keyReq) string { return "keys" },
-			func(ctx context.Context, req keyReq) (any, string, error) {
-				recs, total, err := store.ListPage(ctx, req.Offset, req.Limit)
-				if err != nil {
-					return nil, "", err
-				}
-				if recs == nil {
-					recs = []apikeys.Record{}
-				}
-				return map[string]any{"keys": recs, "total": total, "legacy_closed": store.LegacyClosed(ctx)}, "keys", nil
-			})
-	})
-	sub("admin.keys.create", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.create",
-			func(req keyReq) string {
-				if req.Key == "" {
-					return "generated"
-				}
-				return apikeys.HashID(req.Key)
-			},
-			func(ctx context.Context, req keyReq) (any, string, error) {
-				rec, generated, err := store.CreateV2(ctx, apikeys.CreateInput{
-					Key: req.Key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
-				if err != nil {
-					if req.Key != "" {
-						return nil, apikeys.HashID(req.Key), err
-					}
-					return nil, "", err
-				}
-				return withGenerated(map[string]any{"created": true, "key": rec}, generated), rec.KeyID, nil
-			})
-	})
-	sub("admin.keys.revoke", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.revoke",
-			func(req keyReq) string {
-				ctx, cancel := adminContext()
-				defer cancel()
-				return auditKeyTarget(ctx, store, req.KeyID, req.Key)
-			},
-			func(ctx context.Context, req keyReq) (any, string, error) {
-				if req.KeyID != "" {
-					rec, err := store.RevokeByID(ctx, req.KeyID)
-					if err != nil {
-						return nil, "", err // after target re-derived from the before target
-					}
-					return map[string]any{"revoked": true, "key": rec}, rec.KeyID, nil
-				}
-				if req.Key == "" {
-					return nil, "", errors.New("key_id is required")
-				}
-				if err := store.Revoke(ctx, req.Key); err != nil {
-					return nil, apikeys.HashID(req.Key), err
-				}
-				target := apikeys.HashID(req.Key)
-				return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, target, nil
-			})
-	})
-	sub("admin.keys.rotate", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.rotate", func(req keyReq) string {
-			ctx, cancel := adminContext()
-			defer cancel()
-			return auditKeyTarget(ctx, store, req.KeyID, "")
-		},
-			func(ctx context.Context, req keyReq) (any, string, error) {
-				rec, generated, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
-					Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
-				if err != nil {
-					return nil, "", err // after target re-derived from the before target
-				}
-				return withGenerated(map[string]any{"rotated": true, "key": rec}, generated), rec.KeyID, nil
-			})
-	})
-	sub("admin.keys.migrate", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.migrate",
-			func(req keyReq) string { return apikeys.HashID(req.LegacyKey) },
-			func(ctx context.Context, req keyReq) (any, string, error) {
-				rec, generated, err := store.MigrateLegacy(ctx, req.LegacyKey,
-					apikeys.CreateInput{Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
-					time.Unix(req.LegacyUntil, 0).UTC())
-				if err != nil {
-					return nil, apikeys.HashID(req.LegacyKey), err
-				}
-				return withGenerated(map[string]any{"migrated": true, "key": rec,
-					"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, generated), rec.KeyID, nil
-			})
-	})
-	sub("admin.keys.close-legacy", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.close-legacy", func(keyReq) string { return "legacy" },
-			func(ctx context.Context, req keyReq) (any, string, error) {
-				closed, err := store.CloseLegacy(ctx)
-				if err != nil {
-					return nil, "legacy", err
-				}
-				return map[string]any{"legacy_closed": true, "closed_records": closed}, "legacy", nil
-			})
-	})
 }
 
 // adminConfigGet reads one service config under the runAudited

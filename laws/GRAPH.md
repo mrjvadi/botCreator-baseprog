@@ -83,7 +83,7 @@
 - `LAW-BASEPROG-AUTH-02` (law) — scope و مالک و plan معتبر هر کلید؛ plan ناشناخته رد می‌شود
 - `LAW-BASEPROG-AUTH-03` (law) — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است
 - `LAW-BASEPROG-AUTH-04` (law) — ترتیب حل کلید: Redis، بعد fallback استاتیک، با fail-closed روی خطا و revoke
-- `LAW-BASEPROG-AUTH-05` (law) — ساخت و لغو کلید runtime و اتمیک با Lua
+- `LAW-BASEPROG-AUTH-05` (law) — ساخت و لغو کلید runtime و اتمیک با Lua؛ کلید فقط تولید سروری server-generated key only
 - `LAW-BASEPROG-AUTH-06` (law) — مهاجرت کلید قدیمی به رکورد نسخه 2 بدون قطعی و بستن مسیر قدیمی
 - `LAW-BASEPROG-AUTH-07` (law) — لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند
 - `LAW-BASEPROG-AUTH-08` (law) — کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys

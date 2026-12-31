@@ -582,6 +582,11 @@
 
       <!-- ---- Keys page ---- -->
       <section class="page" id="page-keys" hidden>
+        <!-- One-time generated-key display lives OUTSIDE keysTableWrap
+             (AUTH-05/ADMIN-08 round 6): loadKeys replaces only the
+             list container, so a late list response can never wipe
+             the generated key before the operator closes it. -->
+        <div id="generatedKeyWrap"></div>
         <div class="keys-wrap" id="keysTableWrap"></div>
         <div class="create-key">
           <input id="newKeyOwner" placeholder="مالک (owner)">
@@ -620,7 +625,8 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const svcEl = $('services'), connEl = $('conn'), connLabel = $('connLabel'),
-        keysWrap = $('keysTableWrap'), feedEl = $('feed'), toastStack = $('toastStack');
+        keysWrap = $('keysTableWrap'), generatedKeyWrap = $('generatedKeyWrap'),
+        feedEl = $('feed'), toastStack = $('toastStack');
   const loginScreen = $('loginScreen'), loginForm = $('loginForm'), loginKeyInput = $('apiKey'),
         loginSubmit = $('loginSubmit'), loginError = $('loginError'), appEl = $('app');
 
@@ -1151,13 +1157,15 @@
         if (!confirm('کلید تازه فقط سروری تولید می‌شود و کلید قبلی فوراً لغو می‌شود؛ ادامه؟')) return;
         const res = await api('/api/keys/rotate', { method: 'POST', body: JSON.stringify({ key_id: rotateBtn.dataset.rotateKey }) });
         showToast('چرخید: ' + res.key.masked, 'success');
-        loadKeys(); showGeneratedKey(res);
+        showGeneratedKey(res); loadKeys();
       }
     } catch (err) { showToast('خطا: ' + err.message, 'error'); }
   });
   // One-time display of a server-generated key (AUTH-05/ADMIN-09):
-  // shown once with a save warning, kept only in this DOM node until
-  // closed, never in browser storage or the console.
+  // shown once with a save warning, kept only in this DOM node in
+  // the fixed generatedKeyWrap container (outside keysWrap, so the
+  // async loadKeys list render cannot wipe it) until the operator
+  // closes it; never in browser storage or the console.
   function showGeneratedKey(res) {
     if (!res || !res.generated_key) return;
     const box = document.createElement('div');
@@ -1173,7 +1181,7 @@
     close.className = 'btn small danger'; close.textContent = 'ذخیره کردم، ببند';
     close.onclick = () => { val.textContent = ''; box.remove(); };
     box.append(warn, val, copy, close);
-    keysWrap.prepend(box);
+    generatedKeyWrap.prepend(box);
   }
   function scopesOf(id) { return $(id).value.split(',').map(s => s.trim()).filter(Boolean); }
   $('createKey').onclick = async () => {
@@ -1183,7 +1191,7 @@
     try {
       const res = await api('/api/keys', { method: 'POST', body: JSON.stringify({ owner, plan, scopes }) });
       showToast('کلید ساخته شد: ' + res.key.masked, 'success');
-      loadKeys(); showGeneratedKey(res);
+      showGeneratedKey(res); loadKeys();
     } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
   $('migrateKey').onclick = async () => {
@@ -1200,7 +1208,7 @@
       const res = await api('/api/keys/migrate', { method: 'POST', body: JSON.stringify(body) });
       showToast('مهاجرت شد: ' + res.key.masked + ' — قدیمی تا ' + days + ' روز کار می‌کند', 'success');
       $('migLegacyKey').value = '';
-      loadKeys(); showGeneratedKey(res);
+      showGeneratedKey(res); loadKeys();
     } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
   $('closeLegacy').onclick = async () => {
