@@ -206,6 +206,7 @@ func main() {
 	// transport uses (A2-P1-03). Available on any role.
 	if bus != nil {
 		subscribeAdminKeys(bus, keysStore)
+		subscribeNil(bus)
 	}
 
 	// admin.config.get exposes each service's already-loaded, read-only

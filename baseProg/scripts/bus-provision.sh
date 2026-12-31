@@ -10,7 +10,7 @@ set -euo pipefail
 # deleting one bundle seed, re-running, regenerating the server
 # config, and reloading the bus — one identity at a time.
 # Identities are split into bundles: identities/app (platform,
-# traffic, 12 services), identities/admin-panel (only panel seed),
+# traffic, 13 services incl. nil), identities/admin-panel (only panel seed),
 # and identities/creatorbot (only consumer seed), each with
 # registry.json + ca.pem. Mount/copy only the one bundle a process
 # owns; never mount the identities root or another bundle.

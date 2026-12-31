@@ -24,6 +24,7 @@ const (
 var Services = []string{
 	"currency", "news", "movies", "music", "jokes", "fortune",
 	"weather", "dictionary", "translation", "telegram", "cdn", "chart",
+	"nil",
 }
 
 // Identities is every bus identity that may hold a credential.
@@ -32,7 +33,7 @@ var Services = []string{
 var Identities = append([]string{Platform, Traffic, AdminPanel, CreatorBot}, Services...)
 
 // AppIdentities is the only seed bundle the app process may mount:
-// platform, traffic, and the 12 services. It deliberately excludes
+// platform, traffic, and the 13 built services (incl. nil). It deliberately excludes
 // admin-panel and creatorbot, so an app compromise cannot read the
 // panel or consumer credential from its identity mount.
 var AppIdentities = append([]string{Platform, Traffic}, Services...)
@@ -111,6 +112,8 @@ var PublicEndpoints = map[string][]string{
 	"telegram":    {},
 	"cdn":         {"list", "get", "delete", "fetch-external"},
 	"chart":       {"get"},
+	// nil official contract (LAW-BASEPROG-NIL-02): bus only, no HTTP.
+	"nil": {"chat", "status", "usage", "policy.get", "policy.put", "settings.get", "settings.put"},
 }
 
 // InternalEndpoints is the NATS-only surface per service. Only the
@@ -122,6 +125,10 @@ var InternalEndpoints = map[string][]string{
 		"symbol-delete", "symbol-get",
 	},
 	"chart": {"stats", "invalidate"},
+	// nil general management API: admin-panel edge only, never consumer.
+	"nil": {"admin.status", "admin.usage", "admin.settings", "admin.people",
+		"admin.groups", "admin.knowledge", "admin.learned", "admin.providers",
+		"admin.runs", "admin.try"},
 }
 
 // Action is what the From identity may do on the subject.
@@ -194,6 +201,25 @@ func buildEdges() []Edge {
 	} {
 		edges = append(edges, req(AdminPanel, probe.svc, "svc.v1."+probe.svc+"."+probe.ep, "low",
 			"body<=1KiB, timeout=4s, operator delegation"))
+	}
+	// Admin panel -> nil general management (internal only).
+	for _, ep := range InternalEndpoints["nil"] {
+		edges = append(edges, req(AdminPanel, "nil", "svc.v1.nil."+ep, "high",
+			"body<=1MiB, timeout=4s, operator delegation, audit sensitive reads"))
+	}
+	// Nil -> CreatorBot nilops broker: only the two fixed subjects,
+	// signed delegation instead of a body Owner (LAW-BASEPROG-NIL-10).
+	for _, subject := range []string{"svc.v1.nilops.run", "svc.v1.nilops.confirm"} {
+		edges = append(edges, req("nil", CreatorBot, subject, "high",
+			"body<=64KiB, timeout=20s, signed delegation, fixed catalog, confirm one-time"))
+	}
+	// Nil -> hub services as registered internal edges (no shared HTTP key).
+	for _, target := range []struct{ svc, ep string }{
+		{"currency", "symbol"}, {"news", "latest"}, {"translation", "translate"},
+		{"weather", "current"}, {"dictionary", "lookup"},
+	} {
+		edges = append(edges, req("nil", target.svc, "svc.v1."+target.svc+"."+target.ep, "medium",
+			"body<=64KiB, caller timeout, usage attributed once to initiating project"))
 	}
 	// Chart -> currency canonical price/history (read-only chain).
 	for _, ep := range []string{"symbol", "history"} {

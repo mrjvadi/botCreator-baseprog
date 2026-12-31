@@ -134,7 +134,7 @@ check_tls_url() {
 check_identity_bundle() {
 	kind="$1"; name="$2"; bundle_dir="$(get "$name")"
 	if [ "$kind" = "identityapp" ]; then
-		required="platform traffic currency news movies music jokes fortune weather dictionary translation telegram cdn chart"
+		required="platform traffic currency news movies music jokes fortune weather dictionary translation telegram cdn chart nil"
 	else
 		required="admin-panel"
 	fi

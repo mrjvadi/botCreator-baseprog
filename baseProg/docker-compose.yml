@@ -2,7 +2,8 @@
 # Elasticsearch live only on the private `infra` network with
 # authentication from required secrets and no published host ports.
 # The bus lives on `bus`; only the app (per-identity credentials)
-# and the NATS server join it. `edge` carries only the app's
+# and the NATS server join it. The app identity bundle includes
+# the nil service identity (LAW-BASEPROG-NIL-03); deploy gate requires it. `edge` carries only the app's
 # loopback-published HTTP/CDN ports. A foreign container on any one
 # network reaches nothing on the others.
 services:
