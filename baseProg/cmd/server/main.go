@@ -22,6 +22,7 @@ import (
 	"baseprog/internal/core/transport/natsapi"
 	"baseprog/internal/platform/apikeys"
 	"baseprog/internal/platform/config"
+	"baseprog/internal/platform/traffic"
 	"baseprog/internal/services/cdn"
 	"baseprog/internal/services/chart"
 	"baseprog/internal/services/currency"
@@ -130,6 +131,50 @@ func main() {
 		}
 	}
 
+	// Traffic usage reports (LAW-BASEPROG-TRAFFIC-14): durable Redis
+	// outbox, delivered to CreatorBot over traffic.v1.usage.report with a
+	// unique report_id per report; retries reuse the same ID so the
+	// shared-balance deduction happens exactly once. Until the CreatorBot
+	// receiver exists (pending in laws/PROPAGATION.md) reports stay
+	// queued and measurement is shadow-only; enforcement
+	// (BASEPROG_TRAFFIC_ENFORCE=1, fail-closed reserve) must only be
+	// turned on once CreatorBot implements reserve/settle.
+	var trafficRec *traffic.Recorder
+	if redisClient != nil {
+		opts := []traffic.Option{traffic.WithEnforce(os.Getenv("BASEPROG_TRAFFIC_ENFORCE") == "1")}
+		if nc != nil {
+			req := func(ctx context.Context, subject string, data []byte) ([]byte, error) {
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				msg, err := nc.RequestWithContext(ctx, subject, data)
+				if err != nil {
+					return nil, err
+				}
+				return msg.Data, nil
+			}
+			opts = append(opts,
+				traffic.WithSender(traffic.NATSSender{Request: req}),
+				traffic.WithReserver(traffic.NATSReserver{Request: req}))
+		}
+		trafficRec = traffic.NewRecorder(traffic.NewRedisStore(redisClient), opts...)
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if n, err := trafficRec.FlushPending(ctx, 100); err == nil && n > 0 {
+						log.Printf("traffic: %d queued usage reports acked", n)
+					}
+				}
+			}
+		}()
+	} else {
+		log.Printf("traffic: redis unavailable — usage reports have no durable outbox")
+	}
+
 	// cdn's storage, built here rather than inside cdn.New because two
 	// things need it: the raw upload/download listener started further
 	// down, and the chart service, which has to put every image it
@@ -165,7 +210,7 @@ func main() {
 	reg.Register(dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publish}))
 	reg.Register(translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publish}))
 	reg.Register(telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribe}))
-	reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN}))
+	reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec}))
 	reg.Register(chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publish, Subscribe: subscribe, Request: request, SaveFile: saveFile, DeleteFile: cdnStore.Delete}))
 	// Register the next services here — add its typed config to
 	// ServicesConfig (internal/platform/config/services.go) and its
@@ -246,12 +291,12 @@ func main() {
 	}
 
 	if nc != nil {
-		if _, err := natsapi.Start(nc, reg, keysStore); err != nil {
+		if _, err := natsapi.Start(nc, reg, keysStore, trafficRec); err != nil {
 			log.Fatalf("nats services: %v", err)
 		}
 	}
 
-	srv := httpapi.New(cfg.Server.HTTPAddr, reg)
+	srv := httpapi.NewWithTraffic(cfg.Server.HTTPAddr, reg, trafficRec)
 	go func() {
 		log.Printf("http: listening on %s", cfg.Server.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -264,7 +309,7 @@ func main() {
 	// transport (see internal/services/cdn/rawserver.go's own doc
 	// comment). Reuses the exact same Redis-backed API-key store/fallback
 	// httpapi.New builds for srv, so "create a key" works for both.
-	cdnRaw := cdn.NewRawServer(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys())
+	cdnRaw := cdn.NewRawServer(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys(), trafficRec)
 	go func() {
 		log.Printf("cdn: raw listener on %s", cfg.Services.CDN.RawAddr)
 		if err := cdnRaw.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

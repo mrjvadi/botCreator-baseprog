@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 303
-- قانون: 291
+- گره: 304
+- قانون: 292
 - اسکیل: 9
-- یال: 884
+- یال: 887
 
 ## گره‌ها
 - `LAW-BASEPROG-CORE-01` (law) — قرارداد سرویس و endpoint یکسان برای هر دو transport
@@ -259,6 +259,7 @@
 - `LAW-BASEPROG-TRAFFIC-11` (law) — ارسال گزارش با outbox ماندگار، تأیید و تطبیق
 - `LAW-BASEPROG-TRAFFIC-12` (law) — موجودی ناکافی fail-closed است: رزرو پیش از مصرف و قطع در سقف
 - `LAW-BASEPROG-TRAFFIC-13` (law) — قانون ترافیک در نسخه جاری قرارداد استفاده و تابع انتشار است
+- `LAW-BASEPROG-TRAFFIC-14` (law) — قرارداد ارسال گزارش مصرف دانلود و آپلود به پروژه درخواست‌کننده
 - `LAW-BASEPROG-STT-01` (law) — تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است
 - `LAW-BASEPROG-STT-02` (law) — موتور پیش‌فرض فارسی TinyASR مدل fa است؛ faster-whisper-small پیش‌فرض فارسی نیست
 - `LAW-BASEPROG-STT-03` (law) — مجوز GPL بایندینگ پایتون: فقط سرویس مرکزی، هرگز کانتینر مشتری

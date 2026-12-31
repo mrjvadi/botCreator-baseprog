@@ -11,6 +11,7 @@ import (
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
 	"baseprog/internal/platform/safehttp"
+	"baseprog/internal/platform/traffic"
 )
 
 // Config combines this service's own typed settings with the runtime
@@ -19,9 +20,11 @@ import (
 // not injected, since nothing else in this platform needs to share it.
 type Config struct {
 	platformconfig.CDNConfig
+	Traffic *traffic.Recorder // usage-report recorder; nil = queue-less (tests)
 }
 
 type Service struct {
+	traffic       *traffic.Recorder
 	store         *Store
 	fetcher       *safehttp.Client
 	publicBaseURL string
@@ -37,6 +40,7 @@ func New(cfg Config) *Service {
 		panic(fmt.Sprintf("cdn: %v", err))
 	}
 	return &Service{
+		traffic:       cfg.Traffic,
 		store:         store,
 		fetcher:       safehttp.NewClient(safehttp.Config{Timeout: cfg.FetchTimeout, UserAgent: "BaseProgCDN/1.0"}),
 		publicBaseURL: cfg.PublicBaseURL,
@@ -149,7 +153,16 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	if existing, ok, err := s.store.FindBySourceURL(body.URL); err != nil {
 		return nil, err
 	} else if ok {
+		// Cache hit: no external-download leg exists; only the delivery
+		// leg is measured, by the transport (TRAFFIC-03).
 		return json.Marshal(s.toResponse(existing))
+	}
+	owner, keyID := traffic.OwnerFromContext(ctx)
+	// Fail-closed reservation gate when enforcement is on (TRAFFIC-12);
+	// shadow mode is a no-op until CreatorBot implements reserve.
+	reservation, err := s.traffic.ReserveBefore(ctx, owner, s.maxFetchBytes)
+	if err != nil {
+		return nil, fmt.Errorf("%w: traffic: %v", core.ErrBadRequest, err)
 	}
 
 	// SSRF-safe fetch (LAW-EDGE-09): the shared safehttp client blocks
@@ -157,6 +170,7 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	// re-validates redirects; limit enforces the size cap.
 	resp, err := s.fetcher.Get(ctx, body.URL, s.maxFetchBytes)
 	if err != nil {
+		_ = s.traffic.ReleaseReservation(ctx, reservation)
 		return nil, fmt.Errorf("%w: fetch: %v", core.ErrBadRequest, err)
 	}
 	data := resp.Body
@@ -169,10 +183,23 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	}
 	filename := filenameFromURL(body.URL)
 
-	meta, err := s.store.Save(data, filename, contentType, body.URL)
+	meta, err := s.store.SaveWithOwner(data, filename, contentType, body.URL, owner)
 	if err != nil {
+		_ = s.traffic.ReleaseReservation(ctx, reservation)
 		return nil, err
 	}
+	// External-download leg: real payload bytes pulled from the source,
+	// separate from the delivery leg the transport measures for the
+	// response to the project (TRAFFIC-03). Payload only, no headers.
+	if s.traffic != nil {
+		if _, rerr := s.traffic.Record(ctx, traffic.Operation{
+			Owner: owner, KeyID: keyID, Service: "cdn", Endpoint: "fetch-external",
+			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
+		}); rerr != nil {
+			return nil, rerr
+		}
+	}
+	_ = s.traffic.SettleReservation(ctx, reservation, int64(len(data)))
 	return json.Marshal(s.toResponse(meta))
 }
 

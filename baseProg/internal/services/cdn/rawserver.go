@@ -14,6 +14,7 @@ import (
 
 	"baseprog/internal/core/transport/httpapi"
 	"baseprog/internal/platform/apikeys"
+	"baseprog/internal/platform/traffic"
 )
 
 // RawServer is a SECOND HTTP listener, deliberately separate from the
@@ -29,6 +30,7 @@ import (
 // that needs auth (upload) via the same httpapi.AuthMiddleware every
 // other service's write path already relies on.
 type RawServer struct {
+	traffic        *traffic.Recorder
 	store          *Store
 	maxUploadBytes int64
 	httpServer     *http.Server
@@ -38,7 +40,13 @@ type RawServer struct {
 // (Redis unreachable at startup) — auth then falls back to whatever
 // static API_KEYS the process was given, same degrade-gracefully-but-
 // never-open-access rule httpapi.New documents for its own auth.
-func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Client, staticKeys map[string]string) *RawServer {
+func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Client, staticKeys map[string]string, recorders ...*traffic.Recorder) *RawServer {
+	var rec *traffic.Recorder
+	if len(recorders) > 0 {
+		rec = recorders[0]
+	} else if rdb != nil {
+		rec = traffic.NewRecorder(traffic.NewRedisStore(rdb))
+	}
 	keys := apikeys.NewStore(rdb, staticKeys)
 
 	mux := http.NewServeMux()
@@ -48,16 +56,17 @@ func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Cl
 	// cannot bypass its 30/min cap by switching to this listener.
 	mux.Handle("POST /upload", httpapi.AuthMiddlewareScoped(keys, "cdn", "upload")(
 		httpapi.RateLimitMiddleware(rdb, httpapi.DefaultPlanLimits)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			handleUpload(w, r, store, maxUploadBytes)
+			handleUpload(w, r, store, maxUploadBytes, rec)
 		}))))
 	// Serving is deliberately public — no auth — since an unguessable id
 	// is what makes a link usable as a CDN URL at all (a subscriber's
 	// browser or Cloudflare's own edge cache can't attach an API key).
 	mux.HandleFunc("GET /f/{id}/{filename}", func(w http.ResponseWriter, r *http.Request) {
-		handleServe(w, r, store)
+		handleServe(w, r, store, rec)
 	})
 
 	return &RawServer{
+		traffic:        rec,
 		store:          store,
 		maxUploadBytes: maxUploadBytes,
 		httpServer: &http.Server{
@@ -76,7 +85,22 @@ type uploadResponse struct {
 	URL string `json:"url"`
 }
 
-func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploadBytes int64) {
+func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploadBytes int64, rec *traffic.Recorder) {
+	owner, keyID := traffic.PlatformOwner, ""
+	if id, ok := httpapi.IdentityFromContext(r.Context()); ok && !id.Legacy && id.Owner != "" {
+		owner, keyID = id.Owner, id.KeyID
+	}
+	// Fail-closed reservation when enforcement is on (TRAFFIC-12):
+	// known Content-Length reserves before the body is consumed.
+	reserveBytes := r.ContentLength
+	if reserveBytes < 0 {
+		reserveBytes = maxUploadBytes
+	}
+	reservation, err := rec.ReserveBefore(r.Context(), owner, reserveBytes)
+	if err != nil {
+		writeJSONError(w, http.StatusPaymentRequired, "insufficient traffic balance")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil { // 32MB held in memory; the rest spills to a temp file — standard multipart behavior
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid upload (over the %dMB limit, or malformed multipart form): %v", maxUploadBytes>>20, err))
@@ -107,7 +131,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	// can MIME-sniff a mislabeled response and execute it as script).
 	contentType := http.DetectContentType(data)
 
-	meta, err := store.Save(data, header.Filename, contentType, "")
+	meta, err := store.SaveWithOwner(data, header.Filename, contentType, "", owner)
 	if err != nil {
 		log.Printf("cdn: save: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "internal error")
@@ -115,7 +139,22 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(uploadResponse{Meta: meta, URL: fileURL(r, meta)})
+	resp, _ := json.Marshal(uploadResponse{Meta: meta, URL: fileURL(r, meta)})
+	w.Write(resp)
+	// File payload is the download leg (multipart framing excluded);
+	// the JSON reply is the delivery/upload leg (TRAFFIC-02/06).
+	if rec != nil {
+		if _, rerr := rec.Record(r.Context(), traffic.Operation{
+			Owner: owner, KeyID: keyID, Service: "cdn", Endpoint: "upload",
+			Legs: []traffic.LegBytes{
+				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
+				{Leg: traffic.LegDelivery, Bytes: int64(len(resp))},
+			},
+		}); rerr != nil {
+			log.Printf("traffic: record cdn/upload: %v", rerr)
+		}
+	}
+	_ = rec.SettleReservation(r.Context(), reservation, int64(len(data)))
 }
 
 // fileURL reflects the request's own scheme+host — the raw server has
@@ -132,7 +171,19 @@ func fileURL(r *http.Request, m Meta) string {
 	return fmt.Sprintf("%s://%s/f/%s/%s", scheme, r.Host, m.ID, url.PathEscape(m.Filename))
 }
 
-func handleServe(w http.ResponseWriter, r *http.Request, store *Store) {
+type serveCountingWriter struct {
+	http.ResponseWriter
+	n int64
+}
+
+func (c *serveCountingWriter) Write(p []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+func (c *serveCountingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+func handleServe(w http.ResponseWriter, r *http.Request, store *Store, rec *traffic.Recorder) {
 	id := r.PathValue("id")
 	path, meta, err := store.Open(id)
 	if err == ErrNotFound {
@@ -155,7 +206,23 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store) {
 	// can cache this response forever without ever needing to revalidate.
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("ETag", `"`+meta.ID+`"`)
-	http.ServeFile(w, r, path)
+	// Actual bytes written (Range/partial/abort count what moved) are
+	// the delivery leg, attributed to the file owner (TRAFFIC-05/06).
+	cw := &serveCountingWriter{ResponseWriter: w}
+	http.ServeFile(cw, r, path)
+	if rec != nil && cw.n > 0 {
+		owner := meta.Owner
+		if owner == "" {
+			owner = traffic.PlatformOwner
+		}
+		if _, rerr := rec.Record(r.Context(), traffic.Operation{
+			Owner: owner, Service: "cdn", Endpoint: "serve",
+			Legs:   []traffic.LegBytes{{Leg: traffic.LegDelivery, Bytes: cw.n}},
+			Result: "complete",
+		}); rerr != nil {
+			log.Printf("traffic: record cdn/serve: %v", rerr)
+		}
+	}
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {

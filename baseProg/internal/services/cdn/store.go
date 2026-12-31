@@ -40,6 +40,7 @@ type Meta struct {
 	ContentType string    `json:"content_type"`
 	Size        int64     `json:"size"`
 	SourceURL   string    `json:"source_url,omitempty"` // set only for a fetch-external result — empty for a direct upload
+	Owner       string    `json:"owner,omitempty"`      // credential owner that uploaded/fetched it; serve traffic is attributed here (TRAFFIC-05)
 	UploadedAt  time.Time `json:"uploaded_at"`
 }
 
@@ -97,6 +98,11 @@ func (s *Store) paths(id string) (dataPath, metaPath string, err error) {
 // Save itself doesn't inspect the bytes; sourceURL is "" for a direct
 // upload, or the origin URL for a fetch-external result.
 func (s *Store) Save(data []byte, filename, contentType, sourceURL string) (Meta, error) {
+	return s.SaveWithOwner(data, filename, contentType, sourceURL, "")
+}
+
+// SaveWithOwner is Save with the credential owner recorded on the file.
+func (s *Store) SaveWithOwner(data []byte, filename, contentType, sourceURL, owner string) (Meta, error) {
 	id, err := newID()
 	if err != nil {
 		return Meta{}, err
@@ -117,6 +123,7 @@ func (s *Store) Save(data []byte, filename, contentType, sourceURL string) (Meta
 		ContentType: contentType,
 		Size:        int64(len(data)),
 		SourceURL:   sourceURL,
+		Owner:       owner,
 		UploadedAt:  time.Now().UTC(),
 	}
 	metaBytes, err := json.Marshal(meta)

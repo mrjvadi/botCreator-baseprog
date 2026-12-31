@@ -12,6 +12,7 @@ import (
 
 	"baseprog/internal/core"
 	"baseprog/internal/platform/apikeys"
+	"baseprog/internal/platform/traffic"
 )
 
 // KeyResolver is satisfied by apikeys.Store.
@@ -34,42 +35,50 @@ type auditor interface {
 // and a customer key can never reach them. Identity never comes from
 // the body. Returns an HTTP-like code string for the micro error header.
 func Authorize(headers func(string) string, service string, ep core.Endpoint, keys KeyResolver, internalToken string) (string, error) {
+	_, code, err := AuthorizeIdentity(headers, service, ep, keys, internalToken)
+	return code, err
+}
+
+// AuthorizeIdentity is Authorize plus the credential identity (zero for
+// internal-token calls) so traffic is attributed to the project that
+// owns the key, never to a body claim (LAW-BASEPROG-TRAFFIC-04).
+func AuthorizeIdentity(headers func(string) string, service string, ep core.Endpoint, keys KeyResolver, internalToken string) (apikeys.Identity, string, error) {
 	if ep.Internal {
 		if !apikeys.TokenMatches(internalToken, headers("X-Internal-Token")) {
-			return "401", errors.New("missing or invalid internal token")
+			return apikeys.Identity{}, "401", errors.New("missing or invalid internal token")
 		}
-		return "", nil
+		return apikeys.Identity{}, "", nil
 	}
 	// Internal service-to-service calls (chart -> currency, admin probes)
 	// present the internal token instead of a customer key.
 	if tok := headers("X-Internal-Token"); tok != "" {
 		if apikeys.TokenMatches(internalToken, tok) {
-			return "", nil
+			return apikeys.Identity{}, "", nil
 		}
-		return "401", errors.New("missing or invalid internal token")
+		return apikeys.Identity{}, "401", errors.New("missing or invalid internal token")
 	}
 	key := headers("X-API-Key")
 	if key == "" || keys == nil {
-		return "401", errors.New("missing or invalid API key")
+		return apikeys.Identity{}, "401", errors.New("missing or invalid API key")
 	}
 	id, ok := keys.LookupIdentity(key)
 	if !ok {
-		return "401", errors.New("missing or invalid API key")
+		return apikeys.Identity{}, "401", errors.New("missing or invalid API key")
 	}
 	if !id.Allows(service, ep.Name) {
-		return "403", errors.New("api key scope does not allow this endpoint")
+		return apikeys.Identity{}, "403", errors.New("api key scope does not allow this endpoint")
 	}
 	switch err := keys.ConsumeQuota(context.Background(), id); {
 	case err == nil:
 	case errors.Is(err, apikeys.ErrQuotaExceeded):
-		return "429", errors.New("rate limit exceeded")
+		return apikeys.Identity{}, "429", errors.New("rate limit exceeded")
 	case errors.Is(err, apikeys.ErrUnknownPlan):
-		return "403", errors.New("unknown plan")
+		return apikeys.Identity{}, "403", errors.New("unknown plan")
 	default:
 		// Quota store error mid-request fails closed, never unlimited.
-		return "503", errors.New("quota check unavailable")
+		return apikeys.Identity{}, "503", errors.New("quota check unavailable")
 	}
-	return "", nil
+	return id, "", nil
 }
 
 // execute runs one authorized request. An internal Write endpoint
@@ -79,8 +88,34 @@ func Authorize(headers func(string) string, service string, ep core.Endpoint, ke
 // audit-before means the handler never runs; a failed audit-after is
 // reported as an error, never as success.
 func execute(headers func(string) string, service string, ep core.Endpoint, keys KeyResolver, internalToken string, data []byte) ([]byte, string, error) {
-	if code, err := Authorize(headers, service, ep, keys, internalToken); err != nil {
+	return executeTraffic(headers, service, ep, keys, internalToken, data, nil)
+}
+
+func executeTraffic(headers func(string) string, service string, ep core.Endpoint, keys KeyResolver, internalToken string, data []byte, rec *traffic.Recorder) ([]byte, string, error) {
+	id, code, err := AuthorizeIdentity(headers, service, ep, keys, internalToken)
+	if err != nil {
 		return nil, code, err
+	}
+	ctx := context.Background()
+	owner, keyID := traffic.PlatformOwner, id.KeyID
+	if !id.Legacy && id.Owner != "" {
+		owner = id.Owner
+		ctx = traffic.WithOwner(ctx, owner, keyID)
+	}
+	record := func(res []byte, result string) {
+		if rec == nil || ep.Internal {
+			return
+		}
+		if _, rerr := rec.Record(ctx, traffic.Operation{
+			Owner: owner, KeyID: keyID, Service: service, Endpoint: ep.Name,
+			Legs: []traffic.LegBytes{
+				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
+				{Leg: traffic.LegDelivery, Bytes: int64(len(res))},
+			},
+			Result: result,
+		}); rerr != nil {
+			log.Printf("traffic: record %s/%s: %v", service, ep.Name, rerr)
+		}
 	}
 	if ep.Internal && ep.Write {
 		operator := strings.TrimSpace(headers("X-Operator-Id"))
@@ -96,7 +131,7 @@ func execute(headers func(string) string, service string, ep core.Endpoint, keys
 		if err := aud.Audit(context.Background(), operator, action, target, "requested"); err != nil {
 			return nil, "503", errors.New("audit unavailable")
 		}
-		res, err := ep.Handler(context.Background(), data)
+		res, err := ep.Handler(ctx, data)
 		result := "applied"
 		if err != nil {
 			result = "error: " + err.Error()
@@ -110,10 +145,12 @@ func execute(headers func(string) string, service string, ep core.Endpoint, keys
 		}
 		return res, "", nil
 	}
-	res, err := ep.Handler(context.Background(), data)
+	res, err := ep.Handler(ctx, data)
 	if err != nil {
+		record(nil, "rejected")
 		return nil, handlerCode(err), err
 	}
+	record(res, "complete")
 	return res, "", nil
 }
 
@@ -131,7 +168,11 @@ func handlerCode(err error) string {
 // Start registers every service on NATS using the micro services API.
 // Endpoints are reachable via request-reply on svc.{version}.{service}.{endpoint},
 // subject to Authorize above on every request (revocation is immediate).
-func Start(nc *nats.Conn, reg *core.Registry, keys KeyResolver) ([]micro.Service, error) {
+func Start(nc *nats.Conn, reg *core.Registry, keys KeyResolver, recorders ...*traffic.Recorder) ([]micro.Service, error) {
+	var rec *traffic.Recorder
+	if len(recorders) > 0 {
+		rec = recorders[0]
+	}
 	internalToken := os.Getenv("BASEPROG_INTERNAL_TOKEN")
 	if internalToken == "" {
 		log.Printf("nats: BASEPROG_INTERNAL_TOKEN unset — internal endpoints reject all callers")
@@ -157,7 +198,7 @@ func Start(nc *nats.Conn, reg *core.Registry, keys KeyResolver) ([]micro.Service
 					}
 					return req.Headers().Get(k)
 				}
-				res, code, err := execute(get, svcName, endpoint, keys, internalToken, req.Data())
+				res, code, err := executeTraffic(get, svcName, endpoint, keys, internalToken, req.Data(), rec)
 				if err != nil {
 					req.Error(code, err.Error(), nil)
 					return

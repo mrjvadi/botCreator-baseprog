@@ -1519,6 +1519,12 @@
       "keywords": "نسخه قرارداد ترافیک، وضعیت گیرنده انتشار | traffic contract version, propagation recipient status"
     },
     {
+      "id": "LAW-BASEPROG-TRAFFIC-14",
+      "kind": "law",
+      "title": "قرارداد ارسال گزارش مصرف دانلود و آپلود به پروژه درخواست‌کننده",
+      "keywords": "گزارش مصرف، مصرف دانلود، ارسال گزارش مصرف، دانلود و آپلود | usage report, download usage, upload usage, report delivery"
+    },
+    {
       "id": "LAW-BASEPROG-STT-01",
       "kind": "law",
       "title": "تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است",
@@ -3086,6 +3092,11 @@
       "kind": "registered_in"
     },
     {
+      "from": "LAW-BASEPROG-TRAFFIC-14",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
       "from": "LAW-BASEPROG-STT-01",
       "to": "registry",
       "kind": "registered_in"
@@ -4562,6 +4573,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-TRAFFIC-14",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-TRANSLATION-01",
       "kind": "governed_by"
     },
@@ -6022,6 +6038,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-TRAFFIC-14",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-TRANSLATION-01",
       "kind": "includes_law"
     },
@@ -6242,9 +6263,9 @@
     }
   ],
   "counts": {
-    "nodes": 303,
-    "edges": 884,
-    "laws": 291,
+    "nodes": 304,
+    "edges": 887,
+    "laws": 292,
     "skills": 9
   }
 }

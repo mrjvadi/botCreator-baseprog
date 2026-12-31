@@ -14,6 +14,7 @@ import (
 	"baseprog/internal/core"
 	"baseprog/internal/platform/apikeys"
 	"baseprog/internal/platform/env"
+	"baseprog/internal/platform/traffic"
 )
 
 // Plan limits live in DefaultPlanLimits (ratelimit.go), derived from
@@ -35,14 +36,52 @@ import (
 // never degrade to "let everyone in" just because Redis is down). Rate
 // limiting and metering degrade to no-ops instead, since those aren't a
 // security boundary.
+// NewWithTraffic is New with an explicit traffic recorder (sender wired
+// in cmd/server). New builds a queue-only recorder on its own Redis.
 func New(addr string, reg *core.Registry) *http.Server {
+	return NewWithTraffic(addr, reg, nil)
+}
+
+func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *http.Server {
 	rdb := newRedisClient()
 	keys := apikeys.NewStore(rdb, loadStaticKeyStore())
+	if rec == nil && rdb != nil {
+		rec = traffic.NewRecorder(traffic.NewRedisStore(rdb))
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
+	// Own-usage read contract (LAW-BASEPROG-TRAFFIC-08/09/14): any valid
+	// key reads ONLY its credential owner's reports. A project/owner
+	// filter in query or body is ignored — it can never widen the result.
+	mux.Handle("GET /v1/traffic/usage", AuthMiddleware(keys)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := identityFromContext(r.Context())
+		if !ok || id.Legacy || id.Owner == "" {
+			writeError(w, http.StatusForbidden, errors.New("usage reports require a project key"))
+			return
+		}
+		if rec == nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("usage store unavailable"))
+			return
+		}
+		reports, err := rec.Usage(r.Context(), id.Owner, 100)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, errors.New("usage read failed"))
+			return
+		}
+		var down, up int64
+		for _, rep := range reports {
+			down += rep.DownloadBytes
+			up += rep.UploadBytes
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"owner": id.Owner, "download_bytes": down, "upload_bytes": up,
+			"reports": reports,
+		})
+	})))
 	for _, svc := range reg.Services() {
 		for _, ep := range svc.Endpoints() {
 			if ep.Internal {
@@ -52,7 +91,7 @@ func New(addr string, reg *core.Registry) *http.Server {
 			}
 			pattern := "/" + svc.Version() + "/" + svc.Name() + "/" + ep.Name
 			var h http.Handler = handle(ep.Handler)
-			h = MeteringMiddleware(rdb)(h)
+			h = MeteringMiddlewareWith(rec, rdb)(h)
 			h = RateLimitMiddleware(rdb, DefaultPlanLimits)(h)
 			h = AuthMiddlewareScoped(keys, svc.Name(), ep.Name)(h)
 			mux.Handle(pattern, h)

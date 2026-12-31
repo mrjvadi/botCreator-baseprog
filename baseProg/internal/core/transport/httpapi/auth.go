@@ -8,6 +8,7 @@ import (
 
 	"baseprog/internal/platform/apikeys"
 	"baseprog/internal/platform/env"
+	"baseprog/internal/platform/traffic"
 )
 
 var errMissingAPIKey = errors.New("missing or invalid API key")
@@ -99,6 +100,12 @@ func authMiddleware(store KeyStore, service, endpoint string) func(http.Handler)
 			}
 			ctx := context.WithValue(r.Context(), ctxKeyPlan{}, id.Plan)
 			ctx = context.WithValue(ctx, ctxKeyIdentity{}, id)
+			// Traffic attribution comes from the credential only
+			// (LAW-BASEPROG-TRAFFIC-04); legacy keys have no project
+			// owner and fall into the platform bucket.
+			if !id.Legacy && id.Owner != "" {
+				ctx = traffic.WithOwner(ctx, id.Owner, id.KeyID)
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -109,4 +116,10 @@ type ctxKeyIdentity struct{}
 func identityFromContext(ctx context.Context) (apikeys.Identity, bool) {
 	id, ok := ctx.Value(ctxKeyIdentity{}).(apikeys.Identity)
 	return id, ok
+}
+
+// IdentityFromContext exposes the auth-resolved identity to sibling
+// listeners (cdn raw upload) so they attribute traffic identically.
+func IdentityFromContext(ctx context.Context) (apikeys.Identity, bool) {
+	return identityFromContext(ctx)
 }
