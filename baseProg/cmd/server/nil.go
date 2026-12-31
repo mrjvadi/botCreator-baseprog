@@ -14,10 +14,14 @@ import (
 	"baseprog/internal/services/nilagent"
 )
 
-// Nil wiring (LAW-BASEPROG-NIL-02/03/06/14, round 2): consumer
+// Nil wiring (LAW-BASEPROG-NIL-02/03/06/14, rounds 2-3): consumer
 // projects come from BASEPROG_NIL_PROJECTS_FILE registry config, each
-// with its own bus credential and only the nil edges its registered
-// scopes allow; without the file only creatorbot is registered. The
+// instance with its own bus credential identity
+// "<project>--<instance>" and only the nil edges its registered
+// scopes allow (creatorbot included: its config scope limit is on
+// the fixed busid edges/ACL); without the file only creatorbot
+// instance main is registered. The signed envelope always carries
+// the instance and an empty instance never reaches the service. The
 // seal key comes only from BASEPROG_NIL_SEAL_KEY env/secret and the
 // external-confirmation verifier from BASEPROG_NIL_CONFIRM_PUBKEY; in
 // production (BASEPROG_ENV=production) either missing fails startup,
@@ -50,10 +54,7 @@ func loadNilProjectConfigs() []nilagent.ProjectConfig {
 		cfgs = parsed
 	}
 	for _, c := range cfgs {
-		if c.ProjectID == busid.CreatorBot {
-			continue
-		}
-		if err := busid.RegisterConsumerProject(c.ProjectID, c.Scopes); err != nil {
+		if err := busid.RegisterConsumerProject(c.ProjectID, c.Scopes, c.Instances); err != nil {
 			log.Fatalf("nil: %v", err)
 		}
 	}
@@ -107,6 +108,7 @@ func subscribeNil(bus *busWiring) {
 		log.Printf("nil: BASEPROG_NIL_CONFIRM_PUBKEY unset - change/sensitive fail closed (local only)")
 	}
 	registeredScopes := map[string]map[string]bool{}
+	registeredInstances := map[string]map[string]bool{}
 	for _, c := range cfgs {
 		if err := svc.RegisterProjectConfig(c); err != nil {
 			log.Fatalf("nil: register project %s: %v", c.ProjectID, err)
@@ -116,6 +118,11 @@ func subscribeNil(bus *busWiring) {
 			set[sc] = true
 		}
 		registeredScopes[c.ProjectID] = set
+		instSet := map[string]bool{}
+		for _, inst := range c.Instances {
+			instSet[inst] = true
+		}
+		registeredInstances[c.ProjectID] = instSet
 	}
 
 	handle := func(subject string, admin bool) func(*nats.Msg) {
@@ -132,47 +139,34 @@ func subscribeNil(bus *busWiring) {
 					claimed[sc] = true
 				}
 			}
-			id := nilagent.Identity{ProjectID: claims.Identity,
-				Operator: claims.Operator, Role: claims.Role, Scopes: map[string]bool{}}
+			var peek struct {
+				ProjectID  string `json:"project_id"`
+				InstanceID string `json:"instance_id"`
+			}
+			_ = json.Unmarshal(m.Data, &peek)
+			id, ierr := nilIdentityFromClaims(claims, claimed, registeredScopes,
+				registeredInstances, admin, peek.ProjectID, peek.InstanceID)
 			var out []byte
 			var herr error
-			if admin {
-				if claims.Identity != busid.AdminPanel || claims.Operator == "" {
-					log.Printf("nil %s: admin delegation required", subject)
-					return
+			if ierr != nil {
+				out, _ = json.Marshal(map[string]string{"error": "forbidden"})
+			} else if admin {
+				action := strings.TrimPrefix(subject, "svc.v1.nil.admin.")
+				if action == "settings" {
+					action = "settings.get"
 				}
-				var peek struct {
-					ProjectID string `json:"project_id"`
+				if action == "providers" {
+					action = "providers.list"
 				}
-				_ = json.Unmarshal(m.Data, &peek)
-				projectID, perr := nilagent.AdminProjectFromScopes(claimed, peek.ProjectID)
-				if perr != nil {
-					out, _ = json.Marshal(map[string]string{"error": "forbidden"})
-				} else {
-					id.ProjectID = projectID
-					id.Scopes = map[string]bool{nilagent.ScopeAdmin: true}
-					action := strings.TrimPrefix(subject, "svc.v1.nil.admin.")
-					if action == "settings" {
-						action = "settings.get"
-					}
-					if action == "providers" {
-						action = "providers.list"
-					}
-					out, herr = svc.AdminHandle(context.Background(), id, action, m.Data)
-				}
+				out, herr = svc.AdminHandle(context.Background(), id, action, m.Data)
 			} else {
-				for sc := range claimed {
-					if registeredScopes[claims.Identity][sc] {
-						id.Scopes[sc] = true
-					}
-				}
 				out, herr = svc.HandleBus(context.Background(), id, subject, m.Data)
 			}
 			if herr != nil {
 				out, _ = json.Marshal(map[string]string{"error": nilagent.ErrorCode(herr)})
 			}
 			reply := &nats.Msg{Subject: m.Reply, Data: out, Header: nats.Header{}}
-			if err := bus.signers["nil"].Sign(reply, subject, busid.Claims{}, time.Minute); err != nil {
+			if err := bus.signers["nil"].Sign(reply, subject, busid.Claims{Instance: claims.Instance}, time.Minute); err != nil {
 				return
 			}
 			_ = bus.conns["nil"].PublishMsg(reply)
@@ -189,4 +183,52 @@ func subscribeNil(bus *busWiring) {
 			log.Fatalf("nil subscribe %s: %v", subject, err)
 		}
 	}
+}
+
+// nilIdentityFromClaims builds the service identity only from the
+// verified envelope claims and the registered config. Contract path:
+// the credential identity must be a registered "<project>--<instance>"
+// and the signed instance claim must equal that instance; scopes are
+// the intersection of claimed and registered scopes. Admin path: the
+// admin-panel delegation scope nil.admin:<project> picks the project
+// and the signed instance claim must be a registered instance of it.
+// An empty instance is always rejected, and a body instance that
+// disagrees with the envelope is rejected, never trusted.
+func nilIdentityFromClaims(claims busid.Claims, claimed map[string]bool,
+	registeredScopes, registeredInstances map[string]map[string]bool,
+	admin bool, peekProject, peekInstance string) (nilagent.Identity, error) {
+	if claims.Instance == "" {
+		return nilagent.Identity{}, nilagent.ErrForbidden
+	}
+	if peekInstance != "" && peekInstance != claims.Instance {
+		return nilagent.Identity{}, nilagent.ErrForbidden
+	}
+	id := nilagent.Identity{InstanceID: claims.Instance,
+		Operator: claims.Operator, Role: claims.Role, Scopes: map[string]bool{}}
+	if admin {
+		if claims.Identity != busid.AdminPanel || claims.Operator == "" {
+			return nilagent.Identity{}, nilagent.ErrForbidden
+		}
+		projectID, err := nilagent.AdminProjectFromScopes(claimed, peekProject)
+		if err != nil {
+			return nilagent.Identity{}, err
+		}
+		if !registeredInstances[projectID][claims.Instance] {
+			return nilagent.Identity{}, nilagent.ErrForbidden
+		}
+		id.ProjectID = projectID
+		id.Scopes = map[string]bool{nilagent.ScopeAdmin: true}
+		return id, nil
+	}
+	projectID, instanceID, ok := busid.ConsumerIdentityProject(claims.Identity)
+	if !ok || instanceID != claims.Instance {
+		return nilagent.Identity{}, nilagent.ErrForbidden
+	}
+	id.ProjectID = projectID
+	for sc := range claimed {
+		if registeredScopes[projectID][sc] {
+			id.Scopes[sc] = true
+		}
+	}
+	return id, nil
 }

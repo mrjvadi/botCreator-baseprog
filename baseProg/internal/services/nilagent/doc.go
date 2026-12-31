@@ -40,12 +40,18 @@
 //     never list can never enter the catalog.
 //   - New project: add it to the registry config
 //     (BASEPROG_NIL_PROJECTS_FILE, ParseProjectConfigs in registry.go)
-//     with project_id, owner, plan, and explicit scopes; provision its
-//     own credential bundle (busacl -projects) so busid registers its
-//     identity, nil contract edges, and server ACL; then its manifest,
-//     contract + negative tests in the simulator with fake data,
-//     shadow quota, and staged rollout. Admin targets a project only
-//     via the signed nil.admin:<project> scope.
+//     with project_id, owner, plan, explicit scopes, and explicit
+//     instances; provision each instance's own credential bundle
+//     (busacl -projects, identity "<project>--<instance>") so busid
+//     registers its identity, scope-limited nil contract edges, and
+//     server ACL; then its manifest, contract + negative tests in the
+//     simulator with fake data, shadow quota, and staged rollout.
+//     Admin targets a project+instance only via the signed
+//     nil.admin:<project> scope plus the signed instance claim, and
+//     an empty instance never reaches the service. Confirmation
+//     proofs bind project+instance+actor+tool/command+args and the
+//     full manifest hash (ToolConfirmArgs / CommandConfirmArgs in
+//     confirm.go are the exact strings the outside confirmer mints).
 //   - Seal key and confirmation verifier come only from env/secret
 //     (BASEPROG_NIL_SEAL_KEY, BASEPROG_NIL_CONFIRM_PUBKEY); production
 //     startup fails without them and no default exists in source.

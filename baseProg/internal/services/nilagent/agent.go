@@ -2,6 +2,8 @@ package nilagent
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -48,9 +50,22 @@ type ChatReply struct {
 // concurrent callers with the same key wait and receive the same
 // result. Exactly one execution and one usage report per key.
 type idemCall struct {
-	done  chan struct{}
-	reply ChatReply
-	err   error
+	done        chan struct{}
+	reply       ChatReply
+	err         error
+	settled     bool   // quota settled + usage report created: result is durable
+	fingerprint string // payload fingerprint: same key, other payload = conflict
+}
+
+// chatFingerprint binds an idempotency key to its payload (text, tool,
+// tool args, download bytes). The confirmation proof and request id
+// are excluded: a retry after a post-settle audit failure may carry
+// the same (already consumed) proof or none and must still receive
+// the durable result.
+func chatFingerprint(req ChatRequest) string {
+	return argsHash(req.Text + "\x00" + req.ToolName + "\x00" +
+		CanonicalToolArgs(req.ToolArgs) + "\x00" +
+		strconv.FormatInt(req.DownloadBytes, 10))
 }
 
 // Chat runs one question: scope check, atomic idempotency claim,
@@ -75,27 +90,41 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 		return ChatReply{}, ErrBadRequest
 	}
 	if req.IdempotencyKey == "" {
-		return s.chatOnce(ctx, id, project, req)
+		reply, _, err := s.chatOnce(ctx, id, project, req)
+		return reply, err
 	}
 	k := key(id.ProjectID, id.InstanceID, req.IdempotencyKey)
+	fingerprint := chatFingerprint(req)
 	s.mu.Lock()
 	if call, ok := s.idem[k]; ok {
 		s.mu.Unlock()
+		if call.fingerprint != fingerprint {
+			return ChatReply{}, wrapSentinel(ErrVersion, "idempotency key reused with different payload")
+		}
 		select {
 		case <-call.done:
+			if call.settled {
+				// Durable result: even if the first caller's
+				// post-settle audit failed, a retry returns the
+				// settled reply and never re-executes or creates
+				// a second usage report.
+				return call.reply, nil
+			}
 			return call.reply, call.err
 		case <-ctx.Done():
 			return ChatReply{}, ctx.Err()
 		}
 	}
-	call := &idemCall{done: make(chan struct{})}
+	call := &idemCall{done: make(chan struct{}), fingerprint: fingerprint}
 	s.idem[k] = call
 	s.mu.Unlock()
-	call.reply, call.err = s.chatOnce(ctx, id, project, req)
+	call.reply, call.settled, call.err = s.chatOnce(ctx, id, project, req)
 	close(call.done)
-	if call.err != nil {
-		// Followers already waiting received this error; a later retry
-		// may claim the key again instead of being stuck on a failure.
+	if call.err != nil && !call.settled {
+		// Nothing settled: a later retry may claim the key again
+		// instead of being stuck on a failure. Once settled, the
+		// key and result stay durable (in-memory local store; the
+		// migration nil_idempotency table is the production shape).
 		s.mu.Lock()
 		if s.idem[k] == call {
 			delete(s.idem, k)
@@ -105,7 +134,11 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 	return call.reply, call.err
 }
 
-func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, req ChatRequest) (ChatReply, error) {
+// chatOnce returns the reply, whether quota settled (durable result
+// + usage report exist), and the error. After settle, an audit-after
+// failure still returns settled=true with the reply, so the
+// idempotency layer keeps the result and a retry never re-executes.
+func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, req ChatRequest) (ChatReply, bool, error) {
 	audit := func(action, result, reason string, cost, traffic int64) error {
 		return s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
 			Actor: actorOf(id), Action: action, Result: result, Reason: reason,
@@ -113,48 +146,54 @@ func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, re
 	}
 	estTokens := int64(len(req.Text)/4 + 100)
 	var tool *Tool
+	var toolManifestHash string
 	if req.ToolName != "" {
 		if isNever(req.ToolName) {
 			_ = audit(req.ToolName, "rejected", "never-list", 0, 0)
-			return ChatReply{}, ErrNeverList
+			return ChatReply{}, false, ErrNeverList
 		}
-		t, ok := s.findTool(id, req.ToolName)
+		t, manifestHash, ok := s.findTool(id, req.ToolName)
 		if !ok {
-			return ChatReply{}, wrapSentinel(ErrBadRequest, "tool %s not in catalog/manifest", req.ToolName)
+			return ChatReply{}, false, wrapSentinel(ErrBadRequest, "tool %s not in catalog/manifest", req.ToolName)
 		}
 		if err := validateArgs(t, req.ToolArgs); err != nil {
-			return ChatReply{}, err
+			return ChatReply{}, false, err
 		}
 		// External confirmation gate on the Chat path: a change or
 		// sensitive tool (general or manifest) never runs without a
 		// valid one-time signed proof from outside the agent.
 		if err := s.requireConfirm(id, t.Risk, "tool:"+t.Name,
-			CanonicalToolArgs(req.ToolArgs), req.ConfirmProof, req.InGroup, false); err != nil {
+			ToolConfirmArgs(t, req.ToolArgs, manifestHash), req.ConfirmProof, req.InGroup, false); err != nil {
 			_ = audit("tool:"+t.Name, "rejected", "confirmation-required-or-invalid", 0, 0)
-			return ChatReply{}, err
+			return ChatReply{}, false, err
 		}
 		tool = &t
+		toolManifestHash = manifestHash
 		estTokens += costClassTokens[t.CostClass]
 	}
 	if estTokens > MaxRunTokens {
-		return ChatReply{}, ErrQuota
+		return ChatReply{}, false, ErrQuota
 	}
 	// Audit before execution: what is not recorded does not happen.
 	if err := audit("chat", "started", "", 0, 0); err != nil {
-		return ChatReply{}, err
+		return ChatReply{}, false, err
 	}
 	if tool != nil {
 		if err := s.requireConfirm(id, tool.Risk, "tool:"+tool.Name,
-			CanonicalToolArgs(req.ToolArgs), req.ConfirmProof, req.InGroup, true); err != nil {
+			ToolConfirmArgs(*tool, req.ToolArgs, toolManifestHash), req.ConfirmProof, req.InGroup, true); err != nil {
 			_ = audit("tool:"+tool.Name, "rejected", "confirmation-replay", 0, 0)
-			return ChatReply{}, err
+			return ChatReply{}, false, err
 		}
 	}
-	estTraffic := req.DownloadBytes + int64(len(req.Text)) + 1024
+	estTraffic, trafficOK := sumChecked(req.DownloadBytes, int64(len(req.Text)), 1024)
+	if !trafficOK {
+		_ = audit("chat", "rejected", "traffic-overflow", 0, 0)
+		return ChatReply{}, false, ErrQuota
+	}
 	resID, err := s.quota.Reserve(project, estTokens, costMicroUSD(estTokens), estTraffic)
 	if err != nil {
 		_ = audit("chat", "rejected", "quota", 0, 0)
-		return ChatReply{}, err
+		return ChatReply{}, false, err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, MaxRunDuration)
@@ -167,7 +206,7 @@ func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, re
 		if runErr != nil {
 			s.quota.Release(resID)
 			_ = audit("chat", "failed", "tool-error", 0, 0)
-			return ChatReply{}, runErr
+			return ChatReply{}, false, runErr
 		}
 		if len(out) > tool.MaxOutput {
 			out = out[:tool.MaxOutput]
@@ -188,17 +227,23 @@ func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, re
 	if toolOutput != "" {
 		userText += "\n[tool data] " + toolOutput
 	}
-	reply, err := s.model.Chat(ctx, SamplePrompt, userText, toolNames)
+	// After the versioned owner export, the live owner prompt reaches
+	// the model; before it, only the labelled sample prompt does.
+	systemPrompt, _ := s.store.livePrompt(id)
+	reply, err := s.model.Chat(ctx, systemPrompt, userText, toolNames)
 	if err != nil {
 		s.quota.Release(resID)
 		_ = audit("chat", "failed", "model-error", 0, 0)
-		return ChatReply{}, err
+		return ChatReply{}, false, err
 	}
-	actualTokens := reply.InputTokens + reply.OutputTokens
-	if actualTokens < 0 {
+	if reply.InputTokens < 0 || reply.OutputTokens < 0 {
 		s.quota.Release(resID)
 		_ = audit("chat", "failed", "negative-model-tokens", 0, 0)
-		return ChatReply{}, wrapSentinel(ErrBadRequest, "model reported negative tokens")
+		return ChatReply{}, false, wrapSentinel(ErrBadRequest, "model reported negative tokens")
+	}
+	actualTokens, tokensOK := addChecked(reply.InputTokens, reply.OutputTokens)
+	if !tokensOK {
+		actualTokens = math.MaxInt64 // settle caps it at the plan cap
 	}
 	legs := map[string]int64{
 		"download": req.DownloadBytes,
@@ -207,7 +252,7 @@ func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, re
 	rep, err := s.quota.Settle(resID, actualTokens, costMicroUSD(actualTokens), legs)
 	if err != nil {
 		_ = audit("chat", "failed", "settle-error", 0, 0)
-		return ChatReply{}, err
+		return ChatReply{}, false, err
 	}
 	if rep.Capped {
 		_ = audit("quota.settle", "rejected", "capped-at-plan-cap", rep.Tokens, rep.TrafficBytes)
@@ -218,10 +263,13 @@ func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, re
 		TrafficByLeg: legs, UsageID: rep.ReportID, Shadow: true,
 	}
 	// Audit after execution with the real result, cost, and traffic.
+	// The result and usage report are already durable at this point:
+	// if this audit fails, return settled=true with the reply so the
+	// idempotency retry returns it instead of re-executing.
 	if err := audit("chat", "ok", "", rep.Tokens, rep.TrafficBytes); err != nil {
-		return ChatReply{}, err
+		return out, true, err
 	}
-	return out, nil
+	return out, true, nil
 }
 
 func actorOf(id Identity) string {
@@ -240,9 +288,15 @@ func (s *Service) Status(id Identity) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	version, hash, history, live := s.store.livePolicyState(id)
 	return map[string]any{
-		"service": "nil", "project_id": project.ProjectID, "plan": project.Plan,
-		"shadow": true, "sample_prompt": true, "tools": len(s.toolsFor(id)),
+		"service": "nil", "project_id": project.ProjectID, "instance_id": id.InstanceID,
+		"plan": project.Plan, "shadow": true,
+		// sample_prompt flips to false only after the versioned live
+		// owner export; version/hash/history prove which export.
+		"sample_prompt": !live, "policy_version": version,
+		"policy_hash": hash, "policy_history": history,
+		"tools": len(s.toolsFor(id)),
 	}, nil
 }
 

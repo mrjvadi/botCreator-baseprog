@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -63,7 +64,19 @@ func (f *FakeModel) Chat(_ context.Context, _, userText string, toolNames []stri
 // currency is display-only; raw keys/model pass-through are never sold.
 const PricePer1kTokensMicroUSD = 2000
 
-func costMicroUSD(tokens int64) int64 { return tokens * PricePer1kTokensMicroUSD / 1000 }
+// costMicroUSD converts tokens to micro-USD with overflow-safe
+// arithmetic: a huge token count saturates at MaxInt64 (over every
+// cap, so quota refuses/caps it) instead of wrapping negative.
+func costMicroUSD(tokens int64) int64 {
+	if tokens <= 0 {
+		return 0
+	}
+	// tokens * 2000 / 1000 == tokens * 2, computed without overflow.
+	if tokens > math.MaxInt64/2 {
+		return math.MaxInt64
+	}
+	return tokens * (PricePer1kTokensMicroUSD / 1000) // exact: 2000/1000 = 2
+}
 
 type providerStore struct {
 	mu        sync.Mutex
@@ -113,16 +126,25 @@ func (p *providerStore) seal(label, plaintext string) (string, error) {
 }
 
 // PutProvider stores a provider; a non-empty key is sealed write-only.
-// Changing base_url or kind of a provider that has a key requires
-// re-entering the key (fail-closed against key exfiltration by URL).
+// Changing base_url or kind of a provider that has a sealed key
+// requires re-entering the key (fail-closed against key exfiltration
+// by URL) in every update, including after an intermediate no-key
+// update with the same URL/kind: the gate keys on the real sealed
+// record, never on a stored has_key flag an intermediate update could
+// clear, and the sealed key never stays on a new URL/kind record.
+// Provider management requires the explicit admin scope.
 func (p *providerStore) PutProvider(id Identity, prov Provider, apiKey string) (Provider, error) {
+	if !id.Has(ScopeAdmin) {
+		return Provider{}, ErrForbidden
+	}
 	if prov.Name == "" || prov.Kind == "" {
 		return Provider{}, ErrBadRequest
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	k := key(id.ProjectID, id.InstanceID, prov.Name)
-	if cur, ok := p.providers[k]; ok && cur.HasKey && apiKey == "" &&
+	cur, exists := p.providers[k]
+	if exists && cur.sealedKey != "" && apiKey == "" &&
 		(cur.BaseURL != prov.BaseURL || cur.Kind != prov.Kind) {
 		return Provider{}, wrapSentinel(ErrBadRequest, "changing provider url/kind requires re-entering the key")
 	}
@@ -132,15 +154,17 @@ func (p *providerStore) PutProvider(id Identity, prov Provider, apiKey string) (
 	prov.HasKey = false
 	prov.sealedKey = ""
 	if apiKey != "" {
-		sealed, err := p.seal("nil/provider/"+id.ProjectID+"/"+prov.Kind, apiKey)
+		sealed, err := p.seal("nil/provider/"+id.ProjectID+"/"+id.InstanceID+"/"+prov.Kind, apiKey)
 		if err != nil {
 			return Provider{}, err
 		}
 		prov.sealedKey = sealed
-		prov.HasKey = true
-	} else if cur, ok := p.providers[k]; ok {
+	} else if exists && cur.BaseURL == prov.BaseURL && cur.Kind == prov.Kind {
+		// Same URL and kind: the sealed key carries over, and the
+		// stored record keeps has_key derived from it.
 		prov.sealedKey = cur.sealedKey
 	}
+	prov.HasKey = prov.sealedKey != ""
 	cp := prov
 	p.providers[k] = &cp
 	return publicProvider(cp), nil
@@ -154,6 +178,9 @@ func publicProvider(p Provider) Provider {
 }
 
 func (p *providerStore) ListProviders(id Identity) []Provider {
+	if !id.Has(ScopeAdmin) && !id.Has(ScopeRead) {
+		return nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []Provider

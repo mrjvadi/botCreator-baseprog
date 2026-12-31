@@ -37,7 +37,7 @@ func TestRound2ChatToolConfirmationGate(t *testing.T) {
 	if ran != 0 {
 		t.Fatalf("tool ran %d times without proof", ran)
 	}
-	proof := testConfirmer.Mint(a, "tool:proj_sensitive", CanonicalToolArgs(nil))
+	proof := testConfirmer.Mint(a, "tool:proj_sensitive", ToolConfirmArgs(tool, nil, un.Hash))
 	if _, err := svc.Chat(context.Background(), a, ChatRequest{RequestID: "r", Text: "hi",
 		ToolName: "proj_sensitive", ConfirmProof: proof}); err != nil {
 		t.Fatal(err)
@@ -188,12 +188,11 @@ func TestRound2PolicySampleServerSide(t *testing.T) {
 		t.Fatalf("policy.get must stay sample: %+v", pol)
 	}
 	// Live only via gated owner export proof.
-	live := Policy{Rules: "owner rules", LearningGuide: "g", ReviewGuide: "r"}
+	live := Policy{Rules: "owner rules", LearningGuide: "g", ReviewGuide: "r", Version: 16}
 	if _, err := svc.ApplyLivePolicyExport(a, live, ""); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("live export without proof: %v", err)
 	}
-	hash := argsHash(live.Rules + "\x00" + live.LearningGuide + "\x00" + live.ReviewGuide)
-	outPol, err := svc.ApplyLivePolicyExport(a, live, testConfirmer.Mint(a, "policy.live-export", hash))
+	outPol, err := svc.ApplyLivePolicyExport(a, live, testConfirmer.Mint(a, "policy.live-export", PolicyExportConfirmArgs(live)))
 	if err != nil || outPol.Sample {
 		t.Fatalf("live export with proof: %v %+v", err, outPol)
 	}
@@ -261,7 +260,7 @@ func TestRound2SealKeyAndHasKey(t *testing.T) {
 func TestRound2SensitiveScopeCRMAndAudit(t *testing.T) {
 	svc, a, _ := setup(t)
 	noScope := Identity{ProjectID: "proj-a", Scopes: map[string]bool{}}
-	proof := testConfirmer.Mint(noScope, "project.suspend", "")
+	proof := testConfirmer.Mint(noScope, "project.suspend", CommandConfirmArgs("project.suspend", ""))
 	if _, err := svc.RunCommand(noScope, "project.suspend", "", proof, false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("sensitive without scope: %v", err)
 	}
@@ -270,7 +269,7 @@ func TestRound2SensitiveScopeCRMAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RunCommand(a, "project.suspend", "", other.Mint(a, "project.suspend", ""), false); !errors.Is(err, ErrConfirm) {
+	if _, err := svc.RunCommand(a, "project.suspend", "", other.Mint(a, "project.suspend", CommandConfirmArgs("project.suspend", "")), false); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("forged confirmation: %v", err)
 	}
 	if p, _ := svc.project(a); p.Suspended {
@@ -333,15 +332,16 @@ func TestRound2SharedPromotionGate(t *testing.T) {
 	if err := svc.PromoteShared(a, "k1", "", ""); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("promotion without confirmation/consent: %v", err)
 	}
-	if err := svc.PromoteShared(a, "k1", testConfirmer.Mint(a, "knowledge.share", "k1"), ""); !errors.Is(err, ErrConfirm) {
+	k1rec, _ := svc.store.GetRecord(a, "knowledge", "k1")
+	if err := svc.PromoteShared(a, "k1", testConfirmer.Mint(a, "knowledge.share", SharedConfirmArgs(k1rec)), ""); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("promotion without origin consent: %v", err)
 	}
 	if got := svc.store.ListRecords(b, "knowledge"); len(got) != 0 {
 		t.Fatalf("knowledge shared before gate passed: %v", got)
 	}
 	if err := svc.PromoteShared(a, "k1",
-		testConfirmer.Mint(a, "knowledge.share", "k1"),
-		testConfirmer.Mint(a, "knowledge.share.consent", "k1")); err != nil {
+		testConfirmer.Mint(a, "knowledge.share", SharedConfirmArgs(k1rec)),
+		testConfirmer.Mint(a, "knowledge.share.consent", SharedConfirmArgs(k1rec))); err != nil {
 		t.Fatal(err)
 	}
 	if got := svc.store.ListRecords(b, "knowledge"); len(got) != 1 {
@@ -358,9 +358,10 @@ func TestRound2SharedPromotionGate(t *testing.T) {
 	}
 	// Personal data gate.
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k2", Text: "mail me at x@example.com"})
+	k2rec, _ := svc.store.GetRecord(a, "knowledge", "k2")
 	if err := svc.PromoteShared(a, "k2",
-		testConfirmer.Mint(a, "knowledge.share", "k2"),
-		testConfirmer.Mint(a, "knowledge.share.consent", "k2")); err == nil {
+		testConfirmer.Mint(a, "knowledge.share", SharedConfirmArgs(k2rec)),
+		testConfirmer.Mint(a, "knowledge.share.consent", SharedConfirmArgs(k2rec))); err == nil {
 		t.Fatal("personal data promotion must be rejected")
 	}
 	if got := svc.store.ListRecords(b, "knowledge"); len(got) != 1 {
@@ -371,13 +372,13 @@ func TestRound2SharedPromotionGate(t *testing.T) {
 // NIL-P1-10 (service side): project registry config + admin scope.
 func TestRound2ProjectRegistryConfigAndAdminScope(t *testing.T) {
 	cfgs, err := ParseProjectConfigs([]byte(`[
-		{"project_id":"creatorbot","owner":"o1","plan":"pro","scopes":["nil.chat","nil.read"]},
-		{"project_id":"proj-b","owner":"o2","plan":"free","scopes":["nil.chat","nil.read","nil.crm"]}
+		{"project_id":"creatorbot","owner":"o1","plan":"pro","scopes":["nil.chat","nil.read"],"instances":["main"]},
+		{"project_id":"proj-b","owner":"o2","plan":"free","scopes":["nil.chat","nil.read","nil.crm"],"instances":["inst-1","inst-2"]}
 	]`))
 	if err != nil || len(cfgs) != 2 {
 		t.Fatalf("registry config: %v %+v", err, cfgs)
 	}
-	if _, err := ParseProjectConfigs([]byte(`[{"project_id":"x","owner":"o","plan":"free","scopes":["nil.admin"]}]`)); err == nil {
+	if _, err := ParseProjectConfigs([]byte(`[{"project_id":"x","owner":"o","plan":"free","scopes":["nil.admin"],"instances":["main"]}]`)); err == nil {
 		t.Fatal("admin scope in consumer registration must be rejected")
 	}
 	svc := New(&FakeModel{}, nil)
@@ -386,7 +387,7 @@ func TestRound2ProjectRegistryConfigAndAdminScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bID := Identity{ProjectID: "proj-b", Scopes: map[string]bool{ScopeChat: true, ScopeRead: true}}
+	bID := Identity{ProjectID: "proj-b", InstanceID: "inst-1", Scopes: map[string]bool{ScopeChat: true, ScopeRead: true}}
 	if _, err := svc.HandleBus(context.Background(), bID, SubjectChat,
 		[]byte(`{"request_id":"r","text":"hi from b"}`)); err != nil {
 		t.Fatalf("second project contract chat: %v", err)
@@ -442,7 +443,7 @@ func TestRound2TelegramTokenAndMessageID(t *testing.T) {
 // P2 migration: every table exists with forced RLS.
 func TestRound2MigrationCompleteRLS(t *testing.T) {
 	var all strings.Builder
-	for _, f := range []string{"migrations/0001_nil.sql", "migrations/0002_nil_round2.sql"} {
+	for _, f := range []string{"migrations/0001_nil.sql", "migrations/0002_nil_round2.sql", "migrations/0003_nil_round3.sql"} {
 		raw, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

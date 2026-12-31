@@ -20,22 +20,31 @@ type TelegramChannel struct {
 }
 
 type TelegramSimulator struct {
-	mu       sync.Mutex
-	channels map[string]*TelegramChannel
-	tokenOf  map[string]string // project+instance -> token hash
-	ownerOf  map[string]string // token hash -> project+instance
-	Sent     []string          // "project: text" records for tests
-	svc      *Service
+	mu        sync.Mutex
+	channels  map[string]*TelegramChannel
+	tokenOf   map[string]string    // project+instance -> token hash
+	ownerOf   map[string]string    // token hash -> project+instance
+	delivered map[string][2]string // project+instance+message id -> {text, sent} (redelivery dedup)
+	Sent      []string             // "project: text" records for tests
+	svc       *Service
 }
 
 func NewTelegramSimulator(svc *Service) *TelegramSimulator {
-	return &TelegramSimulator{channels: map[string]*TelegramChannel{}, tokenOf: map[string]string{}, ownerOf: map[string]string{}, svc: svc}
+	return &TelegramSimulator{channels: map[string]*TelegramChannel{},
+		tokenOf: map[string]string{}, ownerOf: map[string]string{},
+		delivered: map[string][2]string{}, svc: svc}
 }
 
 // RegisterBot binds a project own bot token (sealed write-only). One
 // token belongs to exactly one project+instance: registering the same
-// token for another project is rejected.
+// token for another project is rejected. The claim is atomic: check,
+// sealed store, and ownership record happen under one lock, so two
+// concurrent registrations of one token for two projects have
+// exactly one winner (round 3). Explicit admin scope is required.
 func (t *TelegramSimulator) RegisterBot(id Identity, token string) error {
+	if !id.Has(ScopeAdmin) {
+		return ErrForbidden
+	}
 	if token == "" {
 		return ErrBadRequest
 	}
@@ -46,18 +55,15 @@ func (t *TelegramSimulator) RegisterBot(id Identity, token string) error {
 	hash := hex.EncodeToString(sum[:])
 	ownerKey := key(id.ProjectID, id.InstanceID)
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if owner, taken := t.ownerOf[hash]; taken && owner != ownerKey {
-		t.mu.Unlock()
 		return wrapSentinel(ErrForbidden, "bot token already belongs to another project")
 	}
-	t.mu.Unlock()
 	if _, err := t.svc.providers.PutProvider(id, Provider{
 		Name: "telegram-bot", Kind: "telegram", BaseURL: "simulator://telegram",
 	}, token); err != nil {
 		return err
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	if old := t.tokenOf[ownerKey]; old != "" && old != hash {
 		delete(t.ownerOf, old)
 	}
@@ -84,25 +90,48 @@ func (t *TelegramSimulator) HandleMessage(ctx context.Context, id Identity, mess
 	if !ok {
 		return "", ErrForbidden
 	}
+	// Redelivery dedup: the same message id returns the already-sent
+	// reply without re-executing and without sending again, so Sent
+	// stays fixed (round 3). Chat idempotency is the second layer.
+	deliveryKey := key(id.ProjectID, id.InstanceID, messageID)
+	t.mu.Lock()
+	if prev, dup := t.delivered[deliveryKey]; dup {
+		t.mu.Unlock()
+		if prev[0] != text {
+			return "", wrapSentinel(ErrVersion, "telegram message id reused with different text")
+		}
+		return prev[1], nil
+	}
+	t.mu.Unlock()
+	var msg string
 	if strings.HasPrefix(text, "/cmd ") {
 		name := strings.TrimSpace(strings.TrimPrefix(text, "/cmd "))
 		out, err := t.svc.RunCommand(id, name, "", confirmProof, inGroup)
 		if err != nil {
 			return "", err
 		}
-		return "[" + id.ProjectID + "] " + out, nil
+		msg = "[" + id.ProjectID + "] " + out
+	} else {
+		reply, err := t.svc.Chat(ctx, id, ChatRequest{
+			RequestID: "tg-" + messageID, Text: text,
+			IdempotencyKey: "tg-" + messageID,
+		})
+		if err != nil {
+			return "", err
+		}
+		msg = "[" + id.ProjectID + "] " + reply.Text
 	}
-	reply, err := t.svc.Chat(ctx, id, ChatRequest{
-		RequestID: "tg-" + messageID, Text: text,
-		IdempotencyKey: "tg-" + messageID,
-	})
-	if err != nil {
-		return "", err
-	}
-	msg := "[" + id.ProjectID + "] " + reply.Text
 	t.mu.Lock()
+	defer t.mu.Unlock()
+	if prev, dup := t.delivered[deliveryKey]; dup {
+		// Concurrent redelivery won the send race: do not send twice.
+		if prev[0] != text {
+			return "", wrapSentinel(ErrVersion, "telegram message id reused with different text")
+		}
+		return prev[1], nil
+	}
+	t.delivered[deliveryKey] = [2]string{text, msg}
 	t.Sent = append(t.Sent, id.ProjectID+": "+msg)
-	t.mu.Unlock()
 	return msg, nil
 }
 
@@ -119,6 +148,9 @@ type MonitorSource struct {
 // DailyShadowReport builds the code-made (never model-made) daily
 // shadow report for one project.
 func (s *Service) DailyShadowReport(id Identity) (string, error) {
+	if !id.Has(ScopeRead) && !id.Has(ScopeAdmin) {
+		return "", ErrForbidden
+	}
 	if _, err := s.project(id); err != nil {
 		return "", err
 	}

@@ -2,6 +2,7 @@ package nilagent
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,20 +26,28 @@ type Record struct {
 }
 
 type store struct {
-	mu         sync.Mutex
-	records    map[string]Record
-	settings   map[string]Settings
-	policies   map[string]Policy
-	livePolicy map[string]bool // project -> versioned owner export applied
+	mu          sync.Mutex
+	records     map[string]Record
+	settings    map[string]Settings
+	policies    map[string]Policy
+	livePolicy  map[string]bool // project -> versioned owner export applied
+	liveHistory map[string][]PolicyExportRecord
 }
 
 func newStore() *store {
-	return &store{records: map[string]Record{}, settings: map[string]Settings{}, policies: map[string]Policy{}, livePolicy: map[string]bool{}}
+	return &store{records: map[string]Record{}, settings: map[string]Settings{},
+		policies: map[string]Policy{}, livePolicy: map[string]bool{},
+		liveHistory: map[string][]PolicyExportRecord{}}
 }
 
 // PutRecord writes only inside the caller project+instance scope. A
 // write can never create shared knowledge: Shared is forced false here
-// and promotion is the separate gated PromoteShared path.
+// and promotion is the separate gated PromoteShared path. Rewriting a
+// record that is already shared is refused here: it would silently
+// un-share and change shared content without confirmation or audit
+// (LAW-BASEPROG-NIL-04 round 3). The gated UpdateSharedRecord /
+// UnshareRecord service paths are the only way to change or un-share
+// a shared record. An identical rewrite keeps it shared (no-op).
 func (s *store) PutRecord(id Identity, rec Record) error {
 	if rec.ProjectID != id.ProjectID {
 		return ErrForbidden
@@ -52,14 +61,32 @@ func (s *store) PutRecord(id Identity, rec Record) error {
 	if rec.Kind == "" || rec.ID == "" {
 		return ErrBadRequest
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := key(rec.ProjectID, rec.InstanceID, rec.Kind, rec.ID)
+	if cur, exists := s.records[k]; exists && cur.Shared {
+		if cur.Text == rec.Text && cur.OwnerRef == rec.OwnerRef && cur.Quarantine == rec.Quarantine {
+			return nil // identical rewrite: stays shared, nothing changes
+		}
+		return wrapSentinel(ErrForbidden, "shared record rewrite requires confirmation and audit")
+	}
 	rec.Shared = false
+	if rec.CreatedAt.IsZero() {
+		rec.CreatedAt = time.Now().UTC()
+	}
+	s.records[k] = rec
+	return nil
+}
+
+// putRecordGated is the store write behind the confirmed+audited
+// shared update/unshare service paths only.
+func (s *store) putRecordGated(rec Record) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if rec.CreatedAt.IsZero() {
 		rec.CreatedAt = time.Now().UTC()
 	}
 	s.records[key(rec.ProjectID, rec.InstanceID, rec.Kind, rec.ID)] = rec
-	return nil
 }
 
 // visibleTo is the single scope filter, applied before retrieval: same
@@ -135,12 +162,41 @@ func (s *store) GetPolicy(id Identity) Policy {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p, ok := s.policies[id.ProjectID]; ok {
-		// The sample/live label is server-side only.
+		// The sample/live label, export hash, and history are
+		// server-side only.
 		p.Sample = !s.livePolicy[id.ProjectID]
+		if s.livePolicy[id.ProjectID] {
+			p.ExportHash = PolicyExportHash(p)
+			p.History = append([]PolicyExportRecord(nil), s.liveHistory[id.ProjectID]...)
+		} else {
+			p.ExportHash = ""
+			p.History = nil
+		}
 		return p
 	}
 	// Sample-labelled empty policy until the versioned live export.
 	return Policy{ProjectID: id.ProjectID, Sample: true}
+}
+
+// livePrompt returns the owner's live policy prompt for the model
+// after a versioned export is applied, and whether it is live. Before
+// the export the labelled sample prompt is used and live=false.
+func (s *store) livePrompt(id Identity) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.livePolicy[id.ProjectID] {
+		return SamplePrompt, false
+	}
+	p := s.policies[id.ProjectID]
+	var b strings.Builder
+	b.WriteString(p.Rules)
+	if p.LearningGuide != "" {
+		b.WriteString("\n\n[learning guide]\n" + p.LearningGuide)
+	}
+	if p.ReviewGuide != "" {
+		b.WriteString("\n\n[review guide]\n" + p.ReviewGuide)
+	}
+	return b.String(), true
 }
 
 // PutPolicy stores a customer policy draft. The sample label is forced
@@ -161,21 +217,53 @@ func (s *store) PutPolicy(id Identity, p Policy) (Policy, error) {
 	}
 	p.ProjectID = id.ProjectID
 	p.Sample = true
+	p.ExportHash = ""
+	p.History = nil
 	p.Version = cur.Version + 1
 	s.policies[id.ProjectID] = p
 	return p, nil
 }
 
 // applyLivePolicy installs the versioned owner export; only the gated
-// Service.ApplyLivePolicyExport path reaches it.
-func (s *store) applyLivePolicy(id Identity, p Policy) Policy {
+// Service.ApplyLivePolicyExport path reaches it. The export version
+// must strictly increase over the applied history: a stale or replayed
+// export (same or older version) is rejected, and every applied
+// export is appended to the history with its section hash.
+func (s *store) applyLivePolicy(id Identity, p Policy) (Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cur := s.policies[id.ProjectID]
+	history := s.liveHistory[id.ProjectID]
+	if p.Version <= 0 {
+		return Policy{}, wrapSentinel(ErrBadRequest, "live policy export needs a positive version")
+	}
+	if len(history) > 0 && p.Version <= history[len(history)-1].Version {
+		return Policy{}, wrapSentinel(ErrVersion, "stale live policy export version")
+	}
+	hash := PolicyExportHash(p)
+	if p.ExportHash != "" && p.ExportHash != hash {
+		return Policy{}, wrapSentinel(ErrBadRequest, "live policy export hash mismatch")
+	}
 	p.ProjectID = id.ProjectID
 	p.Sample = false
-	p.Version = cur.Version + 1
+	p.ExportHash = hash
 	s.policies[id.ProjectID] = p
 	s.livePolicy[id.ProjectID] = true
-	return p
+	s.liveHistory[id.ProjectID] = append(history,
+		PolicyExportRecord{Version: p.Version, Hash: hash, At: time.Now().UTC()})
+	p.History = append([]PolicyExportRecord(nil), s.liveHistory[id.ProjectID]...)
+	return p, nil
+}
+
+// livePolicyState returns version/hash/history/sample for Status.
+func (s *store) livePolicyState(id Identity) (version int64, hash string, history []PolicyExportRecord, live bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	live = s.livePolicy[id.ProjectID]
+	history = append([]PolicyExportRecord(nil), s.liveHistory[id.ProjectID]...)
+	if live {
+		p := s.policies[id.ProjectID]
+		version = p.Version
+		hash = PolicyExportHash(p)
+	}
+	return version, hash, history, live
 }

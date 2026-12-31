@@ -21,8 +21,11 @@ import (
 // second channel (ExternalConfirmer); this service only holds the
 // public verifier key, so neither the model, a tool, a chat message,
 // nor a bool in any body can mint or forge a confirmation. A proof is
-// bound to project, actor, action, and the canonical arguments hash,
-// expires in 2 minutes, and is consumed exactly once.
+// bound to project, instance, actor, the tool/command action, and the
+// canonical arguments hash (for a tool: its arguments plus the full
+// tool-definition hash and the manifest hash; see ToolConfirmArgs),
+// expires in 2 minutes, and is consumed exactly once. A proof minted
+// for one instance never executes on another instance of the project.
 
 const confirmLifetime = 2 * time.Minute
 
@@ -76,8 +79,8 @@ func CanonicalToolArgs(args map[string]string) string {
 	return b.String()
 }
 
-func confirmPayload(projectID, actor, action, args, nonce string, expires int64) []byte {
-	fields := []string{"nil-confirm-v1", projectID, actor, action, argsHash(args), nonce, strconv.FormatInt(expires, 10)}
+func confirmPayload(projectID, instanceID, actor, action, args, nonce string, expires int64) []byte {
+	fields := []string{"nil-confirm-v2", projectID, instanceID, actor, action, argsHash(args), nonce, strconv.FormatInt(expires, 10)}
 	var b strings.Builder
 	for _, f := range fields {
 		fmt.Fprintf(&b, "%d:%s\n", len(f), f)
@@ -92,7 +95,7 @@ func (c *ExternalConfirmer) Mint(id Identity, action, args string) string {
 	_, _ = rand.Read(raw)
 	nonce := hex.EncodeToString(raw)
 	expires := time.Now().Add(confirmLifetime).Unix()
-	payload := confirmPayload(id.ProjectID, actorOf(id), action, args, nonce, expires)
+	payload := confirmPayload(id.ProjectID, id.InstanceID, actorOf(id), action, args, nonce, expires)
 	sig := ed25519.Sign(c.priv, payload)
 	return strings.Join([]string{
 		nonce, strconv.FormatInt(expires, 10),
@@ -137,7 +140,7 @@ func (v *confirmVerifier) verify(id Identity, proof, action, args string, consum
 	if len(v.pub) != ed25519.PublicKeySize {
 		return ErrConfirm
 	}
-	payload := confirmPayload(id.ProjectID, actorOf(id), action, args, parts[0], expires)
+	payload := confirmPayload(id.ProjectID, id.InstanceID, actorOf(id), action, args, parts[0], expires)
 	if !ed25519.Verify(v.pub, payload, sig) {
 		return ErrConfirm
 	}
@@ -158,6 +161,45 @@ func (v *confirmVerifier) verify(id Identity, proof, action, args string, consum
 		v.used[parts[0]] = time.Unix(expires, 0)
 	}
 	return nil
+}
+
+// ToolConfirmArgs is the exact argument string an external confirmer
+// mints a tool proof over: canonical call arguments bound to the full
+// tool definition hash (name, description, schema, cost class, risk,
+// time/output caps) and, for a manifest tool, the full manifest hash.
+// Changing any definition field or the manifest invalidates the proof.
+func ToolConfirmArgs(t Tool, args map[string]string, manifestHash string) string {
+	return CanonicalToolArgs(args) + "\x00tooldef:" + ToolDefinitionHash(t) +
+		"\x00manifest:" + manifestHash
+}
+
+// CommandConfirmArgs binds a command proof to the catalog command
+// definition (name and risk) plus its arguments.
+func CommandConfirmArgs(name, args string) string {
+	risk := ""
+	if cmd, ok := findCommand(name); ok {
+		risk = cmd.Risk
+	}
+	return "command:" + name + "\x00risk:" + risk + "\x00args:" + args
+}
+
+// SharedConfirmArgs binds a shared-promotion proof (and the origin
+// consent proof) to the exact record content being promoted, so
+// editing the record after approval invalidates both proofs.
+func SharedConfirmArgs(rec Record) string {
+	return rec.ID + "\x00content:" + argsHash(rec.ProjectID+"\x00"+rec.InstanceID+"\x00"+
+		rec.Kind+"\x00"+rec.OwnerRef+"\x00"+rec.Text)
+}
+
+// PolicyExportConfirmArgs binds a live-policy-export proof to the
+// export version and the hash of all three owner sections.
+func PolicyExportConfirmArgs(p Policy) string {
+	return "version:" + strconv.FormatInt(p.Version, 10) + "\x00hash:" + PolicyExportHash(p)
+}
+
+// PolicyExportHash is the strong hash of the three owner sections.
+func PolicyExportHash(p Policy) string {
+	return argsHash(p.Rules + "\x00" + p.LearningGuide + "\x00" + p.ReviewGuide)
 }
 
 // SetConfirmationVerifier installs the outside confirmer's public key.

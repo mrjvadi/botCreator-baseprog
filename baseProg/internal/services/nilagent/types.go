@@ -93,6 +93,18 @@ type Policy struct {
 	ReviewGuide   string `json:"persona.review_guide"`
 	Version       int64  `json:"version"`
 	Sample        bool   `json:"sample"` // true until live export is applied
+	// ExportHash and History describe the applied versioned owner
+	// export (server-side only): hash of the three sections and the
+	// append-only history of applied exports, oldest first.
+	ExportHash string               `json:"export_hash,omitempty"`
+	History    []PolicyExportRecord `json:"history,omitempty"`
+}
+
+// PolicyExportRecord is one applied live owner-policy export.
+type PolicyExportRecord struct {
+	Version int64     `json:"version"`
+	Hash    string    `json:"hash"`
+	At      time.Time `json:"at"`
 }
 
 // SamplePrompt is the explicitly labelled sample fixed prompt used in

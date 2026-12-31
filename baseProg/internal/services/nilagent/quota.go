@@ -2,10 +2,35 @@ package nilagent
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"time"
 )
+
+// addChecked adds two non-negative amounts, reporting overflow
+// instead of wrapping. Every quota sum (reserve, settle, legs,
+// usage totals) goes through it: a wrapped negative usage is never
+// recorded (LAW-BASEPROG-NIL-07 round 3).
+func addChecked(a, b int64) (int64, bool) {
+	if a < 0 || b < 0 || a > math.MaxInt64-b {
+		return 0, false
+	}
+	return a + b, true
+}
+
+// sumChecked sums non-negative amounts with overflow detection.
+func sumChecked(values ...int64) (int64, bool) {
+	var total int64
+	for _, v := range values {
+		var ok bool
+		total, ok = addChecked(total, v)
+		if !ok {
+			return 0, false
+		}
+	}
+	return total, true
+}
 
 // Usage is the three separate, never-mixed accounts per project:
 // model token quota, model cost cap, and traffic bytes per leg.
@@ -92,14 +117,27 @@ func (q *quotaLedger) Reserve(project Project, estTokens, estCost, estTraffic in
 	var rTokens, rCost, rTraffic int64
 	for _, r := range q.reserved {
 		if r.projectID == project.ProjectID && !r.settled {
-			rTokens += r.tokens
-			rCost += r.cost
-			rTraffic += r.traffic
+			var ok bool
+			if rTokens, ok = addChecked(rTokens, r.tokens); !ok {
+				return "", ErrQuota
+			}
+			if rCost, ok = addChecked(rCost, r.cost); !ok {
+				return "", ErrQuota
+			}
+			if rTraffic, ok = addChecked(rTraffic, r.traffic); !ok {
+				return "", ErrQuota
+			}
 		}
 	}
-	if u.TokensUsed+rTokens+estTokens > plan.TokenQuota ||
-		u.CostMicroUSD+rCost+estCost > plan.CostCapMicroUSD ||
-		u.TrafficTotal+rTraffic+estTraffic > plan.TrafficBytes {
+	// Overflow-safe headroom check: any sum that would wrap is over
+	// every cap and is refused, never recorded as negative usage.
+	tokTotal, okT := sumChecked(u.TokensUsed, rTokens, estTokens)
+	costTotal, okC := sumChecked(u.CostMicroUSD, rCost, estCost)
+	trafTotal, okB := sumChecked(u.TrafficTotal, rTraffic, estTraffic)
+	if !okT || !okC || !okB ||
+		tokTotal > plan.TokenQuota ||
+		costTotal > plan.CostCapMicroUSD ||
+		trafTotal > plan.TrafficBytes {
 		return "", ErrQuota
 	}
 	q.seq++
@@ -121,11 +159,21 @@ func (q *quotaLedger) Settle(resID string, actualTokens, actualCost int64, legs 
 		return OutboxReport{}, wrapSentinel(ErrBadRequest, "negative token/cost actual")
 	}
 	var requestedBytes int64
+	legsOverflow := false
 	for _, n := range legs {
 		if n < 0 {
 			return OutboxReport{}, wrapSentinel(ErrBadRequest, "negative traffic leg")
 		}
-		requestedBytes += n
+		if !legsOverflow {
+			var ok bool
+			requestedBytes, ok = addChecked(requestedBytes, n)
+			if !ok {
+				// Two MaxInt64 legs must not wrap to a negative
+				// requested total: settle at the cap instead.
+				legsOverflow = true
+				requestedBytes = math.MaxInt64
+			}
+		}
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -145,16 +193,37 @@ func (q *quotaLedger) Settle(resID string, actualTokens, actualCost int64, legs 
 	var otherTokens, otherCost, otherTraffic int64
 	for _, o := range q.reserved {
 		if o.projectID == r.projectID && !o.settled {
-			otherTokens += o.tokens
-			otherCost += o.cost
-			otherTraffic += o.traffic
+			// Saturate on overflow: headroom computation then caps
+			// at zero instead of wrapping negative.
+			if v, ok := addChecked(otherTokens, o.tokens); ok {
+				otherTokens = v
+			} else {
+				otherTokens = math.MaxInt64
+			}
+			if v, ok := addChecked(otherCost, o.cost); ok {
+				otherCost = v
+			} else {
+				otherCost = math.MaxInt64
+			}
+			if v, ok := addChecked(otherTraffic, o.traffic); ok {
+				otherTraffic = v
+			} else {
+				otherTraffic = math.MaxInt64
+			}
 		}
 	}
 	capAt := func(actual, cap, used, other int64) int64 {
-		headroom := cap - used - other
-		if headroom < 0 {
-			headroom = 0
+		// Overflow-safe headroom: used+other saturating past the cap
+		// means zero headroom, never a wrapped positive allowance.
+		headroom := cap
+		if used >= headroom {
+			return 0
 		}
+		headroom -= used
+		if other >= headroom {
+			return 0
+		}
+		headroom -= other
 		if actual > headroom {
 			return headroom
 		}
@@ -163,9 +232,16 @@ func (q *quotaLedger) Settle(resID string, actualTokens, actualCost int64, legs 
 	tokens := capAt(actualTokens, plan.TokenQuota, u.TokensUsed, otherTokens)
 	cost := capAt(actualCost, plan.CostCapMicroUSD, u.CostMicroUSD, otherCost)
 	bytesCap := capAt(requestedBytes, plan.TrafficBytes, u.TrafficTotal, otherTraffic)
-	capped := tokens != actualTokens || cost != actualCost || bytesCap != requestedBytes
-	u.TokensUsed += tokens
-	u.CostMicroUSD += cost
+	capped := legsOverflow || tokens != actualTokens || cost != actualCost || bytesCap != requestedBytes
+	// Usage totals only ever grow by capped, in-headroom amounts, so
+	// they cannot overflow; addChecked is the belt-and-braces guard
+	// and a failed add records nothing negative.
+	if v, ok := addChecked(u.TokensUsed, tokens); ok {
+		u.TokensUsed = v
+	}
+	if v, ok := addChecked(u.CostMicroUSD, cost); ok {
+		u.CostMicroUSD = v
+	}
 	// Traffic legs are capped deterministically in leg-name order.
 	legNames := make([]string, 0, len(legs))
 	for leg := range legs {
@@ -180,9 +256,15 @@ func (q *quotaLedger) Settle(resID string, actualTokens, actualCost int64, legs 
 			n = remaining
 		}
 		remaining -= n
-		u.TrafficByLeg[leg] += n
-		u.TrafficTotal += n
-		traffic += n
+		if v, ok := addChecked(u.TrafficByLeg[leg], n); ok {
+			u.TrafficByLeg[leg] = v
+		}
+		if v, ok := addChecked(u.TrafficTotal, n); ok {
+			u.TrafficTotal = v
+		}
+		if v, ok := addChecked(traffic, n); ok {
+			traffic = v
+		}
 	}
 	q.seq++
 	rep := OutboxReport{

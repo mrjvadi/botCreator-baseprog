@@ -43,6 +43,7 @@ const (
 	HeaderOperator  = "X-Bus-Operator"
 	HeaderRole      = "X-Bus-Role"
 	HeaderScope     = "X-Bus-Scope"
+	HeaderInstance  = "X-Bus-Instance"
 	HeaderSignature = "X-Bus-Signature"
 )
 
@@ -107,11 +108,17 @@ func (s *Signer) NATSOption() nats.Option {
 // Operator/Role/Scope are set only for operator commands minted by
 // the admin panel from its authenticated session; a service-to-service
 // call leaves them empty and is authorized by its edge alone.
+// Instance is the consumer project instance the credential belongs
+// to (LAW-BASEPROG-NIL-03 round 3): nil contract and nil admin calls
+// must carry a non-empty registered instance inside the signed
+// envelope, never in the body, so two instances of one project are
+// separate domains on the bus.
 type Claims struct {
 	Identity string
 	Operator string
 	Role     string
 	Scope    string
+	Instance string
 }
 
 // Sign stamps msg with a fresh signed envelope for subject. The
@@ -149,6 +156,7 @@ func (s *Signer) Sign(msg *nats.Msg, subject string, claims Claims, lifetime tim
 	msg.Header.Set(HeaderOperator, claims.Operator)
 	msg.Header.Set(HeaderRole, claims.Role)
 	msg.Header.Set(HeaderScope, claims.Scope)
+	msg.Header.Set(HeaderInstance, claims.Instance)
 	msg.Header.Set(HeaderSignature, base64.StdEncoding.EncodeToString(sig))
 	return nil
 }
@@ -158,7 +166,7 @@ func canonical(c Claims, subject string, ts, exp int64, nonce string, body []byt
 	fields := []string{
 		"baseprog-bus-v1", c.Identity, subject,
 		strconv.FormatInt(ts, 10), strconv.FormatInt(exp, 10), nonce,
-		c.Operator, c.Role, c.Scope, hex.EncodeToString(sum[:]),
+		c.Operator, c.Role, c.Scope, c.Instance, hex.EncodeToString(sum[:]),
 	}
 	var b strings.Builder
 	for _, field := range fields {
@@ -343,6 +351,7 @@ func (v *Verifier) Verify(msg *nats.Msg, subject string) (Claims, error) {
 		Operator: strings.TrimSpace(h.Get(HeaderOperator)),
 		Role:     strings.TrimSpace(h.Get(HeaderRole)),
 		Scope:    strings.TrimSpace(h.Get(HeaderScope)),
+		Instance: strings.TrimSpace(h.Get(HeaderInstance)),
 	}
 	pub, ok := v.Registry.Keys[claims.Identity]
 	if !ok {
@@ -353,8 +362,8 @@ func (v *Verifier) Verify(msg *nats.Msg, subject string) (Claims, error) {
 	nonce := strings.TrimSpace(h.Get(HeaderNonce))
 	sig, err3 := base64.StdEncoding.DecodeString(h.Get(HeaderSignature))
 	if err1 != nil || err2 != nil || err3 != nil || len(nonce) != 32 ||
-		len(sig) != 64 || len(claims.Identity) > 64 || len(claims.Operator) > 128 ||
-		len(claims.Role) > 32 || len(claims.Scope) > 256 {
+		len(sig) != 64 || len(claims.Identity) > 128 || len(claims.Operator) > 128 ||
+		len(claims.Role) > 32 || len(claims.Scope) > 256 || len(claims.Instance) > 64 {
 		return Claims{}, errors.New("busid: malformed envelope")
 	}
 	if _, err := hex.DecodeString(nonce); err != nil {
@@ -392,7 +401,7 @@ func (v *Verifier) Verify(msg *nats.Msg, subject string) (Claims, error) {
 // and is authorized by the signed caller edge instead.
 var identityBodyFields = []string{
 	"operator", "operator_id", "actor", "identity", "from_service",
-	"caller", "service_identity", "bus_identity", "role",
+	"caller", "service_identity", "bus_identity", "role", "instance_id",
 }
 
 // RejectBodyIdentity rejects a JSON object body carrying any

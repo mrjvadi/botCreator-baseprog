@@ -100,14 +100,14 @@ func (s *Service) RunCommand(id Identity, name, args, confirmProof string, inGro
 	}
 	// Verify (without consuming) before the pre-execution audit so an
 	// audit failure does not burn a valid one-time proof.
-	if err := s.requireConfirm(id, cmd.Risk, name, args, confirmProof, inGroup, false); err != nil {
+	if err := s.requireConfirm(id, cmd.Risk, name, CommandConfirmArgs(name, args), confirmProof, inGroup, false); err != nil {
 		_ = audit("rejected", "confirmation-required-or-invalid")
 		return "", err
 	}
 	if err := audit("started", ""); err != nil {
 		return "", err
 	}
-	if err := s.requireConfirm(id, cmd.Risk, name, args, confirmProof, inGroup, true); err != nil {
+	if err := s.requireConfirm(id, cmd.Risk, name, CommandConfirmArgs(name, args), confirmProof, inGroup, true); err != nil {
 		_ = audit("rejected", "confirmation-replay")
 		return "", err
 	}
@@ -117,7 +117,7 @@ func (s *Service) RunCommand(id Identity, name, args, confirmProof string, inGro
 	case "status":
 		st, _ := s.Status(Identity{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
 			Scopes: map[string]bool{ScopeRead: true}})
-		out = "status: plan=" + st["plan"].(string) + " shadow=true"
+		out = "status: plan=" + st["plan"].(string) + " shadow=true sample_prompt=" + map[bool]string{true: "true", false: "false"}[st["sample_prompt"].(bool)]
 	case "usage":
 		u := s.quota.Usage(Project{ProjectID: id.ProjectID})
 		out = "usage: tokens=" + itoa(u.TokensUsed) + " traffic=" + itoa(u.TrafficTotal)

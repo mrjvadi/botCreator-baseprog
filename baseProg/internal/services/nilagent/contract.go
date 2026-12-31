@@ -94,8 +94,16 @@ func (s *Service) HandleBus(ctx context.Context, id Identity, subject string, bo
 	if scope == "" {
 		return nil, ErrBadRequest
 	}
-	if !id.Has(scope) {
+	if id.InstanceID == "" {
+		// The bus credential/envelope always carries an instance;
+		// an empty instance would merge two instances into one
+		// shared domain (round 3).
 		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
+			Action: subject, Result: "rejected", Reason: "empty-instance", Origin: "bus"})
+		return nil, ErrForbidden
+	}
+	if !id.Has(scope) {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID, Actor: actorOf(id),
 			Action: subject, Result: "rejected", Reason: "scope", Origin: "bus"})
 		return nil, ErrForbidden
 	}
@@ -108,7 +116,7 @@ func (s *Service) HandleBus(ctx context.Context, id Identity, subject string, bo
 	effectful := subject == SubjectChat || strings.HasSuffix(subject, ".put")
 	if effectful {
 		if err := rejectBodyIdentity(body); err != nil {
-			_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
+			_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID, Actor: actorOf(id),
 				Action: subject, Result: "rejected", Reason: "body-identity", Origin: "bus"})
 			return nil, err
 		}

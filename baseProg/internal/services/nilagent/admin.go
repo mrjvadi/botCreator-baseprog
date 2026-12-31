@@ -15,12 +15,20 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 	if !id.Has(ScopeAdmin) {
 		return nil, ErrForbidden
 	}
+	if id.InstanceID == "" {
+		// Admin always targets one project+instance from the signed
+		// credential/envelope, never an empty instance (round 3).
+		return nil, ErrForbidden
+	}
 	if _, err := s.project(id); err != nil {
 		return nil, err
 	}
 	switch action {
 	case "status":
-		return json.Marshal(map[string]any{"service": "nil", "project_id": id.ProjectID, "shadow": true})
+		version, hash, history, live := s.store.livePolicyState(id)
+		return json.Marshal(map[string]any{"service": "nil", "project_id": id.ProjectID,
+			"instance_id": id.InstanceID, "shadow": true, "sample_prompt": !live,
+			"policy_version": version, "policy_hash": hash, "policy_history": history})
 	case "usage":
 		return json.Marshal(s.quota.Usage(Project{ProjectID: id.ProjectID}))
 	case "settings.get":
@@ -28,7 +36,7 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 	case "people", "groups", "knowledge", "learned":
 		kind := map[string]string{"people": "person", "groups": "group",
 			"knowledge": "knowledge", "learned": "learned"}[action]
-		if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
+		if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID, Actor: actorOf(id),
 			Action: "admin.read." + action, Result: "ok", Origin: "admin"}); err != nil {
 			return nil, err
 		}
@@ -58,7 +66,7 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 			return nil, ErrBadRequest
 		}
 		chatID := id
-		chatID.Scopes = map[string]bool{ScopeChat: true}
+		chatID.Scopes = map[string]bool{ScopeChat: true, ScopeAdmin: true}
 		reply, err := s.Chat(ctx, chatID, ChatRequest{RequestID: "admin-try", Text: req.Text})
 		if err != nil {
 			return nil, err
@@ -69,10 +77,27 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 }
 
 // AuditList exposes the project's audit trail to its operator.
-func (s *Service) AuditList(id Identity) []AuditEntry { return s.audit.List(id.ProjectID) }
+// Explicit admin scope and a registered project are required; a
+// scopeless or unregistered identity reads nothing.
+func (s *Service) AuditList(id Identity) []AuditEntry {
+	if !id.Has(ScopeAdmin) {
+		return nil
+	}
+	if _, err := s.project(id); err != nil {
+		return nil
+	}
+	return s.audit.List(id.ProjectID)
+}
 
-// Outbox exposes shadow usage reports (deduction OFF).
+// Outbox exposes shadow usage reports (deduction OFF). Explicit admin
+// scope and a registered project are required.
 func (s *Service) Outbox(id Identity) []OutboxReport {
+	if !id.Has(ScopeAdmin) {
+		return nil
+	}
+	if _, err := s.project(id); err != nil {
+		return nil
+	}
 	s.quota.mu.Lock()
 	defer s.quota.mu.Unlock()
 	return s.quota.outboxFor(id.ProjectID)

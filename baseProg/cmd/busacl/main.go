@@ -69,19 +69,21 @@ func loadProjects(path string) ([]string, error) {
 	var cfgs []struct {
 		ProjectID string   `json:"project_id"`
 		Scopes    []string `json:"scopes"`
+		Instances []string `json:"instances"`
 	}
 	if err := json.Unmarshal(raw, &cfgs); err != nil {
 		return nil, fmt.Errorf("project registry config invalid")
 	}
 	var ids []string
 	for _, c := range cfgs {
-		if c.ProjectID == busid.CreatorBot {
-			continue
-		}
-		if err := busid.RegisterConsumerProject(c.ProjectID, c.Scopes); err != nil {
+		// Creatorbot included: each registered instance gets its own
+		// credential bundle and scope-limited nil ACL (round 3).
+		if err := busid.RegisterConsumerProject(c.ProjectID, c.Scopes, c.Instances); err != nil {
 			return nil, err
 		}
-		ids = append(ids, c.ProjectID)
+		for _, inst := range c.Instances {
+			ids = append(ids, busid.ConsumerIdentity(c.ProjectID, inst))
+		}
 	}
 	return ids, nil
 }
@@ -125,8 +127,8 @@ func keygen(args []string) error {
 		case busid.CreatorBot:
 			return busid.CreatorBot
 		default:
-			if _, isProject := busid.ConsumerProjectScopes(id); isProject {
-				return id // own bundle per consumer project
+			if _, _, isInstance := busid.ConsumerIdentityProject(id); isInstance {
+				return id // own bundle per consumer project instance
 			}
 			return "app"
 		}

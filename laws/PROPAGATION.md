@@ -185,3 +185,13 @@ LAW-BASEPROG-TRAFFIC-15 در سمت baseprog ساخته و تست شد (فقط c
 | خود baseprog و baseprog-admin | اعمال محلی انجام شد | تأیید امضاشده بیرون ایجنت در Chat و دستور و manifest و shared، نرمال‌سازی فهرست هرگز، idempotency اتمیک، دامنه project+instance، sample سمت سرور، cap تسویه و رد منفی، کلید مهر فقط از env با fail تولید، رجیستری پروژه از config با credential و scope و admin پروژه‌محور، یکتایی توکن تلگرام و شناسه پیام، migration کامل با RLS و حد محلی store؛ استفاده واقعی تا P0 دادگاه بسته است |
 | CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید اثبات تأیید بیرونی را از پنل یا کانال دوم صادر کند، config پروژه و credential و scope خودش را ثبت کند، خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد و واگذاری امضاشده را جای Owner بدنه بنشاند؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
 | antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |
+
+## اصلاحیه دور 3 انتقال نیل ایجنت 2026-12-31 (فقط commit محلی و بدون push)
+
+قانون تازه‌ای اضافه نشد؛ LAW-BASEPROG-NIL-02 و 03 و 04 و 05 و 06 و 07 و 08 و 09 و 11 و 13 و 14 اصلاحیه دور 3 گرفتند و جمع 319 خاص و 375 حاکم ماند.
+
+| گیرنده | وضعیت | مدرک و کار باز |
+|---|---|---|
+| خود baseprog و baseprog-admin | اعمال محلی انجام شد | گره اثبات تأیید به project و instance و actor و ابزار و آرگومان و هش کامل manifest، scope صریح PutManifest و PromoteShared و RegisterBot و AuditList و Outbox، ماندگاری نتیجه پیش از audit نهایی، نرمال‌سازی یونیکد فهرست هرگز، instance در credential و envelope و باس و admin و RLS، prompt زنده پس از خروجی مالک، چک سرریز، گیت تغییر URL و kind ارائه‌دهنده، گیت نام و نشانی shared و منع بازنویسی بی‌صدای shared، ACL ثابت scope پروژه creatorbot و خطای ثبت دوباره، ادعای اتمیک توکن تلگرام و نفرستادن دوباره پیام؛ استفاده واقعی تا P0 دادگاه بسته است |
+| CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید اثبات تأیید را با instance و هش کامل manifest صادر کند، credential هر instance و scope ثبت‌شده خودش را بدهد، خروجی نسخه‌دار قوانین مالک با نسخه و هش و گیرنده wallet با dedup روی report_id را بدهد و واگذاری امضاشده را جای Owner بدنه بنشاند؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
+| antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |

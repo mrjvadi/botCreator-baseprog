@@ -43,6 +43,33 @@ var knownIdentities = []string{
 	"platform", "traffic", "admin-panel", "creatorbot",
 	"currency", "news", "movies", "music", "jokes", "fortune",
 	"weather", "dictionary", "translation", "telegram", "cdn", "chart",
+	"nil",
+}
+
+// validRegistryIdentity accepts the built-in identities plus
+// registered consumer project instance identities
+// ("<project>--<instance>") from the nil project registry config.
+func validRegistryIdentity(id string) bool {
+	for _, known := range knownIdentities {
+		if id == known {
+			return true
+		}
+	}
+	parts := strings.Split(id, "--")
+	if len(parts) != 2 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" || len(part) > 64 {
+			return false
+		}
+		for _, r := range part {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 const maxReplayEntries = 200000
@@ -55,6 +82,7 @@ const (
 	headerOperator  = "X-Bus-Operator"
 	headerRole      = "X-Bus-Role"
 	headerScope     = "X-Bus-Scope"
+	headerInstance  = "X-Bus-Instance"
 	headerSignature = "X-Bus-Signature"
 )
 
@@ -111,8 +139,13 @@ func LoadBusIdentity(dir, registryPath string) (*BusIdentity, error) {
 	var reg struct {
 		Keys map[string]string `json:"keys"`
 	}
-	if err := json.Unmarshal(rawReg, &reg); err != nil || len(reg.Keys) != len(knownIdentities) {
+	if err := json.Unmarshal(rawReg, &reg); err != nil || len(reg.Keys) < len(knownIdentities) {
 		return nil, errors.New("bus registry invalid or incomplete")
+	}
+	for id := range reg.Keys {
+		if !validRegistryIdentity(id) {
+			return nil, fmt.Errorf("bus registry has unknown identity %q", id)
+		}
 	}
 	for _, id := range knownIdentities {
 		if _, ok := reg.Keys[id]; !ok {
@@ -175,12 +208,12 @@ func (b *BusIdentity) ConnectOptions(rawURL, caFile string, allowPlaintextLoopba
 	return opts, nil
 }
 
-func canonical(identity, subject string, ts, exp int64, nonce, operator, role, scope string, body []byte) []byte {
+func canonical(identity, subject string, ts, exp int64, nonce, operator, role, scope, instance string, body []byte) []byte {
 	sum := sha256.Sum256(body)
 	fields := []string{
 		"baseprog-bus-v1", identity, subject,
 		strconv.FormatInt(ts, 10), strconv.FormatInt(exp, 10), nonce,
-		operator, role, scope, hex.EncodeToString(sum[:]),
+		operator, role, scope, instance, hex.EncodeToString(sum[:]),
 	}
 	var b strings.Builder
 	for _, field := range fields {
@@ -191,6 +224,13 @@ func canonical(identity, subject string, ts, exp int64, nonce, operator, role, s
 
 // sign stamps msg with the panel's signed delegation envelope.
 func (b *BusIdentity) sign(msg *nats.Msg, subject, operator, role string) error {
+	return b.signScoped(msg, subject, operator, role, subject, "")
+}
+
+// signScoped stamps a delegation with an explicit scope and instance.
+// Nil admin calls use scope "nil.admin:<project>" and the registered
+// instance inside the signed envelope, never in the body.
+func (b *BusIdentity) signScoped(msg *nats.Msg, subject, operator, role, scope, instance string) error {
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return err
@@ -198,7 +238,7 @@ func (b *BusIdentity) sign(msg *nats.Msg, subject, operator, role string) error 
 	now := time.Now().UTC()
 	ts, exp := now.Unix(), now.Add(time.Minute).Unix()
 	nonceHex := hex.EncodeToString(nonce)
-	sig, err := b.kp.Sign(canonical(panelIdentity, subject, ts, exp, nonceHex, operator, role, subject, msg.Data))
+	sig, err := b.kp.Sign(canonical(panelIdentity, subject, ts, exp, nonceHex, operator, role, scope, instance, msg.Data))
 	if err != nil {
 		return err
 	}
@@ -211,7 +251,8 @@ func (b *BusIdentity) sign(msg *nats.Msg, subject, operator, role string) error 
 	msg.Header.Set(headerNonce, nonceHex)
 	msg.Header.Set(headerOperator, operator)
 	msg.Header.Set(headerRole, role)
-	msg.Header.Set(headerScope, subject)
+	msg.Header.Set(headerScope, scope)
+	msg.Header.Set(headerInstance, instance)
 	msg.Header.Set(headerSignature, base64.StdEncoding.EncodeToString(sig))
 	return nil
 }
@@ -235,9 +276,10 @@ func (b *BusIdentity) verify(msg *nats.Msg, subject string) (string, error) {
 	operator := strings.TrimSpace(h.Get(headerOperator))
 	role := strings.TrimSpace(h.Get(headerRole))
 	scope := strings.TrimSpace(h.Get(headerScope))
+	instance := strings.TrimSpace(h.Get(headerInstance))
 	if err1 != nil || err2 != nil || err3 != nil || len(nonce) != 32 ||
 		len(sig) != 64 || len(identity) > 64 || len(operator) > 128 ||
-		len(role) > 32 || len(scope) > 256 {
+		len(role) > 32 || len(scope) > 256 || len(instance) > 64 {
 		return "", errors.New("malformed bus envelope")
 	}
 	if _, err := hex.DecodeString(nonce); err != nil {
@@ -251,7 +293,7 @@ func (b *BusIdentity) verify(msg *nats.Msg, subject string) (string, error) {
 	if err != nil {
 		return "", errors.New("bus registry key invalid")
 	}
-	claims := canonical(identity, subject, ts, exp, nonce, operator, role, scope, msg.Data)
+	claims := canonical(identity, subject, ts, exp, nonce, operator, role, scope, instance, msg.Data)
 	if err := kp.Verify(claims, sig); err != nil {
 		return "", errors.New("bus signature verification failed")
 	}

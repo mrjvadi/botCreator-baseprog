@@ -51,8 +51,8 @@ func IdentityBundle(name string) ([]string, bool) {
 	case CreatorBot:
 		return []string{CreatorBot}, true
 	default:
-		if isConsumerProject(name) {
-			return []string{name}, true
+		if _, _, ok := ConsumerIdentityProject(name); ok {
+			return []string{name}, true // own bundle per project instance
 		}
 		return nil, false
 	}
@@ -64,20 +64,38 @@ func KnownIdentity(id string) bool {
 			return true
 		}
 	}
-	return isConsumerProject(id)
+	_, _, ok := ConsumerIdentityProject(id)
+	return ok
 }
 
-// Consumer project registry (LAW-BASEPROG-NIL-03 round 2): a second or
-// later consumer project is registered from real config with its own
-// credential and explicit nil scopes, never by code change and never
-// by sharing the creatorbot identity. Registration adds the identity,
-// its nil contract edges (only the subjects its scopes allow), its
-// server ACL, and its own credential bundle. The credential seed is
-// held by that project; the public key enters the bus registry and
-// ServerConfig refuses to render without it.
+// ConsumerIdentity is the bus credential identity of one project
+// instance: "<project>--<instance>". Each instance holds its own
+// credential seed; the plain project id is never a nil credential.
+func ConsumerIdentity(projectID, instanceID string) string {
+	return projectID + "--" + instanceID
+}
+
+// Consumer project registry (LAW-BASEPROG-NIL-03 rounds 2-3): a
+// consumer project is registered from real config with explicit nil
+// scopes and explicit instances, never by code change and never by
+// sharing another project's identity. Each instance gets its own
+// credential identity "<project>--<instance>", its nil contract
+// edges (only the subjects its registered scopes allow), its server
+// ACL, and its own credential bundle. This includes creatorbot: its
+// nil scope limit from config is fixed on these edges and the ACL,
+// not only in the handler, and the plain creatorbot identity (kept
+// for its non-nil consumer/traffic edges) has no nil contract edge.
+// The credential seed is held by that instance; the public key
+// enters the bus registry and ServerConfig refuses to render
+// without it.
+type consumerProject struct {
+	scopes    []string
+	instances []string
+}
+
 var (
 	dynMu       sync.RWMutex
-	dynProjects = map[string][]string{} // project id -> nil scopes
+	dynProjects = map[string]consumerProject{} // project id -> scopes+instances
 )
 
 // nilSubjectScopes maps each nil contract subject to its scope.
@@ -103,44 +121,63 @@ func validProjectID(id string) bool {
 	return true
 }
 
-// RegisterConsumerProject registers one config consumer project.
-// Re-registering with the same scopes is idempotent; different scopes
-// or a reserved/service identity is rejected.
-func RegisterConsumerProject(id string, scopes []string) error {
+func cleanStringSet(values []string) []string {
+	seen := map[string]bool{}
+	clean := []string{}
+	for _, v := range values {
+		if !seen[v] {
+			seen[v] = true
+			clean = append(clean, v)
+		}
+	}
+	sort.Strings(clean)
+	return clean
+}
+
+// RegisterConsumerProject registers one config consumer project with
+// its scopes and instances. Re-registering with the same scopes and
+// instances is idempotent; different scopes/instances, a missing
+// instance list, or a reserved/service identity (other than
+// creatorbot, whose nil registration this is) is rejected.
+func RegisterConsumerProject(id string, scopes, instances []string) error {
 	if !validProjectID(id) {
 		return fmt.Errorf("busid: invalid consumer project id %q", id)
 	}
 	for _, known := range Identities {
-		if id == known {
+		if id == known && id != CreatorBot {
 			return fmt.Errorf("busid: consumer project %s collides with a built-in identity", id)
 		}
 	}
 	if len(scopes) == 0 {
 		return fmt.Errorf("busid: consumer project %s needs explicit scopes", id)
 	}
+	if len(instances) == 0 {
+		return fmt.Errorf("busid: consumer project %s needs explicit instances", id)
+	}
 	allowed := map[string]bool{"nil.chat": true, "nil.read": true,
 		"nil.policy": true, "nil.settings": true, "nil.crm": true}
-	clean := []string{}
-	seen := map[string]bool{}
 	for _, sc := range scopes {
 		if !allowed[sc] {
 			return fmt.Errorf("busid: consumer project %s scope %s is not a consumer scope", id, sc)
 		}
-		if !seen[sc] {
-			seen[sc] = true
-			clean = append(clean, sc)
+	}
+	for _, inst := range instances {
+		if !validProjectID(inst) {
+			return fmt.Errorf("busid: consumer project %s instance %q invalid", id, inst)
 		}
 	}
-	sort.Strings(clean)
+	cleanScopes := cleanStringSet(scopes)
+	cleanInstances := cleanStringSet(instances)
 	dynMu.Lock()
 	defer dynMu.Unlock()
 	if existing, ok := dynProjects[id]; ok {
-		if strings.Join(existing, ",") != strings.Join(clean, ",") {
-			return fmt.Errorf("busid: consumer project %s already registered with different scopes", id)
+		if strings.Join(existing.scopes, ",") != strings.Join(cleanScopes, ",") ||
+			strings.Join(existing.instances, ",") != strings.Join(cleanInstances, ",") {
+			return fmt.Errorf("busid: consumer project %s already registered with different scopes or instances", id)
 		}
 		return nil
 	}
-	dynProjects[id] = clean
+	dynProjects[id] = consumerProject{scopes: cleanScopes, instances: cleanInstances}
 	return nil
 }
 
@@ -148,18 +185,44 @@ func RegisterConsumerProject(id string, scopes []string) error {
 func ConsumerProjectScopes(id string) ([]string, bool) {
 	dynMu.RLock()
 	defer dynMu.RUnlock()
-	scopes, ok := dynProjects[id]
-	return append([]string(nil), scopes...), ok
+	proj, ok := dynProjects[id]
+	return append([]string(nil), proj.scopes...), ok
+}
+
+// ConsumerProjectInstances returns the registered instances of a project.
+func ConsumerProjectInstances(id string) ([]string, bool) {
+	dynMu.RLock()
+	defer dynMu.RUnlock()
+	proj, ok := dynProjects[id]
+	return append([]string(nil), proj.instances...), ok
+}
+
+// ConsumerIdentityProject maps a bus credential identity back to its
+// registered project+instance. Only an exact registered
+// "<project>--<instance>" identity matches.
+func ConsumerIdentityProject(identity string) (string, string, bool) {
+	dynMu.RLock()
+	defer dynMu.RUnlock()
+	for projectID, proj := range dynProjects {
+		for _, inst := range proj.instances {
+			if ConsumerIdentity(projectID, inst) == identity {
+				return projectID, inst, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // IdentitiesList is every identity that may hold a credential: the
-// built-in set plus registered consumer projects.
+// built-in set plus each registered consumer project instance.
 func IdentitiesList() []string {
 	dynMu.RLock()
 	defer dynMu.RUnlock()
 	out := append([]string(nil), Identities...)
-	for id := range dynProjects {
-		out = append(out, id)
+	for projectID, proj := range dynProjects {
+		for _, inst := range proj.instances {
+			out = append(out, ConsumerIdentity(projectID, inst))
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -173,8 +236,11 @@ func isConsumerProject(id string) bool {
 }
 
 // EdgesList is the full edge map including registered consumer
-// projects: each may request only the nil contract subjects its
-// registered scopes allow, never nil admin or internal surfaces.
+// project instances: each instance identity may request only the nil
+// contract subjects its project's registered scopes allow, never nil
+// admin or internal surfaces. The plain creatorbot identity gets no
+// nil edge here or in buildEdges, so its config scope limit holds on
+// the fixed edges and ACL.
 func EdgesList() []Edge {
 	out := append([]Edge(nil), Edges...)
 	dynMu.RLock()
@@ -185,14 +251,18 @@ func EdgesList() []Edge {
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
+		proj := dynProjects[id]
 		scopeSet := map[string]bool{}
-		for _, sc := range dynProjects[id] {
+		for _, sc := range proj.scopes {
 			scopeSet[sc] = true
 		}
-		for subject, scope := range nilSubjectScopes {
-			if scopeSet[scope] {
-				out = append(out, req(id, "nil", subject, "medium",
-					"body<=1MiB, own credential + registered scope + quota + traffic attribution"))
+		for _, inst := range proj.instances {
+			identity := ConsumerIdentity(id, inst)
+			for subject, scope := range nilSubjectScopes {
+				if scopeSet[scope] {
+					out = append(out, req(identity, "nil", subject, "medium",
+						"body<=1MiB, own instance credential + registered scope + quota + traffic attribution"))
+				}
 			}
 		}
 	}
@@ -372,7 +442,13 @@ func buildEdges() []Edge {
 			"body<=64KiB, timeout=5s, signed reply required, dedup by report_id"))
 	}
 	// Consumer project -> public surface only, with API key on top.
+	// Nil is excluded: nil contract edges exist only per registered
+	// project instance with its config scopes (EdgesList), so the
+	// plain creatorbot identity cannot reach nil beyond its config.
 	for _, svc := range Services {
+		if svc == "nil" {
+			continue
+		}
 		for _, ep := range PublicEndpoints[svc] {
 			edges = append(edges, req(CreatorBot, svc, "svc.v1."+svc+"."+ep, "medium",
 				"body<=1MiB, API key + scope + quota + traffic attribution"))

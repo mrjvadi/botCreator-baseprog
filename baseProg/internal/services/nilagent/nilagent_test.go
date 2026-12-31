@@ -31,7 +31,7 @@ func setup(t *testing.T) (*Service, Identity, Identity) {
 		t.Fatal(err)
 	}
 	all := map[string]bool{ScopeChat: true, ScopeRead: true, ScopePolicy: true, ScopeSettings: true, ScopeAdmin: true, ScopeCRM: true}
-	return svc, Identity{ProjectID: "proj-a", Scopes: all}, Identity{ProjectID: "proj-b", Scopes: all}
+	return svc, Identity{ProjectID: "proj-a", InstanceID: "inst-1", Scopes: all}, Identity{ProjectID: "proj-b", InstanceID: "inst-1", Scopes: all}
 }
 
 func TestChatAndIdempotencyNoDoubleCount(t *testing.T) {
@@ -58,9 +58,10 @@ func TestTwoProjectIsolationMemoryKnowledgeCRM(t *testing.T) {
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "memory", ID: "m1", Text: "secret-a"})
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k1", Text: "private-a"})
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k2", Text: "shared public note"})
+	k2rec, _ := svc.store.GetRecord(a, "knowledge", "k2")
 	if err := svc.PromoteShared(a, "k2",
-		testConfirmer.Mint(a, "knowledge.share", "k2"),
-		testConfirmer.Mint(a, "knowledge.share.consent", "k2")); err != nil {
+		testConfirmer.Mint(a, "knowledge.share", SharedConfirmArgs(k2rec)),
+		testConfirmer.Mint(a, "knowledge.share.consent", SharedConfirmArgs(k2rec))); err != nil {
 		t.Fatal(err)
 	}
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k3", Text: "legacy", Quarantine: true})
@@ -145,7 +146,7 @@ func TestQuotaZeroClosedUnknownPlanAndReserve(t *testing.T) {
 	if _, err := svc.RegisterProject("proj-closed", "o", "closed"); err != nil {
 		t.Fatal(err)
 	}
-	closed := Identity{ProjectID: "proj-closed", Scopes: map[string]bool{ScopeChat: true}}
+	closed := Identity{ProjectID: "proj-closed", InstanceID: "inst-1", Scopes: map[string]bool{ScopeChat: true}}
 	if _, err := svc.Chat(context.Background(), closed, ChatRequest{RequestID: "r", Text: "hi"}); !errors.Is(err, ErrQuota) {
 		t.Fatalf("0 quota means closed, not unlimited: %v", err)
 	}
@@ -211,7 +212,7 @@ func TestNeverListCatalogAndConfirmation(t *testing.T) {
 	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", "", false); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("change without external proof: %v", err)
 	}
-	proof := testConfirmer.Mint(a, "settings.toggle_tool", "fake_echo")
+	proof := testConfirmer.Mint(a, "settings.toggle_tool", CommandConfirmArgs("settings.toggle_tool", "fake_echo"))
 	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", proof, false); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +223,7 @@ func TestNeverListCatalogAndConfirmation(t *testing.T) {
 	if _, err := svc.RunCommand(a, "project.suspend", "", "", false); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("sensitive without external proof: %v", err)
 	}
-	sproof := testConfirmer.Mint(a, "project.suspend", "")
+	sproof := testConfirmer.Mint(a, "project.suspend", CommandConfirmArgs("project.suspend", ""))
 	if _, err := svc.RunCommand(a, "project.suspend", "", sproof, true); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("sensitive in group: %v", err)
 	}

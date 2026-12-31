@@ -14,6 +14,7 @@ import (
 type Service struct {
 	mu        sync.Mutex
 	projects  map[string]Project
+	configs   map[string]ProjectConfig // registered config per project (conflict detection)
 	manifests map[string]Manifest
 	store     *store
 	quota     *quotaLedger
@@ -32,8 +33,9 @@ func New(model ModelClient, sealKey []byte) *Service {
 		model = &FakeModel{}
 	}
 	return &Service{
-		projects: map[string]Project{}, manifests: map[string]Manifest{},
-		store: newStore(), quota: newQuotaLedger(),
+		projects: map[string]Project{}, configs: map[string]ProjectConfig{},
+		manifests: map[string]Manifest{},
+		store:     newStore(), quota: newQuotaLedger(),
 		providers: newProviderStore(sealKey), audit: &auditLog{},
 		queue: newJobQueue(), model: model, confirms: &confirmVerifier{},
 		idem: map[string]*idemCall{},
@@ -63,6 +65,12 @@ func (s *Service) RegisterProject(projectID, owner, plan string) (Project, error
 }
 
 func (s *Service) project(id Identity) (Project, error) {
+	if id.InstanceID == "" {
+		// Identity always carries an instance from the credential/
+		// envelope; an empty instance would merge instances into one
+		// shared domain and never reaches any service path (round 3).
+		return Project{}, ErrForbidden
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.projects[id.ProjectID]
@@ -91,6 +99,12 @@ func (s *Service) SuspendProject(projectID string, suspended bool) {
 // manifest hash, marks it approved; without a valid proof the manifest
 // is stored unapproved and its tools do not exist for the model.
 func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Manifest, error) {
+	if !id.Has(ScopeAdmin) {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: "manifest.put", Result: "rejected",
+			Reason: "scope", Origin: "admin"})
+		return Manifest{}, ErrForbidden
+	}
 	if m.ProjectID != "" && m.ProjectID != id.ProjectID {
 		return Manifest{}, ErrBodyIdentity
 	}
@@ -131,17 +145,33 @@ func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Man
 	return m, nil
 }
 
-// personalDataGate rejects knowledge that looks like personal data from
-// shared promotion: owner reference, email, phone-like digit runs, or
-// a telegram-style handle.
+// personalDataGate rejects knowledge that looks like personal data
+// from shared promotion: owner reference, email, phone-like digit
+// runs, a telegram-style handle, a person's name, or a street
+// address (LAW-BASEPROG-NIL-04 round 3). Shared knowledge is general
+// knowledge only; anything naming or locating a person stays private.
+// The gate is deliberately fail-closed on name/address shapes.
 var (
 	emailLike = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
 	phoneLike = regexp.MustCompile(`(\+?\d[\d\s-]{7,}\d)`)
+	// "customer Ali Rezaei", "Mr. Smith", "نام: علی" style name mentions.
+	nameLike  = regexp.MustCompile(`(?i:\b(customer|client|mr|mrs|ms|miss|dr)\.?)\s+\p{Lu}\p{Ll}+(\s+\p{Lu}\p{Ll}+)?`)
+	nameLabel = regexp.MustCompile(`(?i)\b(name|نام|نام خانوادگی)\s*[:：]`)
+	// "lives in Tehran street 12", "address: ...", "خیابان ... پلاک 12".
+	addressLike = regexp.MustCompile(`(?i)(\b(lives?|living|resides?|address|postal|zip)\b|\b(street|avenue|road|alley|boulevard|st\.|ave\.)\s+\d|\d+\s+\p{L}+\s+(street|avenue|road|alley|boulevard)\b)`)
+	addressFa   = regexp.MustCompile(`(خیابان|کوچه|پلاک|نشانی|آدرس|محله|شهرک)`)
+	// Two consecutive capitalized words mid-sentence look like a
+	// person's name (e.g. "Ali Rezaei").
+	capitalName = regexp.MustCompile(`\b\p{Lu}\p{Ll}+\s+\p{Lu}\p{Ll}+\b`)
 )
 
 func personalDataGate(rec Record) error {
-	if rec.OwnerRef != "" || emailLike.MatchString(rec.Text) ||
-		phoneLike.MatchString(rec.Text) || strings.Contains(rec.Text, "@") {
+	text := rec.Text
+	if rec.OwnerRef != "" || emailLike.MatchString(text) ||
+		phoneLike.MatchString(text) || strings.Contains(text, "@") ||
+		nameLike.MatchString(text) || nameLabel.MatchString(text) ||
+		addressLike.MatchString(text) || addressFa.MatchString(text) ||
+		capitalName.MatchString(text) {
 		return wrapSentinel(ErrForbidden, "personal data cannot be promoted to shared knowledge")
 	}
 	return nil
@@ -153,6 +183,12 @@ func personalDataGate(rec Record) error {
 // proof from the origin project, and an audit record. A write flag
 // alone never shares (PutRecord forces Shared=false).
 func (s *Service) PromoteShared(id Identity, recID, confirmProof, consentProof string) error {
+	if !id.Has(ScopeAdmin) {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: "knowledge.share", Target: recID,
+			Result: "rejected", Reason: "scope", Origin: "admin"})
+		return ErrForbidden
+	}
 	audit := func(result, reason string) error {
 		return s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
 			Actor: actorOf(id), Action: "knowledge.share", Target: recID,
@@ -171,21 +207,21 @@ func (s *Service) PromoteShared(id Identity, recID, confirmProof, consentProof s
 		_ = audit("rejected", "personal-data-gate")
 		return err
 	}
-	if err := s.confirms.verify(id, confirmProof, "knowledge.share", recID, false); err != nil {
+	if err := s.confirms.verify(id, confirmProof, "knowledge.share", SharedConfirmArgs(rec), false); err != nil {
 		_ = audit("rejected", "confirmation-invalid")
 		return err
 	}
-	if err := s.confirms.verify(id, consentProof, "knowledge.share.consent", recID, false); err != nil {
+	if err := s.confirms.verify(id, consentProof, "knowledge.share.consent", SharedConfirmArgs(rec), false); err != nil {
 		_ = audit("rejected", "origin-consent-invalid")
 		return err
 	}
 	if err := audit("started", ""); err != nil {
 		return err
 	}
-	if err := s.confirms.verify(id, confirmProof, "knowledge.share", recID, true); err != nil {
+	if err := s.confirms.verify(id, confirmProof, "knowledge.share", SharedConfirmArgs(rec), true); err != nil {
 		return err
 	}
-	if err := s.confirms.verify(id, consentProof, "knowledge.share.consent", recID, true); err != nil {
+	if err := s.confirms.verify(id, consentProof, "knowledge.share.consent", SharedConfirmArgs(rec), true); err != nil {
 		return err
 	}
 	s.store.mu.Lock()
@@ -194,6 +230,85 @@ func (s *Service) PromoteShared(id Identity, recID, confirmProof, consentProof s
 	cur.Shared = true
 	s.store.records[k] = cur
 	s.store.mu.Unlock()
+	return audit("ok", "")
+}
+
+// UpdateSharedRecord is the only way to change a shared record:
+// explicit admin scope, personal-data gate on the new content, signed
+// external confirmation and origin consent bound to the new content,
+// and audit before/after. The record stays shared; a plain PutRecord
+// rewrite of a shared record is refused in the store.
+func (s *Service) UpdateSharedRecord(id Identity, rec Record, confirmProof, consentProof string) error {
+	return s.changeShared(id, rec, true, confirmProof, consentProof)
+}
+
+// UnshareRecord is the only way a record leaves shared scope:
+// explicit admin scope, signed external confirmation and origin
+// consent bound to the record, and audit before/after. It never
+// happens silently as a side effect of a rewrite.
+func (s *Service) UnshareRecord(id Identity, recID, confirmProof, consentProof string) error {
+	if !id.Has(ScopeAdmin) {
+		return ErrForbidden
+	}
+	cur, err := s.store.GetRecord(id, "knowledge", recID)
+	if err != nil || cur.ProjectID != id.ProjectID || cur.InstanceID != id.InstanceID || !cur.Shared {
+		return ErrNotFound
+	}
+	return s.changeShared(id, cur, false, confirmProof, consentProof)
+}
+
+func (s *Service) changeShared(id Identity, rec Record, stayShared bool, confirmProof, consentProof string) error {
+	action := "knowledge.share.update"
+	if !stayShared {
+		action = "knowledge.unshare"
+	}
+	audit := func(result, reason string) error {
+		return s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: action, Target: rec.ID,
+			Result: result, Reason: reason, Origin: "admin"})
+	}
+	if !id.Has(ScopeAdmin) {
+		_ = audit("rejected", "scope")
+		return ErrForbidden
+	}
+	if _, err := s.project(id); err != nil {
+		_ = audit("rejected", "unregistered-project")
+		return err
+	}
+	cur, err := s.store.GetRecord(id, "knowledge", rec.ID)
+	if err != nil || cur.ProjectID != id.ProjectID || cur.InstanceID != id.InstanceID || !cur.Shared {
+		_ = audit("rejected", "not-own-shared-knowledge")
+		return ErrNotFound
+	}
+	rec.ProjectID = id.ProjectID
+	rec.InstanceID = id.InstanceID
+	rec.Kind = "knowledge"
+	if stayShared {
+		if err := personalDataGate(rec); err != nil {
+			_ = audit("rejected", "personal-data-gate")
+			return err
+		}
+	}
+	if err := s.confirms.verify(id, confirmProof, action, SharedConfirmArgs(rec), false); err != nil {
+		_ = audit("rejected", "confirmation-invalid")
+		return err
+	}
+	if err := s.confirms.verify(id, consentProof, action+".consent", SharedConfirmArgs(rec), false); err != nil {
+		_ = audit("rejected", "origin-consent-invalid")
+		return err
+	}
+	if err := audit("started", ""); err != nil {
+		return err
+	}
+	if err := s.confirms.verify(id, confirmProof, action, SharedConfirmArgs(rec), true); err != nil {
+		return err
+	}
+	if err := s.confirms.verify(id, consentProof, action+".consent", SharedConfirmArgs(rec), true); err != nil {
+		return err
+	}
+	rec.Shared = stayShared
+	rec.CreatedAt = cur.CreatedAt
+	s.store.putRecordGated(rec)
 	return audit("ok", "")
 }
 
@@ -207,8 +322,20 @@ func (s *Service) ApplyLivePolicyExport(id Identity, p Policy, proof string) (Po
 	if _, err := s.project(id); err != nil {
 		return Policy{}, err
 	}
-	exportHash := argsHash(p.Rules + "\x00" + p.LearningGuide + "\x00" + p.ReviewGuide)
-	if err := s.confirms.verify(id, proof, "policy.live-export", exportHash, false); err != nil {
+	// Versioned export contract: positive strictly-increasing version,
+	// non-empty owner rules, and a section hash that matches the
+	// content when the export carries one. A stale or inconsistent
+	// export is rejected before any proof is consumed.
+	if p.Version <= 0 || strings.TrimSpace(p.Rules) == "" {
+		return Policy{}, wrapSentinel(ErrBadRequest, "live policy export needs version and owner rules")
+	}
+	if p.ExportHash != "" && p.ExportHash != PolicyExportHash(p) {
+		return Policy{}, wrapSentinel(ErrBadRequest, "live policy export hash mismatch")
+	}
+	if version, _, _, live := s.store.livePolicyState(id); live && p.Version <= version {
+		return Policy{}, wrapSentinel(ErrVersion, "stale live policy export version")
+	}
+	if err := s.confirms.verify(id, proof, "policy.live-export", PolicyExportConfirmArgs(p), false); err != nil {
 		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
 			Actor: actorOf(id), Action: "policy.live-export", Result: "rejected",
 			Reason: "confirmation-invalid", Origin: "admin"})
@@ -218,10 +345,16 @@ func (s *Service) ApplyLivePolicyExport(id Identity, p Policy, proof string) (Po
 		Actor: actorOf(id), Action: "policy.live-export", Result: "started", Origin: "admin"}); err != nil {
 		return Policy{}, err
 	}
-	if err := s.confirms.verify(id, proof, "policy.live-export", exportHash, true); err != nil {
+	if err := s.confirms.verify(id, proof, "policy.live-export", PolicyExportConfirmArgs(p), true); err != nil {
 		return Policy{}, err
 	}
-	out := s.store.applyLivePolicy(id, p)
+	out, err := s.store.applyLivePolicy(id, p)
+	if err != nil {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: "policy.live-export", Result: "rejected",
+			Reason: "stale-or-inconsistent-export", Origin: "admin"})
+		return Policy{}, err
+	}
 	if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
 		Actor: actorOf(id), Action: "policy.live-export", Result: "ok", Origin: "admin"}); err != nil {
 		return Policy{}, err
@@ -239,6 +372,11 @@ type ProjectConfig struct {
 	Owner     string   `json:"owner"`
 	Plan      string   `json:"plan"`
 	Scopes    []string `json:"scopes"`
+	// Instances are the project's instance ids. Each instance gets
+	// its own bus credential identity (project--instance) and the
+	// signed envelope carries the instance; a config without
+	// instances is incomplete and rejected (round 3).
+	Instances []string `json:"instances"`
 }
 
 var consumerScopes = map[string]bool{
@@ -274,6 +412,16 @@ func ParseProjectConfigs(raw []byte) ([]ProjectConfig, error) {
 				return nil, wrapSentinel(ErrBadRequest, "project %s scope %s not a consumer scope", c.ProjectID, sc)
 			}
 		}
+		if len(c.Instances) == 0 {
+			return nil, wrapSentinel(ErrBadRequest, "project %s needs explicit instances", c.ProjectID)
+		}
+		seenInst := map[string]bool{}
+		for _, inst := range c.Instances {
+			if !validID(inst) || seenInst[inst] {
+				return nil, wrapSentinel(ErrBadRequest, "project %s instance %q invalid or duplicate", c.ProjectID, inst)
+			}
+			seenInst[inst] = true
+		}
 	}
 	return cfgs, nil
 }
@@ -283,16 +431,86 @@ func ParseProjectConfigs(raw []byte) ([]ProjectConfig, error) {
 // config, never by code change.
 func DefaultProjectConfigs() []ProjectConfig {
 	return []ProjectConfig{{ProjectID: "creatorbot", Owner: "owner", Plan: "pro",
-		Scopes: []string{ScopeChat, ScopeRead, ScopePolicy, ScopeSettings, ScopeCRM}}}
+		Scopes:    []string{ScopeChat, ScopeRead, ScopePolicy, ScopeSettings, ScopeCRM},
+		Instances: []string{"main"}}}
 }
 
 // RegisterProjectConfig registers one config project in the service.
+// Re-registering the identical config is idempotent; re-registering
+// with a different owner, plan, scope set, or instance set is an
+// explicit conflict error with an audit record, never silently
+// ignored (LAW-BASEPROG-NIL-03/08 round 3).
 func (s *Service) RegisterProjectConfig(c ProjectConfig) error {
-	_, err := s.RegisterProject(c.ProjectID, c.Owner, c.Plan)
-	if err == ErrVersion {
-		return nil // already registered with the same id
+	if !validID(c.ProjectID) || c.Owner == "" {
+		return ErrBadRequest
 	}
-	return err
+	if _, ok := Plans[c.Plan]; !ok {
+		return ErrUnknownPlan
+	}
+	if len(c.Instances) == 0 {
+		return wrapSentinel(ErrBadRequest, "project %s needs explicit instances", c.ProjectID)
+	}
+	s.mu.Lock()
+	if existing, ok := s.configs[c.ProjectID]; ok {
+		same := existing.Owner == c.Owner && existing.Plan == c.Plan &&
+			sameStringSet(existing.Scopes, c.Scopes) &&
+			sameStringSet(existing.Instances, c.Instances)
+		s.mu.Unlock()
+		if same {
+			return nil
+		}
+		_ = s.audit.Append(AuditEntry{ProjectID: c.ProjectID, Actor: "registry",
+			Action: "project.register", Result: "rejected",
+			Reason: "config-conflict", Origin: "admin"})
+		return wrapSentinel(ErrVersion, "project %s already registered with different config", c.ProjectID)
+	}
+	if _, exists := s.projects[c.ProjectID]; exists {
+		// Registered outside config (direct RegisterProject): adopting
+		// it into config with a different owner/plan is a conflict.
+		p := s.projects[c.ProjectID]
+		if p.Owner != c.Owner || p.Plan != c.Plan {
+			s.mu.Unlock()
+			_ = s.audit.Append(AuditEntry{ProjectID: c.ProjectID, Actor: "registry",
+				Action: "project.register", Result: "rejected",
+				Reason: "config-conflict", Origin: "admin"})
+			return wrapSentinel(ErrVersion, "project %s already registered with different config", c.ProjectID)
+		}
+		s.configs[c.ProjectID] = c
+		s.mu.Unlock()
+		return nil
+	}
+	s.projects[c.ProjectID] = Project{ProjectID: c.ProjectID, Owner: c.Owner,
+		Plan: c.Plan, CreatedAt: time.Now().UTC()}
+	s.configs[c.ProjectID] = c
+	s.mu.Unlock()
+	return s.audit.Append(AuditEntry{ProjectID: c.ProjectID, Actor: "registry",
+		Action: "project.register", Result: "ok", Origin: "admin"})
+}
+
+func sameStringSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	set := map[string]bool{}
+	for _, v := range a {
+		set[v] = true
+	}
+	for _, v := range b {
+		if !set[v] {
+			return false
+		}
+	}
+	return true
+}
+
+// ProjectInstances returns the registered instance ids of a project.
+func (s *Service) ProjectInstances(projectID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.configs[projectID]; ok {
+		return append([]string(nil), c.Instances...)
+	}
+	return nil
 }
 
 // AdminProjectFromScopes resolves the admin target project only from
@@ -342,11 +560,23 @@ func (s *Service) toolsFor(id Identity) []Tool {
 	return out
 }
 
-func (s *Service) findTool(id Identity, name string) (Tool, bool) {
+// findTool returns the tool and, for a manifest tool, the full
+// manifest hash the confirmation proof must be bound to ("" for a
+// general catalog tool, whose definition hash still binds the proof).
+func (s *Service) findTool(id Identity, name string) (Tool, string, bool) {
 	for _, t := range s.toolsFor(id) {
 		if t.Name == name {
-			return t, true
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if m, ok := s.manifests[id.ProjectID]; ok && m.Approved {
+				for _, mt := range m.Tools {
+					if mt.Name == name {
+						return t, m.Hash, true
+					}
+				}
+			}
+			return t, "", true
 		}
 	}
-	return Tool{}, false
+	return Tool{}, "", false
 }
