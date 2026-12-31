@@ -1235,7 +1235,7 @@
       "title": "شکل نماد کانونیک و ترتیب منابع",
       "title_fa": "شکل نماد کانونیک و ترتیب منابع",
       "title_en": "",
-      "keywords": "اسلاگ، ترتیب اولویت، اعتبارسنجی نماد، ادعای اتمیک کلید خام، نسخه اجباری | slug, source order, symbol validation, atomic raw key claim, mandatory version",
+      "keywords": "اسلاگ، ترتیب اولویت، اعتبارسنجی نماد، ادعای اتمیک کلید خام، نسخه اجباری، سفر ویرایش پنل، حمل نسخه پنل | slug, source order, symbol validation, atomic raw key claim, mandatory version, panel edit journey, panel carries version",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1295,7 +1295,7 @@
       "title": "رجیستری منابع و خاموش/روشن کردن با config",
       "title_fa": "رجیستری منابع و خاموش/روشن کردن با config",
       "title_en": "",
-      "keywords": "رجیستری منبع، غیرفعال کردن منبع | provider registry, disable source",
+      "keywords": "رجیستری منبع، غیرفعال کردن منبع، seed خراب، seed گمشده، سند دوم yaml، اعتبارسنجی scheme منبع، سقف هزینه quota | provider registry, disable source, fatal seed, missing seed, second yaml document, source scheme validation, quota cap",
       "status": "approved",
       "source": "LAWS.md"
     },

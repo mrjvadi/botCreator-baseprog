@@ -859,6 +859,13 @@
   // ================= currency symbol catalog (full CRUD) =================
   let symbolsCache = [];   // last /api/currency/symbols summary list
   let editingSymbol = null; // null while creating a new symbol, else the id being edited
+  let editingVersion = null; // version of the record openSymbolEditor read; null while creating.
+                             // Update version is mandatory for a versioned record
+                             // (LAW-BASEPROG-CURRENCY-04 round 2/3): the edit payload
+                             // must carry exactly this version, and it is refreshed
+                             // by re-reading the record after every successful save
+                             // so a second consecutive edit is not rejected as stale.
+                             // A legacy record reads version 0 and sends 0 once.
 
   async function loadSymbolsTable() {
     try {
@@ -939,16 +946,21 @@
       language: row.querySelector('.sym-alias-lang').value.trim(),
       labels: row.querySelector('.sym-alias-labels').value.split(',').map(s => s.trim()).filter(Boolean),
     })).filter(a => a.language || a.labels.length);
-    return {
+    const rec = {
       symbol: $('symEditId').value.trim(),
       aggregate: $('symEditAggregate').value,
       default_currency: $('symEditDefaultCurrency').value.trim(),
       sources, aliases,
     };
+    // Edit payloads carry the version that was read (0 for a legacy
+    // record); a fresh create sends no version at all.
+    if (editingSymbol !== null) rec.version = editingVersion ?? 0;
+    return rec;
   }
 
   function openSymbolEditor(rec) {
     editingSymbol = rec ? rec.symbol : null;
+    editingVersion = rec ? (rec.version || 0) : null;
     $('symEditorTitle').textContent = rec ? `ویرایشِ ${rec.symbol}` : 'نمادِ جدید';
     $('symEditId').value = rec ? rec.symbol : '';
     $('symEditId').disabled = !!rec; // id is the Redis key — not editable after creation
@@ -991,6 +1003,16 @@
         await api('/api/currency/symbols', { method: 'POST', body: JSON.stringify(rec) });
         showToast(`${rec.symbol} ساخته شد — همین الان فعاله`, 'success');
       }
+      // The write response carries no version, so re-read the saved
+      // record and refresh editingVersion: a second consecutive edit
+      // must send the fresh version, not the now-stale one. A failed
+      // re-read does not undo the successful save; reopening the
+      // editor re-reads the record anyway.
+      const fresh = await api('/api/currency/symbol?symbol=' + encodeURIComponent(rec.symbol)).catch(() => null);
+      if (fresh) {
+        editingSymbol = fresh.symbol;
+        editingVersion = fresh.version || 0;
+      }
       $('symEditor').hidden = true;
       loadSymbolsTable();
     } catch (e) {
@@ -1006,6 +1028,8 @@
     try {
       await api('/api/currency/symbol?symbol=' + encodeURIComponent(editingSymbol), { method: 'DELETE', body: JSON.stringify({ reason }) });
       showToast(`${editingSymbol} حذف شد`, 'success');
+      editingSymbol = null;
+      editingVersion = null;
       $('symEditor').hidden = true;
       loadSymbolsTable();
     } catch (e) {
