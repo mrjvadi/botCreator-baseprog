@@ -8,16 +8,17 @@ import (
 	"time"
 )
 
-// A2-P1-02: weak operator-chosen keys are rejected; generated keys
-// pass the gate and are unique.
+// A2-P1-02 round 5: a manual customer key is forbidden in any
+// shape; only server generation creates a key, and generated keys
+// are unique bp_ values.
 func TestWeakCustomerKeyRejectedAndGeneratedKeyStrong(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 	ctx := context.Background()
-	for _, weak := range []string{"", "short", "password123456789012345678901234",
+	for _, weak := range []string{"short", "password123456789012345678901234",
 		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "change-me-X9kQ2mZ7pL4vN8wR3tY6sD1f"} {
-		if _, err := s.CreateV2(ctx, CreateInput{Key: weak, Owner: "proj-a",
-			Plan: "free", Scopes: []string{"news"}}); err == nil {
-			t.Fatalf("weak key %q accepted", weak)
+		if _, _, err := s.CreateV2(ctx, CreateInput{Key: weak, Owner: "proj-a",
+			Plan: "free", Scopes: []string{"news"}}); !errors.Is(err, ErrManualKeyForbidden) {
+			t.Fatalf("manual key %q err=%v, want ErrManualKeyForbidden", weak, err)
 		}
 	}
 	k1, err := GenerateKey()
@@ -25,22 +26,31 @@ func TestWeakCustomerKeyRejectedAndGeneratedKeyStrong(t *testing.T) {
 		t.Fatal(err)
 	}
 	k2, _ := GenerateKey()
-	if k1 == k2 || !strings.HasPrefix(k1, "bp_") || ValidateCustomerKey(k1) != nil {
+	if k1 == k2 || !strings.HasPrefix(k1, "bp_") {
 		t.Fatalf("generated keys weak or repeated: %q %q", k1, k2)
 	}
-	if _, err := s.CreateV2(ctx, CreateInput{Key: k1, Owner: "proj-a",
-		Plan: "free", Scopes: []string{"news"}}); err != nil {
-		t.Fatalf("generated key rejected: %v", err)
+	// Even a generated-looking value supplied manually is forbidden:
+	// generation happens inside the store, not by the caller.
+	if _, _, err := s.CreateV2(ctx, CreateInput{Key: k1, Owner: "proj-a",
+		Plan: "free", Scopes: []string{"news"}}); !errors.Is(err, ErrManualKeyForbidden) {
+		t.Fatalf("manual generated-looking key err=%v, want ErrManualKeyForbidden", err)
+	}
+	rec, generated, err := s.CreateV2(ctx, CreateInput{Owner: "proj-a",
+		Plan: "free", Scopes: []string{"news"}})
+	if err != nil || !strings.HasPrefix(generated, "bp_") || rec.KeyID != HashID(generated) {
+		t.Fatalf("server-generated create rec=%+v err=%v", rec, err)
+	}
+	if _, ok := s.LookupIdentity(generated); !ok {
+		t.Fatal("server-generated key does not resolve")
 	}
 }
 
-// A2-P1-12: rotating a revoked key must not resurrect it, and the
-// destination key must not be created.
+// A2-P1-12: rotating a revoked key must not resurrect it, and no
+// destination key is created.
 func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 	ctx := context.Background()
-	old := "rot-revoked-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
-	rec, err := s.CreateV2(ctx, CreateInput{Key: old, Owner: "proj-a",
+	rec, old, err := s.CreateV2(ctx, CreateInput{Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
 		t.Fatal(err)
@@ -48,12 +58,12 @@ func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 	if _, err := s.RevokeByID(ctx, rec.KeyID); err != nil {
 		t.Fatal(err)
 	}
-	dest := "rot-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u"
-	if _, err := s.Rotate(ctx, rec.KeyID, CreateInput{Key: dest}); !errors.Is(err, ErrKeyNotActive) {
+	if _, _, err := s.Rotate(ctx, rec.KeyID, CreateInput{}); !errors.Is(err, ErrKeyNotActive) {
 		t.Fatalf("rotate revoked err=%v, want ErrKeyNotActive", err)
 	}
-	if _, ok := s.LookupIdentity(dest); ok {
-		t.Fatal("destination key created by rejected rotate")
+	recs, err := s.List(ctx)
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("destination created by rejected rotate: recs=%+v err=%v", recs, err)
 	}
 	if _, ok := s.LookupIdentity(old); ok {
 		t.Fatal("revoked key resurrected by rotate")
@@ -66,20 +76,25 @@ func TestMigrateDeadlineCapAndRevokedLegacy(t *testing.T) {
 	legacy := "legacy-strong-X9kQ2mZ7pL4vN8wR3tY6sD1fG5E7uI"
 	s := NewStore(newTestRedis(t), map[string]string{legacy: "free"})
 	ctx := context.Background()
-	dest := "migrate-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJE7u"
-	if _, err := s.MigrateLegacy(ctx, legacy, CreateInput{Key: dest, Owner: "proj-a",
+	if _, _, err := s.MigrateLegacy(ctx, legacy, CreateInput{Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}}, time.Now().Add(31*24*time.Hour)); err == nil {
 		t.Fatal("migration deadline beyond cap accepted")
 	}
 	if err := s.Revoke(ctx, legacy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MigrateLegacy(ctx, legacy, CreateInput{Key: dest, Owner: "proj-a",
+	if _, _, err := s.MigrateLegacy(ctx, legacy, CreateInput{Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}}, time.Now().Add(time.Hour)); err == nil {
 		t.Fatal("migration of revoked legacy key accepted")
 	}
-	if _, ok := s.LookupIdentity(dest); ok {
-		t.Fatal("destination created by rejected migration")
+	recs, err := s.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range recs {
+		if r.Version == 2 {
+			t.Fatal("destination created by rejected migration")
+		}
 	}
 	if _, ok := s.LookupIdentity(legacy); ok {
 		t.Fatal("revoked legacy key resurrected by migration stamp")
@@ -147,8 +162,7 @@ func TestListQuotaAndCorruptIndex(t *testing.T) {
 	rdb := newTestRedis(t)
 	s := NewStore(rdb, nil)
 	ctx := context.Background()
-	key := "quota-display-X9kQ2mZ7pL4vN8wR3tY6sD1fG5E7uI"
-	rec, err := s.CreateV2(ctx, CreateInput{Key: key, Owner: "proj-a",
+	rec, key, err := s.CreateV2(ctx, CreateInput{Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
 		t.Fatal(err)

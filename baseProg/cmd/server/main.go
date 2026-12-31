@@ -631,19 +631,12 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 			log.Printf("%s: subscribe failed: %v", subject, err)
 		}
 	}
-	// keyOrGenerated returns the supplied key, or generates one and
-	// marks it for one-time delivery in the reply.
-	keyOrGenerated := func(supplied string) (key, generated string, err error) {
-		if supplied != "" {
-			return supplied, "", nil
-		}
-		generated, err = apikeys.GenerateKey()
-		return generated, generated, err
-	}
+	// Server-generated only (AUTH-05 round 5): a manually supplied
+	// key/new_key is passed to the store only so it is rejected
+	// explicitly with no record created; the generated value from
+	// the store is delivered exactly once in this signed reply.
 	withGenerated := func(v map[string]any, generated string) map[string]any {
-		if generated != "" {
-			v["generated_key"] = generated
-		}
+		v["generated_key"] = generated
 		return v
 	}
 
@@ -669,14 +662,13 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 				return apikeys.HashID(req.Key)
 			},
 			func(ctx context.Context, req keyReq) (any, string, error) {
-				key, generated, err := keyOrGenerated(req.Key)
+				rec, generated, err := store.CreateV2(ctx, apikeys.CreateInput{
+					Key: req.Key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
 				if err != nil {
+					if req.Key != "" {
+						return nil, apikeys.HashID(req.Key), err
+					}
 					return nil, "", err
-				}
-				rec, err := store.CreateV2(ctx, apikeys.CreateInput{
-					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
-				if err != nil {
-					return nil, apikeys.HashID(key), err
 				}
 				return withGenerated(map[string]any{"created": true, "key": rec}, generated), rec.KeyID, nil
 			})
@@ -713,12 +705,8 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 			return auditKeyTarget(ctx, store, req.KeyID, "")
 		},
 			func(ctx context.Context, req keyReq) (any, string, error) {
-				key, generated, err := keyOrGenerated(req.NewKey)
-				if err != nil {
-					return nil, "", err
-				}
-				rec, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
-					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+				rec, generated, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
+					Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
 				if err != nil {
 					return nil, "", err // after target re-derived from the before target
 				}
@@ -729,12 +717,8 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 		handle(m, true, "admin.keys.migrate",
 			func(req keyReq) string { return apikeys.HashID(req.LegacyKey) },
 			func(ctx context.Context, req keyReq) (any, string, error) {
-				key, generated, err := keyOrGenerated(req.NewKey)
-				if err != nil {
-					return nil, "", err
-				}
-				rec, err := store.MigrateLegacy(ctx, req.LegacyKey,
-					apikeys.CreateInput{Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
+				rec, generated, err := store.MigrateLegacy(ctx, req.LegacyKey,
+					apikeys.CreateInput{Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
 					time.Unix(req.LegacyUntil, 0).UTC())
 				if err != nil {
 					return nil, apikeys.HashID(req.LegacyKey), err

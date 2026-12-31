@@ -735,7 +735,7 @@
       "title": "credential فقط در هدر و پاسخ 401 یکسان",
       "title_fa": "credential فقط در هدر و پاسخ 401 یکسان",
       "title_en": "",
-      "keywords": "کلید ضعیف، ترمز، ترمز تلاش ناموفق، قفل مشتری دیگر، هدر credential، احراز هویت، گام ثابت کلید، قالب کلید دستی | weak key, brake, failed auth brake, cross-tenant lockout, credential header, 401, fixed-step key, manual key format",
+      "keywords": "کلید ضعیف، ترمز، ترمز تلاش ناموفق، قفل مشتری دیگر، هدر credential، احراز هویت، گام ثابت کلید، قالب کلید دستی، کلید فقط تولید سروری، دستی ممنوع | weak key, brake, failed auth brake, cross-tenant lockout, credential header, 401, fixed-step key, manual key format, server-generated key only, manual key forbidden",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -775,7 +775,7 @@
       "title": "ساخت و لغو کلید runtime و اتمیک با Lua",
       "title_fa": "ساخت و لغو کلید runtime و اتمیک با Lua",
       "title_en": "",
-      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، گام ثابت، درهم‌تنیده، فرد زوج، تولید سروری کلید، ساخت کلید، لغو، قالب کلید دستی، کلید تصادفی واقعی، قالب bp_ و base64url و هگز | weak key, brake, key entropy, predictable key, fixed step, interleaved subsequence, odd even key, server-generated key, create key, revoke, Lua atomic, manual key format, real random key format, bp_ base64url hex key",
+      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، گام ثابت، درهم‌تنیده، فرد زوج، تولید سروری کلید، ساخت کلید، لغو، قالب کلید دستی، کلید تصادفی واقعی، قالب bp_ و base64url و هگز، کلید فقط تولید سروری، دستی ممنوع | weak key, brake, key entropy, predictable key, fixed step, interleaved subsequence, odd even key, server-generated key, server-generated key only, manual key forbidden, create key, revoke, Lua atomic, manual key format, real random key format, bp_ base64url hex key",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -915,7 +915,7 @@
       "title": "ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است",
       "title_fa": "ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است",
       "title_en": "",
-      "keywords": "ساخت کلید مشتری، تولید سروری کلید، نمایش یک‌باره کلید، لغو کلید | create customer key, server-generated key, one-time key display, revoke",
+      "keywords": "ساخت کلید مشتری، تولید سروری کلید، نمایش یک‌باره کلید، لغو کلید، کلید فقط تولید سروری، دستی ممنوع | create customer key, server-generated key, server-generated key only, manual key forbidden, one-time key display, revoke",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -975,7 +975,7 @@
       "title": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
       "title_fa": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
       "title_en": "",
-      "keywords": "ثبت حسابرسی، هدف audit، کلید خام در audit، کلید هگز در audit، key_id بدون رکورد، نام کوتاه در audit، ردپای عملیات، هویت اپراتور | admin audit log, audit target, raw key in audit, raw hex key audit, nonexistent key_id hashed, short name audit hashed, operator identity, audit trail",
+      "keywords": "ثبت حسابرسی، هدف audit، کلید خام در audit، کلید هگز در audit، key_id بدون رکورد، نام کوتاه در audit، ردپای عملیات، هویت اپراتور، کلید فقط تولید سروری، دستی ممنوع | admin audit log, audit target, raw key in audit, raw hex key audit, nonexistent key_id hashed, short name audit hashed, operator identity, audit trail, server-generated key only, manual key forbidden",
       "status": "approved",
       "source": "LAWS.md"
     },

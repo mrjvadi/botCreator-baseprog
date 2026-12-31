@@ -31,9 +31,9 @@ func TestFreeQuotaSharedAcrossTransports(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	defer rdb.Close()
 	keys := apikeys.NewStore(rdb, nil)
-	const key = "free-cross-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE"
-	if _, err := keys.CreateV2(context.Background(), apikeys.CreateInput{
-		Key: key, Owner: "o", Plan: "free", Scopes: []string{"currency", "cdn"}}); err != nil {
+	_, key, err := keys.CreateV2(context.Background(), apikeys.CreateInput{
+		Owner: "o", Plan: "free", Scopes: []string{"currency", "cdn"}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if time.Now().Second() > 50 { // stay inside one fixed window

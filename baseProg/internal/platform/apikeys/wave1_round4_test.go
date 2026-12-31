@@ -9,12 +9,10 @@ import (
 	"testing"
 )
 
-// A2-P1-02 round 4: a manual key is accepted only in a real random
-// format (bp_ + base64url body >=43 chars decoding to >=32 bytes,
-// >=64 hex chars, or unprefixed base64url >=43 chars decoding to
-// >=32 bytes). Short alphabetic keys, phrases and every pattern
-// probe from rounds 2-3 are rejected by the format itself, and an
-// obvious pattern inside an allowed format is still rejected.
+// A2-P1-02 round 4 probes, round 5 design: no manual key is
+// accepted in any format; every pattern probe and every former
+// allowed-format strong key is rejected with the explicit
+// server-generated-only error, which never echoes the value.
 func TestManualKeyRandomFormatGate(t *testing.T) {
 	weak := []string{
 		// Inspector probes, round 2.
@@ -60,10 +58,9 @@ func TestManualKeyRandomFormatGate(t *testing.T) {
 			t.Errorf("weak/format-invalid key %q accepted", k)
 			continue
 		}
-		if !strings.Contains(err.Error(), "server generation") ||
-			!strings.Contains(err.Error(), "bp_") ||
-			!strings.Contains(err.Error(), "64 hexadecimal") {
-			t.Errorf("error for %q does not name required format and server generation: %v", k, err)
+		if !strings.Contains(err.Error(), "server-generated key only") ||
+			!strings.Contains(err.Error(), "کلید فقط سروری تولید می‌شود") {
+			t.Errorf("error for %q is not the explicit server-only error: %v", k, err)
 		}
 		if strings.Contains(err.Error(), k) {
 			t.Errorf("error leaks the supplied key: %v", err)
@@ -78,16 +75,15 @@ func TestManualKeyRandomFormatGate(t *testing.T) {
 		"vK8mQ2zR7pL4wN9tY3sD6fG1hJ5kM8nB4cX7aS0dF3gH6jK9lP2qW5eR8tY1uI4o",  // base64url 60
 	}
 	for _, k := range strong {
-		if err := ValidateCustomerKey(k); err != nil {
-			t.Errorf("allowed-format key %q rejected: %v", k, err)
+		if err := ValidateCustomerKey(k); err == nil {
+			t.Errorf("former allowed-format manual key %q accepted; manual is forbidden", k)
 		}
 	}
 }
 
-// A2-P1-02 round 4: false-reject rate measured with crypto/rand,
-// 2000 samples of each allowed class. Goal is exactly 0; a sample
-// rejected here means a threshold is wrong, not bad luck to hide.
-func TestAllowedFormatFalseRejectCryptoRand(t *testing.T) {
+// A2-P1-02 round 5: crypto/rand samples of each former allowed
+// class, supplied manually, are accepted exactly 0 times.
+func TestManualCryptoRandSamplesNeverAccepted(t *testing.T) {
 	const perClass = 2000
 	classes := []struct {
 		name string
@@ -110,36 +106,33 @@ func TestAllowedFormatFalseRejectCryptoRand(t *testing.T) {
 		}},
 	}
 	for _, c := range classes {
-		rejected := 0
+		accepted := 0
 		for i := 0; i < perClass; i++ {
 			k, err := c.gen()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := ValidateCustomerKey(k); err != nil {
-				rejected++
-				if rejected <= 3 {
-					t.Logf("false reject %s: %v", c.name, err)
-				}
+			if err := ValidateCustomerKey(k); err == nil {
+				accepted++
 			}
 		}
-		t.Logf("false rejects %s: %d/%d", c.name, rejected, perClass)
-		if rejected != 0 {
-			t.Errorf("false rejects %s: %d/%d, want 0", c.name, rejected, perClass)
+		t.Logf("manual accepted %s: %d/%d", c.name, accepted, perClass)
+		if accepted != 0 {
+			t.Errorf("manual accepted %s: %d/%d, want 0", c.name, accepted, perClass)
 		}
 	}
 }
 
-// A2-P1-02 round 4: the format gate is only for new keys. An
-// already-stored key with a non-format shape still resolves, while
-// creating a new key with that shape is rejected.
+// A2-P1-02 round 5: manual prohibition is only for new keys. An
+// already-stored key with any shape still resolves, while creating
+// a new key manually with that shape is rejected.
 func TestExistingStoredKeyResolvesDespiteFormat(t *testing.T) {
 	rdb := newTestRedis(t)
 	s := NewStore(rdb, map[string]string{"old-static-weak-key": "free"})
 	ctx := context.Background()
 	legacyShape := "old-stored-weak-key-123"
 	if err := ValidateCustomerKey(legacyShape); err == nil {
-		t.Fatal("test premise broken: legacy shape passes the new format gate")
+		t.Fatal("test premise broken: legacy shape accepted as manual")
 	}
 	if err := rdb.HSet(ctx, recordKey(legacyShape),
 		"version", "2", "owner", "proj-a", "scopes", "news",
@@ -157,8 +150,8 @@ func TestExistingStoredKeyResolvesDespiteFormat(t *testing.T) {
 	if _, ok := s.LookupIdentity("old-static-weak-key"); !ok {
 		t.Fatal("existing static fallback key did not resolve")
 	}
-	if _, err := s.CreateV2(ctx, CreateInput{
+	if _, _, err := s.CreateV2(ctx, CreateInput{
 		Key: legacyShape, Owner: "proj-a", Plan: "free", Scopes: []string{"news"}}); err == nil {
-		t.Fatal("creating a new key with a non-format shape was accepted")
+		t.Fatal("creating a new manual key was accepted")
 	}
 }

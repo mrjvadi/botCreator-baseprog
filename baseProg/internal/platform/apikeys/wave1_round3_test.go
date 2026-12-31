@@ -81,22 +81,18 @@ func TestFixedStepAndInterleavedKeyRejected(t *testing.T) {
 	}
 }
 
-// A2-P1-02 round 3: generated bp_ keys (20), a reasonable strong
-// key and random-looking hex still pass, and the false-reject rate
-// on a large deterministic random sample is measured, not assumed.
-func TestRandomKeyFalseRejectRate(t *testing.T) {
+// A2-P1-02 round 5: random-looking manual samples of every former
+// allowed class are all rejected as manual; false-reject of a
+// manual key is no longer a concept because manual keys do not
+// exist. Server generation quality is measured in round 5 tests.
+func TestManualRandomLookingKeyAlsoRejected(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		k, err := GenerateKey()
-		if err != nil || !strings.HasPrefix(k, "bp_") || ValidateCustomerKey(k) != nil {
-			t.Fatalf("generated key %q err=%v rejected by gate", k, err)
+		if err != nil || !strings.HasPrefix(k, "bp_") {
+			t.Fatalf("generated key %q err=%v", k, err)
 		}
-	}
-	for _, k := range []string{
-		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcEE7uI9oP2qW5",
-		"9f2c7a41b8e03d65f1a94c72e8b05d36a7f1c94e2b6085d3f7a1c9e4b25680d7f",
-	} {
-		if err := ValidateCustomerKey(k); err != nil {
-			t.Errorf("strong key rejected: %v", err)
+		if err := ValidateCustomerKey(k); err == nil {
+			t.Fatalf("generated-looking manual key accepted")
 		}
 	}
 	rng := rand.New(rand.NewSource(20261231))
@@ -120,19 +116,16 @@ func TestRandomKeyFalseRejectRate(t *testing.T) {
 		}},
 	}
 	const perClass = 2000
-	totalRejected := 0
 	for _, c := range classes {
-		rejected := 0
+		accepted := 0
 		for i := 0; i < perClass; i++ {
-			if ValidateCustomerKey(c.gen()) != nil {
-				rejected++
+			if ValidateCustomerKey(c.gen()) == nil {
+				accepted++
 			}
 		}
-		totalRejected += rejected
-		t.Logf("false rejects %s: %d/%d", c.name, rejected, perClass)
-	}
-	t.Logf("false rejects total: %d/%d", totalRejected, perClass*len(classes))
-	if rate := float64(totalRejected) / float64(perClass*len(classes)); rate > 0.01 {
-		t.Fatalf("false-reject rate %.4f above 1%%", rate)
+		t.Logf("manual accepted %s: %d/%d", c.name, accepted, perClass)
+		if accepted != 0 {
+			t.Fatalf("manual %s accepted %d/%d, want 0", c.name, accepted, perClass)
+		}
 	}
 }

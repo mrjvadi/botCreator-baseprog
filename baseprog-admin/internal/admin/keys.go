@@ -24,8 +24,11 @@ type KeyRecord struct {
 	LegacyUntil    time.Time `json:"legacy_until,omitempty"`
 }
 
-// KeyRequest is a create/rotate/migrate request. Key values travel only
-// in the request to baseProg; responses contain KeyRecord (masked) only.
+// KeyRequest is a create/rotate/migrate request. A new customer key
+// is server-generated only (AUTH-05 round 5): Key/NewKey must be
+// empty and any manual value is rejected explicitly, never sent.
+// LegacyKey is the existing migration source. Responses contain
+// KeyRecord (masked) plus the one-time generated_key only.
 type KeyRequest struct {
 	Key         string   `json:"key,omitempty"`
 	NewKey      string   `json:"new_key,omitempty"`
@@ -66,9 +69,9 @@ func (c *Client) ListKeys(operator, role string) ([]KeyRecord, bool, int, error)
 	return res.Keys, res.LegacyClosed, res.Total, nil
 }
 
-// keyOp returns the masked record and, only when baseProg generated
-// the key server-side, the generated value for one-time delivery to
-// the operator (AUTH-05). It is never stored or listed.
+// keyOp returns the masked record and the server-generated value
+// for one-time delivery to the operator (AUTH-05). It is never
+// stored or listed.
 func (c *Client) keyOp(operator, role, subject string, req KeyRequest) (KeyRecord, string, error) {
 	payload, err := json.Marshal(req)
 	if err != nil {
@@ -98,7 +101,13 @@ func (c *Client) keyOp(operator, role, subject string, req KeyRequest) (KeyRecor
 	return res.Key, res.GeneratedKey, nil
 }
 
+// ErrManualKeyForbidden mirrors baseProg's explicit rejection.
+var ErrManualKeyForbidden = errors.New("apikeys: manual customer key is forbidden; server-generated key only; کلید فقط سروری تولید می‌شود")
+
 func (c *Client) CreateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
+	if req.Key != "" || req.NewKey != "" {
+		return KeyRecord{}, "", ErrManualKeyForbidden
+	}
 	return c.keyOp(operator, role, "admin.keys.create", req)
 }
 func (c *Client) RevokeKey(operator, role, keyID string) (KeyRecord, error) {
@@ -106,9 +115,15 @@ func (c *Client) RevokeKey(operator, role, keyID string) (KeyRecord, error) {
 	return rec, err
 }
 func (c *Client) RotateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
+	if req.Key != "" || req.NewKey != "" {
+		return KeyRecord{}, "", ErrManualKeyForbidden
+	}
 	return c.keyOp(operator, role, "admin.keys.rotate", req)
 }
 func (c *Client) MigrateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
+	if req.Key != "" || req.NewKey != "" {
+		return KeyRecord{}, "", ErrManualKeyForbidden
+	}
 	return c.keyOp(operator, role, "admin.keys.migrate", req)
 }
 func (c *Client) CloseLegacy(operator, role string) (int, error) {

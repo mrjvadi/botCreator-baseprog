@@ -15,8 +15,7 @@ func TestStoreAuditGuardHashesRawAndNonexistent(t *testing.T) {
 	rdb := newTestRedis(t)
 	s := NewStore(rdb, nil)
 	ctx := context.Background()
-	rec, err := s.CreateV2(ctx, CreateInput{
-		Key:   "9f2c7a41b8e03d65f1a94c72e8b05d36a7f1c94e2b6085d3f7a1c9e4b25680d7f",
+	rec, _, err := s.CreateV2(ctx, CreateInput{
 		Owner: "proj-a", Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
 		t.Fatal(err)
@@ -67,8 +66,7 @@ func TestStoreAuditGuardHashesRawAndNonexistent(t *testing.T) {
 		t.Fatalf("raw hex with op suffix not hashed with suffix kept:\n%s", joined)
 	}
 	// Revoke/rotate of the real record still work after the guard.
-	if _, err := s.Rotate(ctx, rec.KeyID, CreateInput{
-		Key: "vK8mQ2zR7pL4wN9tY3sD6fG1hJ5kM8nB4cX7aS0dF3gH6jK9lP2qW5eR8tY1uI4o"}); err != nil {
+	if _, _, err := s.Rotate(ctx, rec.KeyID, CreateInput{}); err != nil {
 		t.Fatalf("rotate real key: %v", err)
 	}
 	if _, err := s.RevokeByID(ctx, rec.KeyID); err != nil {

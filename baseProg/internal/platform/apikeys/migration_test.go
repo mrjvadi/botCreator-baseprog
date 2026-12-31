@@ -11,14 +11,14 @@ import (
 func TestUnknownPlanAndScopeRejected(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), map[string]string{"legacy-ent": "enterprise"})
-	if _, err := s.CreateV2(ctx, CreateInput{Key: "k1", Owner: "o", Plan: "enterprise", Scopes: []string{"currency"}}); err == nil {
+	if _, _, err := s.CreateV2(ctx, CreateInput{Owner: "o", Plan: "enterprise", Scopes: []string{"currency"}}); err == nil {
 		t.Fatal("unknown plan create should fail")
 	}
 	if _, ok := s.LookupIdentity("legacy-ent"); ok {
 		t.Fatal("legacy key with unknown plan must not get unlimited quota")
 	}
 	for _, scopes := range [][]string{nil, {"*"}, {"internal"}, {"admin/keys"}, {"currency/symbol/extra"}} {
-		if _, err := s.CreateV2(ctx, CreateInput{Key: "k2", Owner: "o", Plan: "free", Scopes: scopes}); err == nil {
+		if _, _, err := s.CreateV2(ctx, CreateInput{Owner: "o", Plan: "free", Scopes: scopes}); err == nil {
 			t.Fatalf("scopes %v should be rejected", scopes)
 		}
 	}
@@ -27,10 +27,11 @@ func TestUnknownPlanAndScopeRejected(t *testing.T) {
 func TestScopeEnforcementIdentity(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
-	if _, err := s.CreateV2(ctx, CreateInput{Key: "scoped-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9", Owner: "o1", Plan: "free", Scopes: []string{"currency/symbol", "news"}}); err != nil {
+	_, key, err := s.CreateV2(ctx, CreateInput{Owner: "o1", Plan: "free", Scopes: []string{"currency/symbol", "news"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	id, ok := s.LookupIdentity("scoped-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9")
+	id, ok := s.LookupIdentity(key)
 	if !ok || id.Owner != "o1" || id.Quota != 30 {
 		t.Fatalf("identity = %+v ok=%v", id, ok)
 	}
@@ -51,20 +52,20 @@ func TestMigrationWindowAndCloseLegacy(t *testing.T) {
 	now := time.Now()
 	s.now = func() time.Time { return now }
 
-	rec, err := s.MigrateLegacy(ctx, "old-redis",
-		CreateInput{Key: "new-key-1-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7", Owner: "cust-1", Plan: "pro", Scopes: []string{"currency"}},
+	rec, newKey, err := s.MigrateLegacy(ctx, "old-redis",
+		CreateInput{Owner: "cust-1", Plan: "pro", Scopes: []string{"currency"}},
 		now.Add(7*24*time.Hour))
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if rec.Owner != "cust-1" || rec.Status != "active" || rec.Masked == "" || strings.Contains(rec.Masked, "new-key-1-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7") {
+	if rec.Owner != "cust-1" || rec.Status != "active" || rec.Masked == "" || strings.Contains(rec.Masked, newKey) {
 		t.Fatalf("migrated record = %+v", rec)
 	}
 	// Both work during the window, no downtime.
 	if id, ok := s.LookupIdentity("old-redis"); !ok || !id.Legacy {
 		t.Fatal("legacy key should work during migration window")
 	}
-	if id, ok := s.LookupIdentity("new-key-1-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7"); !ok || id.Legacy || !id.Allows("currency", "symbol") || id.Allows("news", "latest") {
+	if id, ok := s.LookupIdentity(newKey); !ok || id.Legacy || !id.Allows("currency", "symbol") || id.Allows("news", "latest") {
 		t.Fatalf("migrated key identity = %+v ok=%v", id, ok)
 	}
 	// After the deadline the legacy key is rejected, new key still works.
@@ -72,7 +73,7 @@ func TestMigrationWindowAndCloseLegacy(t *testing.T) {
 	if _, ok := s.LookupIdentity("old-redis"); ok {
 		t.Fatal("legacy key after deadline must be rejected")
 	}
-	if _, ok := s.LookupIdentity("new-key-1-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7"); !ok {
+	if _, ok := s.LookupIdentity(newKey); !ok {
 		t.Fatal("migrated key must keep working after legacy deadline")
 	}
 	// Static legacy still works until the path is closed, then never.
@@ -89,7 +90,7 @@ func TestMigrationWindowAndCloseLegacy(t *testing.T) {
 	if _, ok := s.LookupIdentity("old-redis"); ok {
 		t.Fatal("legacy redis key after close-legacy must be rejected")
 	}
-	if _, ok := s.LookupIdentity("new-key-1-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7"); !ok {
+	if _, ok := s.LookupIdentity(newKey); !ok {
 		t.Fatal("version 2 key must survive close-legacy")
 	}
 	recs, err := s.List(ctx)
@@ -97,7 +98,7 @@ func TestMigrationWindowAndCloseLegacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	blob, _ := json.Marshal(recs)
-	for _, raw := range []string{"old-redis", "old-static", "new-key-1-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7"} {
+	for _, raw := range []string{"old-redis", "old-static", newKey} {
 		if strings.Contains(string(blob), raw) {
 			t.Fatalf("admin list leaks raw key %q", raw)
 		}
@@ -107,27 +108,27 @@ func TestMigrationWindowAndCloseLegacy(t *testing.T) {
 func TestRevokeImmediateAndRotateAndAudit(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
-	rec, err := s.CreateV2(ctx, CreateInput{Key: "rot-old-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI", Owner: "o", Plan: "free", Scopes: []string{"news"}})
+	rec, oldKey, err := s.CreateV2(ctx, CreateInput{Owner: "o", Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Audit(ctx, "operator-1", "admin.keys.create", rec.KeyID, "applied"); err != nil {
 		t.Fatal(err)
 	}
-	newRec, err := s.Rotate(ctx, rec.KeyID, CreateInput{Key: "rot-new-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI"})
+	newRec, newKey, err := s.Rotate(ctx, rec.KeyID, CreateInput{})
 	if err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
-	if _, ok := s.LookupIdentity("rot-old-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI"); ok {
+	if _, ok := s.LookupIdentity(oldKey); ok {
 		t.Fatal("rotated-away key must be rejected immediately")
 	}
-	if id, ok := s.LookupIdentity("rot-new-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI"); !ok || id.Owner != "o" || !id.Allows("news", "latest") {
+	if id, ok := s.LookupIdentity(newKey); !ok || id.Owner != "o" || !id.Allows("news", "latest") {
 		t.Fatalf("rotated key = %+v ok=%v", id, ok)
 	}
 	if _, err := s.RevokeByID(ctx, newRec.KeyID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.LookupIdentity("rot-new-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI"); ok {
+	if _, ok := s.LookupIdentity(newKey); ok {
 		t.Fatal("revoked key must be rejected immediately")
 	}
 	if _, ok := s.LookupIdentity("never-existed"); ok {
@@ -138,7 +139,7 @@ func TestRevokeImmediateAndRotateAndAudit(t *testing.T) {
 		t.Fatalf("audit = %v, %v", entries, err)
 	}
 	blob, _ := json.Marshal(entries)
-	if strings.Contains(string(blob), "rot-old-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI") || strings.Contains(string(blob), "rot-new-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI") {
+	if strings.Contains(string(blob), oldKey) || strings.Contains(string(blob), newKey) {
 		t.Fatal("audit leaks raw key")
 	}
 }
@@ -172,10 +173,11 @@ func TestLegacyRecordOutsideIndexRejectedAfterClose(t *testing.T) {
 		t.Fatal("legacy record written after close-legacy must be rejected")
 	}
 	// Version 2 keys are untouched by the close.
-	if _, err := s.CreateV2(ctx, CreateInput{Key: "v2-after-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u", Owner: "o", Plan: "free", Scopes: []string{"currency"}}); err != nil {
+	_, v2Key, err := s.CreateV2(ctx, CreateInput{Owner: "o", Plan: "free", Scopes: []string{"currency"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.LookupIdentity("v2-after-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7u"); !ok {
+	if _, ok := s.LookupIdentity(v2Key); !ok {
 		t.Fatal("version 2 key must work after close-legacy")
 	}
 }
@@ -191,7 +193,7 @@ func TestMigrateLegacySameValueRejected(t *testing.T) {
 	s := NewStore(rdb, map[string]string{"old-static-same": "free"})
 	deadline := time.Now().Add(24 * time.Hour)
 	for _, legacy := range []string{"old-redis-same", "old-static-same"} {
-		_, err := s.MigrateLegacy(ctx, legacy,
+		_, _, err := s.MigrateLegacy(ctx, legacy,
 			CreateInput{Key: legacy, Owner: "o", Plan: "free", Scopes: []string{"currency"}}, deadline)
 		if err == nil {
 			t.Fatalf("migrate %q to itself must be rejected", legacy)

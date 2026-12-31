@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// A2-P1-02 round 2: fully predictable keys with 12+ distinct
-// characters (the inspector probes and variants) are rejected;
-// generated bp_ keys and allowed-format strong keys pass (round 4 format).
+// A2-P1-02 round 2 probes, round 5 design: predictable keys are
+// rejected, and so is every other manual key however strong;
+// only server generation creates a customer key.
 func TestPredictableCustomerKeyRejected(t *testing.T) {
 	weak := []string{
 		"0123456789ab0123456789ab01234567",             // inspector probe
@@ -37,14 +37,14 @@ func TestPredictableCustomerKeyRejected(t *testing.T) {
 		"bp_vK8mQ2zR7pL4wN9tY3sD6fG1hJ5kM8nB4cX7aS0dF3gH",
 	}
 	for _, k := range strong {
-		if err := ValidateCustomerKey(k); err != nil {
-			t.Errorf("strong key rejected: %v", err)
+		if err := ValidateCustomerKey(k); err == nil {
+			t.Errorf("strong manual key %q accepted; manual is forbidden", k)
 		}
 	}
 	for i := 0; i < 20; i++ {
 		k, err := GenerateKey()
-		if err != nil || !strings.HasPrefix(k, "bp_") || ValidateCustomerKey(k) != nil {
-			t.Fatalf("generated key %q err=%v rejected by gate", k, err)
+		if err != nil || !strings.HasPrefix(k, "bp_") {
+			t.Fatalf("generated key %q err=%v", k, err)
 		}
 	}
 }
@@ -122,11 +122,7 @@ func TestListPageCapAndTotal(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
-		key, err := GenerateKey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.CreateV2(ctx, CreateInput{Key: key, Owner: "proj-a",
+		if _, _, err := s.CreateV2(ctx, CreateInput{Owner: "proj-a",
 			Plan: "free", Scopes: []string{"news"}}); err != nil {
 			t.Fatal(err)
 		}
