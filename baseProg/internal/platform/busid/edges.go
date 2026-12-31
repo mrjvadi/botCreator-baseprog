@@ -109,8 +109,13 @@ var nilSubjectScopes = map[string]string{
 	"svc.v1.nil.settings.put": "nil.settings",
 }
 
+// validProjectID forbids the credential separator "--" (and
+// leading/trailing hyphens) inside a project or instance id
+// (round 4), so "<project>--<instance>" is unambiguous and two
+// projects can never collide on one credential identity/ACL.
 func validProjectID(id string) bool {
-	if id == "" || len(id) > 64 {
+	if id == "" || len(id) > 64 || strings.Contains(id, "--") ||
+		strings.HasPrefix(id, "-") || strings.HasSuffix(id, "-") {
 		return false
 	}
 	for _, r := range id {
@@ -156,20 +161,45 @@ func RegisterConsumerProject(id string, scopes, instances []string) error {
 	}
 	allowed := map[string]bool{"nil.chat": true, "nil.read": true,
 		"nil.policy": true, "nil.settings": true, "nil.crm": true}
+	seenScope := map[string]bool{}
 	for _, sc := range scopes {
 		if !allowed[sc] {
 			return fmt.Errorf("busid: consumer project %s scope %s is not a consumer scope", id, sc)
 		}
+		if seenScope[sc] {
+			return fmt.Errorf("busid: consumer project %s duplicate scope %s", id, sc)
+		}
+		seenScope[sc] = true
 	}
+	seenInst := map[string]bool{}
 	for _, inst := range instances {
 		if !validProjectID(inst) {
 			return fmt.Errorf("busid: consumer project %s instance %q invalid", id, inst)
 		}
+		if seenInst[inst] {
+			return fmt.Errorf("busid: consumer project %s duplicate instance %q", id, inst)
+		}
+		seenInst[inst] = true
 	}
 	cleanScopes := cleanStringSet(scopes)
 	cleanInstances := cleanStringSet(instances)
 	dynMu.Lock()
 	defer dynMu.Unlock()
+	// Credential identity collision across projects (round 4):
+	// one identity must never carry two projects' edge/ACL union.
+	for otherID, other := range dynProjects {
+		if otherID == id {
+			continue
+		}
+		for _, inst := range cleanInstances {
+			for _, otherInst := range other.instances {
+				if ConsumerIdentity(id, inst) == ConsumerIdentity(otherID, otherInst) {
+					return fmt.Errorf("busid: credential identity %s collides with project %s",
+						ConsumerIdentity(id, inst), otherID)
+				}
+			}
+		}
+	}
 	if existing, ok := dynProjects[id]; ok {
 		if strings.Join(existing.scopes, ",") != strings.Join(cleanScopes, ",") ||
 			strings.Join(existing.instances, ",") != strings.Join(cleanInstances, ",") {

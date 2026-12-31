@@ -91,8 +91,22 @@ type Client struct {
 
 // requestAs signs and sends one request, then verifies the reply.
 func (c *Client) requestAs(subject string, payload []byte, operator, role string) (*nats.Msg, error) {
+	return c.requestScoped(subject, payload, operator, role, "", "")
+}
+
+// requestScoped is the general panel request path. With an empty
+// scope it signs the plain delegation (and refuses nil admin
+// subjects); with a scope+instance it signs through signScoped so
+// the scope and instance travel inside the signed envelope.
+func (c *Client) requestScoped(subject string, payload []byte, operator, role, scope, instance string) (*nats.Msg, error) {
 	m := &nats.Msg{Subject: subject, Data: payload, Header: nats.Header{}}
-	if err := c.Bus.sign(m, subject, operator, role); err != nil {
+	var err error
+	if scope == "" && instance == "" {
+		err = c.Bus.sign(m, subject, operator, role)
+	} else {
+		err = c.Bus.signScoped(m, subject, operator, role, scope, instance)
+	}
+	if err != nil {
 		return nil, err
 	}
 	msg, err := c.NC.RequestMsg(m, keysRequestTimeout)
@@ -229,4 +243,59 @@ func (c *Client) GetConfig(operator, role, service string) (json.RawMessage, err
 		return nil, errors.New(res.Error)
 	}
 	return res.Config, nil
+}
+
+// nilAdminActions is the closed nil general-management action set
+// the panel may call (svc.v1.nil.admin.<action> internal edges).
+var nilAdminActions = map[string]bool{
+	"status": true, "usage": true, "settings": true, "people": true,
+	"groups": true, "knowledge": true, "learned": true,
+	"providers": true, "runs": true, "try": true,
+}
+
+// validNilID accepts a project/instance id without the credential
+// separator "--" (round 4).
+func validNilID(s string) bool {
+	if s == "" || len(s) > 64 || strings.Contains(s, "--") ||
+		strings.HasPrefix(s, "-") || strings.HasSuffix(s, "-") {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// NilAdmin calls the nil general management API from the panel
+// through the general request path with signScoped (round 4):
+// scope nil.admin:<project> and the registered instance travel
+// inside the signed envelope, never in the body, so the call
+// reaches the server wiring (nilIdentityFromClaims admin path) as
+// exactly that project+instance. An empty project or instance is
+// refused before anything is signed.
+func (c *Client) NilAdmin(operator, role, project, instance, action string, payload []byte) (json.RawMessage, error) {
+	if !validNilID(project) || !validNilID(instance) {
+		return nil, errors.New("nil admin requires a valid project and instance")
+	}
+	if !nilAdminActions[action] {
+		return nil, errors.New("nil admin action not in closed catalog")
+	}
+	if len(payload) == 0 {
+		payload = []byte("{}")
+	}
+	subject := "svc.v1.nil.admin." + action
+	msg, err := c.requestScoped(subject, payload, operator, role,
+		"nil.admin:"+project, instance)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(msg.Data, &res); err == nil && res.Error != "" {
+		return nil, errors.New(res.Error)
+	}
+	return json.RawMessage(msg.Data), nil
 }

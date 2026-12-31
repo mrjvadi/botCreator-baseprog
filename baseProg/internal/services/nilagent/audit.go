@@ -43,12 +43,15 @@ func (a *auditLog) Append(e AuditEntry) error {
 	return nil
 }
 
-func (a *auditLog) List(projectID string) []AuditEntry {
+// List returns only the caller project+instance audit entries
+// (round 4): an admin of inst-2 never reads inst-1 audit of the
+// same project, matching the project+instance RLS policy.
+func (a *auditLog) List(projectID, instanceID string) []AuditEntry {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var out []AuditEntry
 	for _, e := range a.entries {
-		if e.ProjectID == projectID {
+		if e.ProjectID == projectID && e.InstanceID == instanceID {
 			out = append(out, e)
 		}
 	}

@@ -24,13 +24,18 @@
 // How to add a new capability (owner guide, also in README.md):
 //   - General tool (all projects): add it to GeneralTools in tools.go
 //     with name, description, parameter schema, cost class, time and
-//     output caps, risk level, and a per-project settings switch; law
+//     output caps, risk level, implementation id and code version
+//     (ImplID/ImplVersion, bound into the definition hash), and a
+//     per-project settings switch; law
 //     and graph first, then positive + at least 3 negative scenarios,
 //     then code and isolation/injection/leak tests, then a separate
 //     inspector. See FakeEchoTool for a worked fake example + its test.
-//   - Project-specific tool/command: declare it in that project's
-//     Manifest (tools.go) with schema, risk, confirmation, cost, and
-//     the explicit never list; the owner approves the manifest hash
+//   - Project-specific tool/command: declare it in that instance's
+//     Manifest (tools.go, project+instance scoped) with schema, risk,
+//     confirmation, cost, implementation id and code version, and
+//     the explicit never list plus the concept allowlist (an unknown
+//     sensitive name shape is rejected by default); the owner
+//     approves the manifest hash
 //     with a signed external confirmation proof (confirm.go), never a
 //     bool. It never enters the shared core. Change/sensitive tools
 //     and commands on every path (Chat confirm_token, RunCommand,
@@ -41,7 +46,9 @@
 //   - New project: add it to the registry config
 //     (BASEPROG_NIL_PROJECTS_FILE, ParseProjectConfigs in registry.go)
 //     with project_id, owner, plan, explicit scopes, and explicit
-//     instances; provision each instance's own credential bundle
+//     instances (project/instance ids never contain "--", scopes and
+//     instances are duplicate-free, admin scope is never a consumer
+//     scope); provision each instance's own credential bundle
 //     (busacl -projects, identity "<project>--<instance>") so busid
 //     registers its identity, scope-limited nil contract edges, and
 //     server ACL; then its manifest, contract + negative tests in the

@@ -253,7 +253,7 @@ func TestFakeToolExampleAndManifestTool(t *testing.T) {
 		t.Fatal("closed schema must reject unknown params")
 	}
 	// Project-specific tool via approved manifest; invisible to B.
-	tool := Tool{Name: "proj_tool", Description: "fake project tool",
+	tool := Tool{Name: "proj_tool", Description: "fake project tool", ImplID: "proj.tool", ImplVersion: "1",
 		Schema: map[string]string{}, CostClass: CostFree, Risk: RiskRead,
 		Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { return "ok", nil }}

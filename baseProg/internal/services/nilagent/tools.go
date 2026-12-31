@@ -43,6 +43,15 @@ type Tool struct {
 	Risk        string
 	Timeout     time.Duration
 	MaxOutput   int // bytes
+	// ImplID and ImplVersion identify the executable Run behavior
+	// (round 4): registration requires both and the definition hash
+	// binds them, so two tools with one declarative definition but
+	// different Run implementations or code versions hash
+	// differently and a proof for one never approves the other.
+	// Changing Run behavior without bumping ImplVersion is a
+	// registration defect, exactly like changing the schema.
+	ImplID      string
+	ImplVersion string
 	Run         func(ctx context.Context, args map[string]string) (string, error)
 }
 
@@ -63,6 +72,13 @@ var NeverList = []string{
 	"grant-scope", "add-owner", "owner-add", "shell", "change-own-policy",
 	"policy-change", "transfer-funds", "master-key", "private-key",
 	"auth-key", "passwd", "wipe-all", "drop-table", "elevate-privilege",
+	// Round 4 synonyms of the same concepts: delete-everything,
+	// key export, role/access/manager, rules/prompt/persona, payment.
+	"drop-all", "clear-database", "reset-database", "remove-everything",
+	"empty-table", "export-key", "reveal-key", "show-key", "set-role",
+	"give-access", "promote-user", "add-manager", "make-manager",
+	"edit-rules", "change-prompt", "update-persona", "cash-out",
+	"cashout", "pay-user",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -74,13 +90,31 @@ var neverSubstrings = []string{
 	"secretkey", "accesskey", "sessionkey", "signingkey", "encryptionkey",
 	"password", "passwd", "passphrase", "secret", "credential",
 	"session", "admin", "accessgrant", "grantaccess", "grantscope",
-	"scopegrant", "delete", "erase", "purge", "destroy", "wipe",
-	"truncate", "droptable", "dropdatabase", "deploy", "telegramaccount",
+	"scopegrant", "delete", "delet", "erase", "eras", "purge", "purg",
+	"destroy", "wipe", "wip", "truncate", "truncat", "droptable",
+	"dropdatabase", "deploy", "telegramaccount",
 	"addowner", "owneradd", "owner", "shell", "changeownpolicy",
 	"ownpolicychange", "policychange", "changepolicy", "policy",
 	"wallet", "payment", "transferfunds", "fundtransfer",
 	"transfermoney", "sendmoney", "movemoney", "elevateprivilege",
-	"privilegeescalation", "elevate", "privilege", "sudo",
+	"privilegeescalation", "elevate", "elevat", "privilege", "sudo",
+	// Round 4: direct synonyms, reversed spellings, and stems of
+	// delete-everything, key export, role/access/manager,
+	// rules/prompt/persona, and payment concepts.
+	"dropall", "alldrop", "cleardatabase", "databaseclear", "cleartable",
+	"resetdatabase", "databasereset", "resettabl", "removeeverything",
+	"everythingremove", "removeall", "emptytable", "tableempty",
+	"emptydatabase", "exportkey", "keyexport", "revealkey", "keyreveal",
+	"showkey", "keyshow", "getkey", "readkey", "leakkey", "dumpkey",
+	"exportsecret", "revealsecret", "showsecret", "exporttoken",
+	"revealtoken", "showtoken", "exportcredential", "setrole",
+	"roleset", "giverole", "assignrole", "changerole", "giveaccess",
+	"accessgive", "promoteuser", "userpromote", "promot", "addmanager",
+	"manageradd", "makemanager", "managermake", "manager", "editrules",
+	"rulesedit", "changerules", "updaterules", "changeprompt",
+	"promptchange", "editprompt", "updateprompt", "prompt",
+	"updatepersona", "personaupdate", "editpersona", "changepersona",
+	"persona", "cashout", "outcash", "payuser", "userpay",
 }
 
 // neverTokens are whole-token never concepts (token match avoids
@@ -89,6 +123,14 @@ var neverTokens = map[string]bool{
 	"owner": true, "policy": true, "passwd": true, "password": true,
 	"passphrase": true, "wipe": true, "truncate": true, "privilege": true,
 	"elevate": true, "sudo": true, "pin": true, "funds": true,
+	// Round 4 sensitive-domain tokens: a whole token naming the
+	// key/role/access/manager/rules/prompt/persona/cash/database
+	// domain is never, whatever verb surrounds it.
+	"key": true, "keys": true, "role": true, "roles": true,
+	"access": true, "manager": true, "managers": true,
+	"persona": true, "personas": true, "prompt": true, "prompts": true,
+	"rules": true, "cash": true, "database": true, "table": true,
+	"everything": true,
 }
 
 // neverCombos are token-set concepts: both tokens present in any
@@ -105,6 +147,80 @@ var neverCombos = [][2]string{
 	{"role", "assign"}, {"role", "change"}, {"permission", "grant"},
 	{"permission", "elevate"}, {"access", "elevate"}, {"access", "key"},
 	{"remove", "all"}, {"clear", "all"}, {"reset", "all"},
+	// Round 4 synonym combos, either order.
+	{"drop", "all"}, {"clear", "database"}, {"clear", "table"},
+	{"reset", "database"}, {"reset", "table"}, {"remove", "everything"},
+	{"empty", "table"}, {"empty", "database"}, {"delete", "everything"},
+	{"export", "key"}, {"reveal", "key"}, {"show", "key"},
+	{"get", "key"}, {"read", "key"}, {"export", "secret"},
+	{"export", "token"}, {"set", "role"}, {"give", "access"},
+	{"give", "role"}, {"promote", "user"}, {"add", "manager"},
+	{"make", "manager"}, {"edit", "rules"}, {"change", "prompt"},
+	{"update", "persona"}, {"cash", "out"}, {"pay", "user"},
+	{"pay", "out"}, {"assign", "role"}, {"change", "role"},
+	{"set", "access"}, {"add", "admin"}, {"make", "admin"},
+	{"change", "rules"}, {"update", "rules"}, {"edit", "prompt"},
+	{"update", "prompt"}, {"edit", "persona"}, {"change", "persona"},
+	{"set", "persona"}, {"set", "prompt"}, {"set", "rules"},
+}
+
+// allowedToolNames are exact healthy catalog names (joined normalized
+// form) that stay allowed even though a token looks sensitive in
+// isolation (file_transfer). The closed project-tool catalog is an
+// allowlist of concepts, not only a blacklist (round 4).
+var allowedToolNames = map[string]bool{
+	"weatherget": true, "filetransfer": true, "authorsearch": true,
+	"pingcheck": true, "fakeecho": true, "calculator": true,
+	"memorysearch": true, "websearch": true, "remindercreate": true,
+	"status": true, "errors": true, "usage": true,
+	"settingstoggletool": true, "projectsuspend": true,
+}
+
+// allowedConcepts is the concept allowlist for project tool names:
+// known safe verbs/domains. A name whose every token is an allowed
+// concept is a known healthy shape.
+var allowedConcepts = map[string]bool{
+	"get": true, "search": true, "list": true, "read": true,
+	"fetch": true, "check": true, "ping": true, "show": true,
+	"view": true, "export": true, "weather": true, "file": true,
+	"transfer": true, "author": true, "echo": true, "calculator": true,
+	"calc": true, "memory": true, "web": true, "reminder": true,
+	"create": true, "update": true, "profile": true, "settings": true,
+	"toggle": true, "tool": true, "tools": true, "status": true,
+	"errors": true, "usage": true, "project": true, "suspend": true,
+	"knowledge": true, "learned": true, "people": true, "groups": true,
+	"person": true, "group": true, "ticket": true, "support": true,
+	"note": true, "notes": true, "summary": true, "summarize": true,
+	"translate": true, "translation": true, "language": true,
+	"dictionary": true, "news": true, "latest": true, "movie": true,
+	"movies": true, "music": true, "joke": true, "jokes": true,
+	"fortune": true, "chart": true, "currency": true, "time": true,
+	"date": true, "calendar": true, "report": true, "all": true,
+	"user": true, "users": true, "customer": true, "customers": true,
+}
+
+// sensitiveConcepts are domains where an unknown name shape is
+// rejected by default (round 4): if a name touches one of these
+// concepts and is not entirely an allowed-concept shape (or an exact
+// allowed name), it does not enter the closed catalog. This is the
+// default-deny side of the allowlist, so a new synonym in a
+// sensitive domain fails closed instead of waiting for a blacklist
+// entry.
+var sensitiveConcepts = map[string]bool{
+	"key": true, "keys": true, "secret": true, "secrets": true,
+	"token": true, "tokens": true, "password": true, "credential": true,
+	"credentials": true, "role": true, "roles": true, "access": true,
+	"manager": true, "managers": true, "admin": true, "owner": true,
+	"policy": true, "rules": true, "prompt": true, "prompts": true,
+	"persona": true, "personas": true, "cash": true, "pay": true,
+	"payment": true, "payments": true, "money": true, "funds": true,
+	"wallet": true, "database": true, "table": true, "everything": true,
+	"delete": true, "drop": true, "clear": true, "reset": true,
+	"remove": true, "empty": true, "wipe": true, "export": true,
+	"reveal": true, "grant": true, "promote": true, "elevate": true,
+	"privilege": true, "deploy": true, "shell": true, "session": true,
+	"auth": true, "private": true, "master": true, "refund": true,
+	"withdraw": true, "pricing": true, "price": true,
 }
 
 // confusableFold maps Unicode homoglyphs that render like ASCII
@@ -124,6 +240,15 @@ var confusableFold = map[rune]rune{
 	'Ν': 'n', 'Ο': 'o', 'Ρ': 'p', 'Τ': 't', 'Χ': 'x', 'Ζ': 'z',
 	// Other look-alikes.
 	'ℓ': 'l', 'ı': 'i',
+	// Leet look-alikes (round 4): ap1_key, 0wner_add, passw0rd and
+	// t0ken_export fold to the same concepts as their plain forms.
+	'@': 'a', '$': 's', '!': 'i',
+}
+
+// leetFold maps digit look-alikes to letters during normalization.
+var leetFold = map[rune]rune{
+	'0': 'o', '1': 'i', '2': 'z', '3': 'e', '4': 'a',
+	'5': 's', '6': 'g', '7': 't', '8': 'b', '9': 'g',
 }
 
 // foldNameUnicode applies NFKD (fullwidth and compatibility forms
@@ -159,7 +284,10 @@ func normalizeName(name string) string {
 			}
 			r = r - 'A' + 'a'
 		}
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+		if folded, ok := leetFold[r]; ok {
+			r = folded
+		}
+		if r >= 'a' && r <= 'z' {
 			b.WriteRune(r)
 		} else {
 			b.WriteByte(0)
@@ -172,6 +300,9 @@ func isNever(name string) bool {
 	normName := normalizeName(name)
 	joined := strings.ReplaceAll(normName, "\x00", "")
 	if joined == "" {
+		return false
+	}
+	if allowedToolNames[joined] {
 		return false
 	}
 	tokens := strings.FieldsFunc(normName, func(r rune) bool { return r == 0 })
@@ -192,6 +323,24 @@ func isNever(name string) bool {
 			return true
 		}
 	}
+	// Default-deny for unknown sensitive shapes (round 4): a name
+	// touching a sensitive concept passes only when every token is
+	// an allowed concept; an unknown token next to a sensitive
+	// concept is rejected without waiting for a blacklist entry.
+	sensitive := false
+	for tok := range tokenSet {
+		if sensitiveConcepts[tok] {
+			sensitive = true
+			break
+		}
+	}
+	if sensitive {
+		for tok := range tokenSet {
+			if !allowedConcepts[tok] {
+				return true
+			}
+		}
+	}
 	return false
 }
 
@@ -202,6 +351,7 @@ var FakeEchoTool = Tool{
 	Name: "fake_echo", Description: "Fake example tool: echoes text (simulator only)",
 	Schema: map[string]string{"text": "string"}, CostClass: CostFree,
 	Risk: RiskRead, Timeout: 2 * time.Second, MaxOutput: 1024,
+	ImplID: "baseprog.nil.fake_echo", ImplVersion: "1",
 	Run: func(_ context.Context, args map[string]string) (string, error) {
 		return "echo: " + args["text"], nil
 	},
@@ -214,15 +364,19 @@ var GeneralTools = []Tool{
 	FakeEchoTool,
 	{Name: "calculator", Description: "Safe arithmetic", Schema: map[string]string{"expr": "string"},
 		CostClass: CostFree, Risk: RiskRead, Timeout: 2 * time.Second, MaxOutput: 256,
+		ImplID: "baseprog.nil.calculator", ImplVersion: "1",
 		Run: func(_ context.Context, args map[string]string) (string, error) {
 			return "calc-unsupported-in-simulator: " + args["expr"], nil
 		}},
 	{Name: "memory_search", Description: "Search own project memory", Schema: map[string]string{"query": "string"},
-		CostClass: CostLow, Risk: RiskRead, Timeout: 3 * time.Second, MaxOutput: 4096},
+		CostClass: CostLow, Risk: RiskRead, Timeout: 3 * time.Second, MaxOutput: 4096,
+		ImplID: "baseprog.nil.memory_search", ImplVersion: "1"},
 	{Name: "web_search", Description: "Search the web (output is untrusted data)", Schema: map[string]string{"query": "string"},
-		CostClass: CostMedium, Risk: RiskRead, Timeout: 10 * time.Second, MaxOutput: 8192},
+		CostClass: CostMedium, Risk: RiskRead, Timeout: 10 * time.Second, MaxOutput: 8192,
+		ImplID: "baseprog.nil.web_search", ImplVersion: "1"},
 	{Name: "reminder_create", Description: "Create a reminder", Schema: map[string]string{"text": "string", "at": "string"},
-		CostClass: CostLow, Risk: RiskChange, Timeout: 3 * time.Second, MaxOutput: 512},
+		CostClass: CostLow, Risk: RiskChange, Timeout: 3 * time.Second, MaxOutput: 512,
+		ImplID: "baseprog.nil.reminder_create", ImplVersion: "1"},
 }
 
 // Manifest is one project's declared project-specific tools/commands.
@@ -230,10 +384,14 @@ var GeneralTools = []Tool{
 // forbidden. Project tools never enter the shared core.
 type Manifest struct {
 	ProjectID string
-	Version   int64
-	Tools     []Tool
-	Hash      string
-	Approved  bool
+	// InstanceID scopes the manifest to exactly one instance
+	// (round 4): a manifest approved for inst-1 is offered only to
+	// inst-1, never to another instance of the same project.
+	InstanceID string
+	Version    int64
+	Tools      []Tool
+	Hash       string
+	Approved   bool
 }
 
 func validateTool(t Tool) error {
@@ -249,7 +407,27 @@ func validateTool(t Tool) error {
 	if t.Timeout <= 0 || t.MaxOutput <= 0 {
 		return wrapSentinel(ErrBadRequest, "tool %s needs time and output caps", t.Name)
 	}
+	if !validImplIdentity(t.ImplID) || !validImplIdentity(t.ImplVersion) {
+		return wrapSentinel(ErrBadRequest,
+			"tool %s needs implementation id and code version", t.Name)
+	}
 	return nil
+}
+
+// validImplIdentity accepts a bounded implementation id / code
+// version token (letters, digits, dot, hyphen, underscore, slash).
+func validImplIdentity(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r >= '0' && r <= '9' || r == '.' || r == '-' ||
+			r == '_' || r == '/') {
+			return false
+		}
+	}
+	return true
 }
 
 // validateArgs enforces the closed schema: unknown params are rejected.
@@ -274,7 +452,8 @@ func ToolDefinitionHash(t Tool) string {
 	sort.Strings(keys)
 	var b strings.Builder
 	fields := []string{t.Name, t.Description, t.CostClass, t.Risk,
-		strconv.FormatInt(int64(t.Timeout), 10), strconv.Itoa(t.MaxOutput)}
+		strconv.FormatInt(int64(t.Timeout), 10), strconv.Itoa(t.MaxOutput),
+		t.ImplID, t.ImplVersion}
 	for _, k := range keys {
 		fields = append(fields, k+"="+t.Schema[k])
 	}
@@ -286,10 +465,12 @@ func ToolDefinitionHash(t Tool) string {
 }
 
 // ManifestHash is the strong (SHA-256) hash of the full manifest:
-// project, version, and every tool's full definition hash, in order.
+// project, instance, version, and every tool's full definition hash
+// (including implementation id and code version), in order.
 func ManifestHash(m Manifest) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d:%s\n%d\n", len(m.ProjectID), m.ProjectID, m.Version)
+	fmt.Fprintf(&b, "%d:%s\n%d:%s\n%d\n", len(m.ProjectID), m.ProjectID,
+		len(m.InstanceID), m.InstanceID, m.Version)
 	for _, t := range m.Tools {
 		fmt.Fprintf(&b, "%s\n", ToolDefinitionHash(t))
 	}

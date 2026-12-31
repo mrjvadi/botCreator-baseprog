@@ -16,7 +16,7 @@ import (
 func TestRound2ChatToolConfirmationGate(t *testing.T) {
 	svc, a, _ := setup(t)
 	ran := 0
-	tool := Tool{Name: "proj_sensitive", Description: "fake", Schema: map[string]string{},
+	tool := Tool{Name: "proj_sensitive", Description: "fake", Schema: map[string]string{}, ImplID: "proj.sensitive", ImplVersion: "1",
 		CostClass: CostFree, Risk: RiskSensitive, Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { ran++; return "ok", nil }}
 	un, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
@@ -285,7 +285,7 @@ func TestRound2SensitiveScopeCRMAndAudit(t *testing.T) {
 	}
 	// Manifest approval bool no longer exists: empty proof = unapproved.
 	m, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{
-		{Name: "proj_tool", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10},
+		{Name: "proj_tool", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10, ImplID: "proj.tool", ImplVersion: "1"},
 	}}, "true")
 	if !errors.Is(err, ErrConfirm) || m.Approved {
 		t.Fatalf("manifest bool-like proof must fail: %v %+v", err, m)

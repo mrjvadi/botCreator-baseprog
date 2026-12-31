@@ -195,3 +195,13 @@ LAW-BASEPROG-TRAFFIC-15 در سمت baseprog ساخته و تست شد (فقط c
 | خود baseprog و baseprog-admin | اعمال محلی انجام شد | گره اثبات تأیید به project و instance و actor و ابزار و آرگومان و هش کامل manifest، scope صریح PutManifest و PromoteShared و RegisterBot و AuditList و Outbox، ماندگاری نتیجه پیش از audit نهایی، نرمال‌سازی یونیکد فهرست هرگز، instance در credential و envelope و باس و admin و RLS، prompt زنده پس از خروجی مالک، چک سرریز، گیت تغییر URL و kind ارائه‌دهنده، گیت نام و نشانی shared و منع بازنویسی بی‌صدای shared، ACL ثابت scope پروژه creatorbot و خطای ثبت دوباره، ادعای اتمیک توکن تلگرام و نفرستادن دوباره پیام؛ استفاده واقعی تا P0 دادگاه بسته است |
 | CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید اثبات تأیید را با instance و هش کامل manifest صادر کند، credential هر instance و scope ثبت‌شده خودش را بدهد، خروجی نسخه‌دار قوانین مالک با نسخه و هش و گیرنده wallet با dedup روی report_id را بدهد و واگذاری امضاشده را جای Owner بدنه بنشاند؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
 | antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |
+
+## اصلاحیه دور 4 انتقال نیل ایجنت 2026-12-31 (فقط commit محلی و بدون push)
+
+قانون تازه‌ای اضافه نشد؛ LAW-BASEPROG-NIL-03 و 04 و 06 و 08 و 09 و 14 اصلاحیه دور 4 گرفتند و جمع 319 خاص و 375 حاکم ماند.
+
+| گیرنده | وضعیت | مدرک و کار باز |
+|---|---|---|
+| خود baseprog و baseprog-admin | اعمال محلی انجام شد | سقف عمر اثبات در verify و شناسه پیاده‌سازی و نسخه کد ابزار در هش و ثبت، مترادف و leet فهرست هرگز با کاتالوگ بسته و allowlist مفهوم و رد پیش‌فرض نام ناشناخته حساس، AuditList و admin runs و manifest با دامنه project+instance و signScoped واقعی در مسیر عمومی پنل بدون امضای instance خالی، گیت داده شخصی حروف کوچک و فارسی، منع جداکننده -- و برخورد هویت credential و عنصر تکراری مجموعه و اعتبارسنجی مستقیم RegisterProjectConfig، گارد داخلی PutProvider؛ استفاده واقعی تا P0 دادگاه بسته است |
+| CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید اثبات کوتاه‌عمر صادر کند، برای هر ابزار پروژه شناسه پیاده‌سازی و نسخه کد بدهد، manifest هر instance جدا ثبت کند، نام پروژه و instance بدون -- بدهد و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد و واگذاری امضاشده را جای Owner بدنه بنشاند؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
+| antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest instance‌محور و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |

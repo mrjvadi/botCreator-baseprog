@@ -83,6 +83,10 @@ type providerStore struct {
 	sealKey   []byte // 32 bytes, from operator config; never logged
 	providers map[string]*Provider
 	breaker   map[string]time.Time // provider quota breaker until
+	// validateIdentity is the service registry check (registered
+	// project, non-empty registered instance) enforced inside
+	// PutProvider itself (round 4), not only by its callers.
+	validateIdentity func(Identity) error
 }
 
 // newProviderStore takes the seal key only from env/secret outside the
@@ -136,6 +140,26 @@ func (p *providerStore) seal(label, plaintext string) (string, error) {
 func (p *providerStore) PutProvider(id Identity, prov Provider, apiKey string) (Provider, error) {
 	if !id.Has(ScopeAdmin) {
 		return Provider{}, ErrForbidden
+	}
+	// Internal project+instance guard (round 4): a ghost
+	// (unregistered) project, an empty instance, an unregistered
+	// instance of a config project, or a body project/instance
+	// disagreeing with the identity is rejected here, inside the
+	// function, even when a caller forgot to check.
+	if id.ProjectID == "" || id.InstanceID == "" {
+		return Provider{}, ErrForbidden
+	}
+	if prov.ProjectID != "" && prov.ProjectID != id.ProjectID {
+		return Provider{}, ErrBodyIdentity
+	}
+	if prov.InstanceID != "" && prov.InstanceID != id.InstanceID {
+		return Provider{}, ErrBodyIdentity
+	}
+	if p.validateIdentity == nil {
+		return Provider{}, ErrForbidden
+	}
+	if err := p.validateIdentity(id); err != nil {
+		return Provider{}, err
 	}
 	if prov.Name == "" || prov.Kind == "" {
 		return Provider{}, ErrBadRequest

@@ -32,7 +32,7 @@ func New(model ModelClient, sealKey []byte) *Service {
 	if model == nil {
 		model = &FakeModel{}
 	}
-	return &Service{
+	svc := &Service{
 		projects: map[string]Project{}, configs: map[string]ProjectConfig{},
 		manifests: map[string]Manifest{},
 		store:     newStore(), quota: newQuotaLedger(),
@@ -41,6 +41,26 @@ func New(model ModelClient, sealKey []byte) *Service {
 		idem: map[string]*idemCall{},
 		crm:  newCRMStore(), monitor: map[string]MonitorSource{},
 	}
+	// PutProvider enforces the registry check internally (round 4):
+	// registered project, and for a config project a registered
+	// instance; ghost/empty-instance identities never store a key.
+	svc.providers.validateIdentity = func(id Identity) error {
+		if _, err := svc.project(id); err != nil {
+			return err
+		}
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		if cfg, ok := svc.configs[id.ProjectID]; ok {
+			for _, inst := range cfg.Instances {
+				if inst == id.InstanceID {
+					return nil
+				}
+			}
+			return ErrForbidden
+		}
+		return nil
+	}
+	return svc
 }
 
 // RegisterProject adds a new project: project_id, owner, plan, then its
@@ -108,6 +128,9 @@ func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Man
 	if m.ProjectID != "" && m.ProjectID != id.ProjectID {
 		return Manifest{}, ErrBodyIdentity
 	}
+	if m.InstanceID != "" && m.InstanceID != id.InstanceID {
+		return Manifest{}, ErrBodyIdentity
+	}
 	if _, err := s.project(id); err != nil {
 		return Manifest{}, err
 	}
@@ -117,6 +140,7 @@ func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Man
 		}
 	}
 	m.ProjectID = id.ProjectID
+	m.InstanceID = id.InstanceID
 	m.Hash = manifestHash(m)
 	m.Approved = false
 	if approveProof != "" {
@@ -140,7 +164,7 @@ func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Man
 		}
 	}
 	s.mu.Lock()
-	s.manifests[id.ProjectID] = m
+	s.manifests[key(id.ProjectID, id.InstanceID)] = m
 	s.mu.Unlock()
 	return m, nil
 }
@@ -154,6 +178,26 @@ func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Man
 var (
 	emailLike = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
 	phoneLike = regexp.MustCompile(`(\+?\d[\d\s-]{7,}\d)`)
+	// Round 4 lowercase/Persian name-and-address shapes.
+	// "the customer is ali", "client named sara", "user called reza".
+	personIntro = regexp.MustCompile(`(?i)\b(customer|client|user|person|man|woman|boy|girl|owner|member)\s+(is|named|called|name is)\s+\p{L}+`)
+	// "my name is ali", "his name is reza rezaei".
+	nameIntro = regexp.MustCompile(`(?i)\b(my|his|her|their|your)\s+name\s+is\s+\p{L}+`)
+	// Lowercase "ali rezaei, tehran" name,place shape.
+	namePlace = regexp.MustCompile(`(?i)^\s*\p{L}+\s+\p{L}+\s*,\s*\p{L}+(\s+\p{L}+)?\s*$`)
+	// "rezaei family home", "his home is in tehran", "her house at ...".
+	homeLike = regexp.MustCompile(`(?i)(\b(family|his|her|their|my|your)\s+(home|house|apartment|flat|address|residence)\b|\b(home|house|apartment|flat|residence)\s+(is\s+)?(in|at|on)\b|\bfamily\s+(home|house|address)\b)`)
+	// Lowercase address list: "ali rezaei, tehran, valiasr 12".
+	addressList = regexp.MustCompile(`(?i)^\s*\p{L}+(\s+\p{L}+)?\s*,\s*\p{L}+(\s+\p{L}+)?\s*,\s*\p{L}+(\s+\p{L}+)?\s+\d+\s*$`)
+	// Person/place in a known city, any case: "ali in tehran",
+	// "home in mashhad", "rezaei family home in tehran".
+	cityLike = regexp.MustCompile(`(?i)(\b(customer|client|user|family|home|house|he|she|his|her|their)\b[^.]*\b(in|at|from)\s+(tehran|mashhad|isfahan|esfahan|shiraz|tabriz|karaj|qom|ahvaz|rasht|kerman|yazd|ardabil|zanjan|qazvin|arak|hamadan|urmia|sanandaj|kermanshah|bushehr|valiasr)\b|^\s*\p{L}+\s+\p{L}+\s+(in|at|from)\s+(tehran|mashhad|isfahan|esfahan|shiraz|tabriz|karaj|qom|ahvaz|rasht|kerman|yazd|ardabil|zanjan|qazvin|arak|hamadan|urmia|sanandaj|kermanshah|bushehr|valiasr)\b)`)
+	// Persian: name/place with در + city/street, ساکن, خانه/منزل,
+	// or a street name with a number. General public knowledge
+	// without a person/home/address shape stays shareable.
+	addressFaCity = regexp.MustCompile(`(در\s+(تهران|مشهد|اصفهان|شیراز|تبریز|کرج|قم|اهواز|رشت|کرمان|یزد|اردبیل|زنجان|قزوین|اراک|همدان|ارومیه|سنندج|کرمانشاه|بوشهر|گرگان|ساری)\s+(ولیعصر|خیابان|کوچه|محله|شهرک|پلاک|بلوار|میدان)|در\s+\S+\s+(ولیعصر|خیابان|کوچه|پلاک)|^\s*\S+\s+\S+\s+در\s+(تهران|مشهد|اصفهان|شیراز|تبریز|کرج|قم|اهواز|رشت|کرمان|یزد)\s*$)`)
+	addressFaHome = regexp.MustCompile(`((خانه|منزل)(\s+\S+){0,3}\s+در\s+(تهران|مشهد|اصفهان|شیراز|تبریز|کرج|قم|اهواز|رشت|کرمان|یزد)|ساکن|آدرس|نشانی|محل زندگی)`)
+	streetFaNum   = regexp.MustCompile(`(ولیعصر|خیابان|کوچه|بلوار|میدان)\s+[^\s]*\s*\d`)
 	// "customer Ali Rezaei", "Mr. Smith", "نام: علی" style name mentions.
 	nameLike  = regexp.MustCompile(`(?i:\b(customer|client|mr|mrs|ms|miss|dr)\.?)\s+\p{Lu}\p{Ll}+(\s+\p{Lu}\p{Ll}+)?`)
 	nameLabel = regexp.MustCompile(`(?i)\b(name|نام|نام خانوادگی)\s*[:：]`)
@@ -166,15 +210,103 @@ var (
 )
 
 func personalDataGate(rec Record) error {
-	text := rec.Text
+	text := normalizeFaText(rec.Text)
 	if rec.OwnerRef != "" || emailLike.MatchString(text) ||
 		phoneLike.MatchString(text) || strings.Contains(text, "@") ||
 		nameLike.MatchString(text) || nameLabel.MatchString(text) ||
 		addressLike.MatchString(text) || addressFa.MatchString(text) ||
-		capitalName.MatchString(text) {
+		capitalName.MatchString(text) ||
+		personIntro.MatchString(text) || nameIntro.MatchString(text) ||
+		namePlace.MatchString(text) || homeLike.MatchString(text) ||
+		addressList.MatchString(text) || cityLike.MatchString(text) ||
+		addressFaCity.MatchString(text) || addressFaHome.MatchString(text) ||
+		streetFaNum.MatchString(text) || faNameCityNumber(text) ||
+		addressTailNumber(text) {
 		return wrapSentinel(ErrForbidden, "personal data cannot be promoted to shared knowledge")
 	}
 	return nil
+}
+
+// normalizeFaText folds Arabic-script variants (yeh/kaf/teh
+// marbuta, diacritics, ZWNJ) so Persian name/address shapes match
+// in either spelling (round 4).
+func normalizeFaText(s string) string {
+	r := strings.NewReplacer(
+		"ي", "ی", "ك", "ک", "ة", "ه", "ؤ", "و", "إ", "ا", "أ", "ا",
+		"\u200c", " ", "\u064b", "", "\u064c", "", "\u064d", "",
+		"\u064e", "", "\u064f", "", "\u0650", "", "\u0651", "",
+		"\u0652", "",
+	)
+	return r.Replace(s)
+}
+
+// faNameCityNumber catches the Persian shape "<words> در <place>
+// <words> <number>" (علی رضایی در تهران ولیعصر 12) and its
+// variants, without blocking general Persian knowledge that merely
+// mentions a city or a number.
+func faNameCityNumber(text string) bool {
+	fields := strings.Fields(text)
+	hasDigit := false
+	for _, f := range fields {
+		for _, r := range f {
+			if r >= '0' && r <= '9' {
+				hasDigit = true
+			}
+		}
+	}
+	if !hasDigit {
+		return false
+	}
+	for i, f := range fields {
+		if f == "در" && i >= 1 && i+1 < len(fields) {
+			// A place word right after در, with more address
+			// material and a number: name + city + street + no.
+			// "آب در 100 درجه" has the number right after در and
+			// is not this shape.
+			next := fields[i+1]
+			isNum := true
+			for _, r := range next {
+				if r < '0' || r > '9' {
+					isNum = false
+				}
+			}
+			if !isNum && len(fields) >= 4 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// addressTailNumber catches a lowercase address tail with no verb
+// or unit: "ali rezaei tehran valiasr 12". General facts with a
+// verb/unit ("water boils at 100 degrees") are not this shape.
+func addressTailNumber(text string) bool {
+	fields := strings.Fields(strings.TrimSpace(strings.ToLower(text)))
+	if len(fields) < 4 {
+		return false
+	}
+	last := fields[len(fields)-1]
+	for _, r := range last {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	verbsUnits := map[string]bool{
+		"is": true, "are": true, "was": true, "were": true,
+		"boils": true, "equals": true, "has": true, "have": true,
+		"degrees": true, "degree": true, "celsius": true, "km": true,
+		"meters": true, "metres": true, "percent": true, "years": true,
+		"year": true, "days": true, "hours": true, "minutes": true,
+		"seconds": true, "kg": true, "grams": true, "liters": true,
+		"at": true, "in": true, "of": true, "the": true, "a": true,
+	}
+	for _, f := range fields[:len(fields)-1] {
+		if verbsUnits[strings.Trim(f, ",.")] {
+			return false
+		}
+	}
+	return true
 }
 
 // PromoteShared promotes one knowledge record to shared scope. It
@@ -396,6 +528,7 @@ func ParseProjectConfigs(raw []byte) ([]ProjectConfig, error) {
 		return nil, wrapSentinel(ErrBadRequest, "project registry config empty")
 	}
 	seen := map[string]bool{}
+	seenIdentity := map[string]bool{}
 	for _, c := range cfgs {
 		if !validID(c.ProjectID) || c.Owner == "" || seen[c.ProjectID] {
 			return nil, wrapSentinel(ErrBadRequest, "project registry entry invalid or duplicate")
@@ -407,10 +540,15 @@ func ParseProjectConfigs(raw []byte) ([]ProjectConfig, error) {
 		if len(c.Scopes) == 0 {
 			return nil, wrapSentinel(ErrBadRequest, "project %s needs explicit scopes", c.ProjectID)
 		}
+		seenScope := map[string]bool{}
 		for _, sc := range c.Scopes {
 			if !consumerScopes[sc] {
 				return nil, wrapSentinel(ErrBadRequest, "project %s scope %s not a consumer scope", c.ProjectID, sc)
 			}
+			if seenScope[sc] {
+				return nil, wrapSentinel(ErrBadRequest, "project %s duplicate scope %s", c.ProjectID, sc)
+			}
+			seenScope[sc] = true
 		}
 		if len(c.Instances) == 0 {
 			return nil, wrapSentinel(ErrBadRequest, "project %s needs explicit instances", c.ProjectID)
@@ -421,9 +559,54 @@ func ParseProjectConfigs(raw []byte) ([]ProjectConfig, error) {
 				return nil, wrapSentinel(ErrBadRequest, "project %s instance %q invalid or duplicate", c.ProjectID, inst)
 			}
 			seenInst[inst] = true
+			identity := c.ProjectID + "--" + inst
+			if seenIdentity[identity] {
+				return nil, wrapSentinel(ErrBadRequest,
+					"credential identity %s collides across projects", identity)
+			}
+			seenIdentity[identity] = true
 		}
 	}
 	return cfgs, nil
+}
+
+// validateProjectConfig is the single config validation used by
+// both ParseProjectConfigs-shaped input and direct
+// RegisterProjectConfig (round 4): valid project/instance ids
+// without the "--" separator, owner, known plan, non-empty
+// duplicate-free consumer scopes (admin/empty rejected), and
+// non-empty duplicate-free valid instances.
+func validateProjectConfig(c ProjectConfig) error {
+	if !validID(c.ProjectID) || c.Owner == "" {
+		return ErrBadRequest
+	}
+	if _, ok := Plans[c.Plan]; !ok {
+		return ErrUnknownPlan
+	}
+	if len(c.Scopes) == 0 {
+		return wrapSentinel(ErrBadRequest, "project %s needs explicit scopes", c.ProjectID)
+	}
+	seenScope := map[string]bool{}
+	for _, sc := range c.Scopes {
+		if !consumerScopes[sc] {
+			return wrapSentinel(ErrBadRequest, "project %s scope %s not a consumer scope", c.ProjectID, sc)
+		}
+		if seenScope[sc] {
+			return wrapSentinel(ErrBadRequest, "project %s duplicate scope %s", c.ProjectID, sc)
+		}
+		seenScope[sc] = true
+	}
+	if len(c.Instances) == 0 {
+		return wrapSentinel(ErrBadRequest, "project %s needs explicit instances", c.ProjectID)
+	}
+	seenInst := map[string]bool{}
+	for _, inst := range c.Instances {
+		if !validID(inst) || seenInst[inst] {
+			return wrapSentinel(ErrBadRequest, "project %s instance %q invalid or duplicate", c.ProjectID, inst)
+		}
+		seenInst[inst] = true
+	}
+	return nil
 }
 
 // DefaultProjectConfigs is the single named consumer used when no
@@ -441,16 +624,33 @@ func DefaultProjectConfigs() []ProjectConfig {
 // explicit conflict error with an audit record, never silently
 // ignored (LAW-BASEPROG-NIL-03/08 round 3).
 func (s *Service) RegisterProjectConfig(c ProjectConfig) error {
-	if !validID(c.ProjectID) || c.Owner == "" {
-		return ErrBadRequest
-	}
-	if _, ok := Plans[c.Plan]; !ok {
-		return ErrUnknownPlan
-	}
-	if len(c.Instances) == 0 {
-		return wrapSentinel(ErrBadRequest, "project %s needs explicit instances", c.ProjectID)
+	if err := validateProjectConfig(c); err != nil {
+		_ = s.audit.Append(AuditEntry{ProjectID: c.ProjectID, Actor: "registry",
+			Action: "project.register", Result: "rejected",
+			Reason: "invalid-config", Origin: "admin"})
+		return err
 	}
 	s.mu.Lock()
+	// Credential identity collision across registered projects is
+	// rejected here too (round 4), so one credential can never
+	// carry the union ACL of two projects.
+	for otherID, other := range s.configs {
+		if otherID == c.ProjectID {
+			continue
+		}
+		for _, inst := range c.Instances {
+			for _, otherInst := range other.Instances {
+				if c.ProjectID+"--"+inst == otherID+"--"+otherInst {
+					s.mu.Unlock()
+					_ = s.audit.Append(AuditEntry{ProjectID: c.ProjectID, Actor: "registry",
+						Action: "project.register", Result: "rejected",
+						Reason: "credential-identity-collision", Origin: "admin"})
+					return wrapSentinel(ErrVersion,
+						"credential identity %s--%s collides with project %s", c.ProjectID, inst, otherID)
+				}
+			}
+		}
+	}
 	if existing, ok := s.configs[c.ProjectID]; ok {
 		same := existing.Owner == c.Owner && existing.Plan == c.Plan &&
 			sameStringSet(existing.Scopes, c.Scopes) &&
@@ -487,16 +687,21 @@ func (s *Service) RegisterProjectConfig(c ProjectConfig) error {
 		Action: "project.register", Result: "ok", Origin: "admin"})
 }
 
+// sameStringSet is a multiset comparison (round 4): duplicate
+// elements are seen, so [nil.chat nil.read] -> [nil.chat nil.chat]
+// and [inst-1 inst-2] -> [inst-1 inst-1] are a conflict, never
+// silently idempotent. Order alone still does not matter.
 func sameStringSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	set := map[string]bool{}
+	counts := map[string]int{}
 	for _, v := range a {
-		set[v] = true
+		counts[v]++
 	}
 	for _, v := range b {
-		if !set[v] {
+		counts[v]--
+		if counts[v] < 0 {
 			return false
 		}
 	}
@@ -550,7 +755,7 @@ func (s *Service) toolsFor(id Identity) []Tool {
 		out = append(out, t)
 	}
 	s.mu.Lock()
-	if m, ok := s.manifests[id.ProjectID]; ok && m.Approved {
+	if m, ok := s.manifests[key(id.ProjectID, id.InstanceID)]; ok && m.Approved {
 		out = append(out, m.Tools...)
 	}
 	s.mu.Unlock()
@@ -568,7 +773,7 @@ func (s *Service) findTool(id Identity, name string) (Tool, string, bool) {
 		if t.Name == name {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if m, ok := s.manifests[id.ProjectID]; ok && m.Approved {
+			if m, ok := s.manifests[key(id.ProjectID, id.InstanceID)]; ok && m.Approved {
 				for _, mt := range m.Tools {
 					if mt.Name == name {
 						return t, m.Hash, true
@@ -579,4 +784,26 @@ func (s *Service) findTool(id Identity, name string) (Tool, string, bool) {
 		}
 	}
 	return Tool{}, "", false
+}
+
+// manifestToolOtherInstance reports whether an approved manifest
+// tool of this name exists for another instance of the same
+// project. It is never offered or executed here (round 4); Chat
+// rejects it as a confirmation/scope failure so a proof minted for
+// the other instance cannot execute it on this one either.
+func (s *Service) manifestToolOtherInstance(id Identity, name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, m := range s.manifests {
+		if k == key(id.ProjectID, id.InstanceID) || !m.Approved ||
+			m.ProjectID != id.ProjectID {
+			continue
+		}
+		for _, mt := range m.Tools {
+			if mt.Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }

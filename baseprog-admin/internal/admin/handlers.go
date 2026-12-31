@@ -129,6 +129,37 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 		}
 	})))
 
+	// Nil general management (round 4): the panel path to
+	// svc.v1.nil.admin.<action> with signScoped project scope and
+	// instance in the signed envelope. Project and instance are
+	// required; an empty instance is never signed.
+	mux.Handle("/api/nil/admin", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		project, instance, action := q.Get("project"), q.Get("instance"), q.Get("action")
+		if project == "" || instance == "" || action == "" {
+			writeJSONError(w, http.StatusBadRequest, "project, instance and action are required")
+			return
+		}
+		var payload []byte
+		if r.Method == http.MethodPost {
+			var body json.RawMessage
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err == nil {
+				payload = body
+			}
+		} else if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusMethodNotAllowed, "GET or POST only")
+			return
+		}
+		out, err := client.NilAdmin(operatorFromContext(r.Context()),
+			operatorRoleFromContext(r.Context()), project, instance, action, payload)
+		if err != nil {
+			writeJSONError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"project": project, "instance": instance,
+			"action": action, "result": out})
+	})))
+
 	mux.Handle("/api/trigger", auth.RequireSession(agentControlHandler("triggered", client.Trigger)))
 	mux.Handle("/api/pause", auth.RequireSession(agentControlHandler("paused", client.Pause)))
 	mux.Handle("/api/resume", auth.RequireSession(agentControlHandler("resumed", client.Resume)))

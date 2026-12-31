@@ -60,7 +60,10 @@ func validRegistryIdentity(id string) bool {
 		return false
 	}
 	for _, part := range parts {
-		if part == "" || len(part) > 64 {
+		// No "--" inside a part and no leading/trailing hyphen
+		// (round 4): the credential identity stays unambiguous.
+		if part == "" || len(part) > 64 ||
+			strings.HasPrefix(part, "-") || strings.HasSuffix(part, "-") {
 			return false
 		}
 		for _, r := range part {
@@ -223,7 +226,14 @@ func canonical(identity, subject string, ts, exp int64, nonce, operator, role, s
 }
 
 // sign stamps msg with the panel's signed delegation envelope.
+// A nil admin subject is refused here (round 4): it must go
+// through signScoped with scope nil.admin:<project> and a
+// registered instance (Client.NilAdmin), never with the general
+// subject-as-scope and an empty instance.
 func (b *BusIdentity) sign(msg *nats.Msg, subject, operator, role string) error {
+	if strings.HasPrefix(subject, "svc.v1.nil.admin.") {
+		return errors.New("nil admin requires project scope and instance: use NilAdmin")
+	}
 	return b.signScoped(msg, subject, operator, role, subject, "")
 }
 
@@ -231,6 +241,17 @@ func (b *BusIdentity) sign(msg *nats.Msg, subject, operator, role string) error 
 // Nil admin calls use scope "nil.admin:<project>" and the registered
 // instance inside the signed envelope, never in the body.
 func (b *BusIdentity) signScoped(msg *nats.Msg, subject, operator, role, scope, instance string) error {
+	// An empty instance is never signed for nil admin (round 4):
+	// the server wiring rejects it, so the panel refuses to mint
+	// such an envelope at all, and the scope must name the project.
+	if strings.HasPrefix(subject, "svc.v1.nil.admin.") ||
+		strings.HasPrefix(scope, "nil.admin:") {
+		project := strings.TrimPrefix(scope, "nil.admin:")
+		if instance == "" || project == "" || project == scope ||
+			strings.Contains(project, "--") || strings.Contains(instance, "--") {
+			return errors.New("nil admin signing requires nil.admin:<project> scope and a non-empty instance")
+		}
+	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return err

@@ -57,7 +57,7 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 		}
 		return json.Marshal(out)
 	case "runs":
-		return json.Marshal(s.audit.List(id.ProjectID))
+		return json.Marshal(s.audit.List(id.ProjectID, id.InstanceID))
 	case "try":
 		var req struct {
 			Text string `json:"text"`
@@ -76,9 +76,10 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 	return nil, ErrBadRequest
 }
 
-// AuditList exposes the project's audit trail to its operator.
-// Explicit admin scope and a registered project are required; a
-// scopeless or unregistered identity reads nothing.
+// AuditList exposes the project+instance audit trail to its
+// operator (round 4). Explicit admin scope and a registered
+// project are required; a scopeless or unregistered identity reads
+// nothing, and another instance's audit is never included.
 func (s *Service) AuditList(id Identity) []AuditEntry {
 	if !id.Has(ScopeAdmin) {
 		return nil
@@ -86,7 +87,7 @@ func (s *Service) AuditList(id Identity) []AuditEntry {
 	if _, err := s.project(id); err != nil {
 		return nil
 	}
-	return s.audit.List(id.ProjectID)
+	return s.audit.List(id.ProjectID, id.InstanceID)
 }
 
 // Outbox exposes shadow usage reports (deduction OFF). Explicit admin

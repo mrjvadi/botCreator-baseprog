@@ -23,8 +23,10 @@ import (
 // nor a bool in any body can mint or forge a confirmation. A proof is
 // bound to project, instance, actor, the tool/command action, and the
 // canonical arguments hash (for a tool: its arguments plus the full
-// tool-definition hash and the manifest hash; see ToolConfirmArgs),
-// expires in 2 minutes, and is consumed exactly once. A proof minted
+// tool-definition hash, including implementation id and code
+// version, and the manifest hash; see ToolConfirmArgs), expires in
+// 2 minutes (the cap is checked in verify, round 4), and is
+// consumed exactly once. A proof minted
 // for one instance never executes on another instance of the project.
 
 const confirmLifetime = 2 * time.Minute
@@ -128,7 +130,14 @@ func (v *confirmVerifier) verify(id Identity, proof, action, args string, consum
 		return ErrConfirm
 	}
 	expires, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || time.Now().Unix() > expires {
+	nowUnix := time.Now().Unix()
+	// Lifetime cap is enforced here in verify, not only in Mint
+	// (round 4): an expired proof, and a proof expiring far in the
+	// future (10 years, or any future beyond the short lifetime
+	// plus a small clock skew), is rejected even when its signature
+	// is valid. Minting outside the agent does not widen the cap.
+	if err != nil || nowUnix > expires ||
+		expires-nowUnix > int64(confirmLifetime/time.Second)+30 {
 		return ErrConfirm
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
@@ -166,7 +175,8 @@ func (v *confirmVerifier) verify(id Identity, proof, action, args string, consum
 // ToolConfirmArgs is the exact argument string an external confirmer
 // mints a tool proof over: canonical call arguments bound to the full
 // tool definition hash (name, description, schema, cost class, risk,
-// time/output caps) and, for a manifest tool, the full manifest hash.
+// time/output caps, implementation id and code version) and, for a
+// manifest tool, the full manifest hash.
 // Changing any definition field or the manifest invalidates the proof.
 func ToolConfirmArgs(t Tool, args map[string]string, manifestHash string) string {
 	return CanonicalToolArgs(args) + "\x00tooldef:" + ToolDefinitionHash(t) +

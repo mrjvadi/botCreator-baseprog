@@ -154,6 +154,13 @@ func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, re
 		}
 		t, manifestHash, ok := s.findTool(id, req.ToolName)
 		if !ok {
+			if s.manifestToolOtherInstance(id, req.ToolName) {
+				// Approved only for another instance (round 4):
+				// never offered or executed here, whatever proof
+				// is presented.
+				_ = audit("tool:"+req.ToolName, "rejected", "manifest-other-instance", 0, 0)
+				return ChatReply{}, false, ErrConfirm
+			}
 			return ChatReply{}, false, wrapSentinel(ErrBadRequest, "tool %s not in catalog/manifest", req.ToolName)
 		}
 		if err := validateArgs(t, req.ToolArgs); err != nil {

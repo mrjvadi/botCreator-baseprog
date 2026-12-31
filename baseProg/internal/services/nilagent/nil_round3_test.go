@@ -16,7 +16,7 @@ import (
 func TestRound3ConfirmInstanceAndManifestHash(t *testing.T) {
 	svc, a, _ := setup(t)
 	ran := 0
-	tool := Tool{Name: "proj_sensitive", Description: "fake", Schema: map[string]string{"x": "string"},
+	tool := Tool{Name: "proj_sensitive", Description: "fake", Schema: map[string]string{"x": "string"}, ImplID: "proj.sensitive", ImplVersion: "1",
 		CostClass: CostFree, Risk: RiskSensitive, Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { ran++; return "ok", nil }}
 	un, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
@@ -74,7 +74,7 @@ func TestRound3ExplicitScopes(t *testing.T) {
 	svc, a, _ := setup(t)
 	noScope := Identity{ProjectID: "proj-a", InstanceID: "inst-1", Scopes: map[string]bool{}}
 	if _, err := svc.PutManifest(noScope, Manifest{Version: 1, Tools: []Tool{
-		{Name: "proj_tool", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10},
+		{Name: "proj_tool", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10, ImplID: "proj.tool", ImplVersion: "1"},
 	}}, ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("PutManifest without scope: %v", err)
 	}
