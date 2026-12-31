@@ -45,9 +45,12 @@ func RateLimitMiddleware(rdb *redis.Client, limits PlanLimits) func(http.Handler
 			if id, ok := identityFromContext(r.Context()); ok && id.KeyID != "" {
 				keyID = id.KeyID
 			}
-			err := apikeys.ConsumeQuotaWithLimit(r.Context(), rdb, keyID, limit, time.Now())
+			retry, err := apikeys.ConsumeQuotaRetryAfter(r.Context(), rdb, keyID, limit, time.Now())
 			if errors.Is(err, apikeys.ErrQuotaExceeded) {
-				w.Header().Set("Retry-After", retryAfterSeconds())
+				if retry < 1 {
+					retry = 1
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(retry))
 				writeError(w, http.StatusTooManyRequests, errRateLimited)
 				return
 			}
@@ -59,14 +62,4 @@ func RateLimitMiddleware(rdb *redis.Client, limits PlanLimits) func(http.Handler
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-// retryAfterSeconds is the real seconds until the fixed window
-// rolls over (A2-P2-03), not a constant.
-func retryAfterSeconds() string {
-	remain := 60 - time.Now().Unix()%60
-	if remain < 1 {
-		remain = 1
-	}
-	return strconv.FormatInt(remain, 10)
 }

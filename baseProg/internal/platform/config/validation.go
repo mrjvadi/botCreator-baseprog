@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"net"
 	"net/url"
@@ -21,8 +22,14 @@ func Validate(cfg *Config) {
 	mustParseURL("NATS_URL", cfg.Infrastructure.NATS.URL, true, "nats", "tls")
 	mustParseURL("REDIS_URL", cfg.Infrastructure.Redis.URL, false, "redis", "rediss")
 	mustParseURL("MONGO_URL", cfg.Infrastructure.Mongo.URL, false, "mongodb", "mongodb+srv")
+	if err := validateRuntimeDBUser("MONGO_URL", cfg.Infrastructure.Mongo.URL); err != nil {
+		log.Fatalf("config: %v", err)
+	}
 	if cfg.Infrastructure.Elasticsearch.Enabled {
 		mustParseURL("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL, false, "http", "https")
+		if err := validateRuntimeDBUser("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL); err != nil {
+			log.Fatalf("config: %v", err)
+		}
 	}
 }
 
@@ -64,4 +71,21 @@ func isPrivateHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
+}
+
+// validateRuntimeDBUser rejects a privileged database user as the
+// runtime credential (LAW-BASEPROG-INTERNAL-11, A2-P1-19): the app
+// connects as its least-privilege role user (baseprog-app), never
+// as root/admin/elastic superuser. A URL without a user (local
+// no-auth development) is left to the other checks.
+func validateRuntimeDBUser(name, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return nil
+	}
+	user := strings.ToLower(u.User.Username())
+	if user == "elastic" || strings.Contains(user, "root") || user == "admin" {
+		return fmt.Errorf("%s uses privileged database user %q; use the least-privilege app role", name, user)
+	}
+	return nil
 }

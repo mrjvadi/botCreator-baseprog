@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -380,40 +382,128 @@ func adminSafeError(err error) error {
 }
 
 // runAudited is the one audit contract for admin writes and config
-// reads (LAW-BASEPROG-ADMIN-14): durable audit before the operation
-// (its failure means the operation never runs) and audit after the
-// result; a failed audit-after is returned as an error, never reported
-// as success. Operator identity is mandatory.
-// adminOpTimeout bounds every admin operation and its audit writes
-// (A2-P1-13); adminMaxPayloadBytes caps every admin request body.
-const (
-	adminOpTimeout       = 5 * time.Second
-	adminMaxPayloadBytes = 64 << 10
-)
+// reads (LAW-BASEPROG-ADMIN-14, A2-P1-13 round 2): durable audit
+// before the operation (its failure means the operation never runs)
+// and audit after the result, linked by a unique operation id. The
+// audit-after write uses a fresh context with its own deadline,
+// independent of the request/operation context, so a slow operation
+// near its deadline cannot lose the after entry (and with it the
+// trace of a generated key). If audit-after still fails, the error
+// is explicit and recoverable: it carries the operation id and the
+// real key_id so the operator can find and revoke the created key
+// from the list; it is never reported as success and the generated
+// key value is not delivered. Operator identity is mandatory, and
+// the audit target is only ever a hashed key id or a safe name: a
+// raw key mistakenly supplied as key_id is hashed before audit.
+// adminOpTimeout bounds every admin operation and each audit write;
+// adminMaxPayloadBytes caps every admin request body.
+var adminOpTimeout = 5 * time.Second
+
+const adminMaxPayloadBytes = 64 << 10
 
 func adminContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), adminOpTimeout)
 }
 
+// auditTarget sanitizes an audit target: a valid 64-hex key id or a
+// short safe name (keys, legacy, service/agent) passes; anything
+// else — above all a raw key pasted into key_id — is hashed, so a
+// raw secret can never land in the durable audit stream.
+func auditTarget(target string) string {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return "unknown"
+	}
+	if len(t) == 64 {
+		if _, err := hex.DecodeString(t); err == nil {
+			return strings.ToLower(t)
+		}
+	}
+	if len(t) <= 64 && !strings.HasPrefix(t, "bp_") {
+		safe := true
+		for _, r := range t {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+				r == '.' || r == '_' || r == '-' || r == '/') {
+				safe = false
+				break
+			}
+		}
+		// A long alphanumeric token is a raw key, not a name.
+		if safe && len(t) < 32 {
+			return t
+		}
+	}
+	return apikeys.HashID(t)
+}
+
+// auditKeyTarget picks the audit target for revoke/rotate: the
+// validated key_id, else the hash of whatever was supplied.
+func auditKeyTarget(keyID, key string) string {
+	if strings.TrimSpace(keyID) != "" {
+		return auditTarget(keyID)
+	}
+	return apikeys.HashID(key)
+}
+
+type auditAfterError struct {
+	opID  string
+	keyID string
+}
+
+func (e *auditAfterError) Error() string {
+	return "audit_unavailable"
+}
+func (e *auditAfterError) Is(target error) bool { return target == errAuditUnavailable }
+
+func newOperationID() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
 func runAudited(store auditor, operator, action, target string, op func() (any, error)) (any, error) {
+	return runAuditedOp(store, operator, action, target, func() (any, string, error) {
+		v, err := op()
+		return v, "", err
+	})
+}
+
+// runAuditedOp is runAudited for operations that learn their real
+// target (the created key_id) only by running.
+func runAuditedOp(store auditor, operator, action, target string, op func() (any, string, error)) (any, error) {
 	if strings.TrimSpace(operator) == "" {
 		return nil, errors.New("operator identity required")
 	}
+	opID := newOperationID()
+	before := auditTarget(target) + " op=" + opID
 	ctx, cancel := adminContext()
-	defer cancel()
-	if err := store.Audit(ctx, operator, action, target, "requested"); err != nil {
+	err := store.Audit(ctx, operator, action, before, "requested")
+	cancel()
+	if err != nil {
 		return nil, errAuditUnavailable
 	}
-	v, err := op()
+	v, realTarget, err := op()
 	result := "applied"
 	if err != nil {
 		// Audit records the error class only, never raw internal
 		// text that could carry a credential or URL (A2-P1-04).
 		result = "error:" + adminErrorCode(err)
 	}
-	if aerr := store.Audit(ctx, operator, action, target, result); aerr != nil {
-		log.Printf("%s: audit-after failed for %s: %v", action, target, aerr)
-		return nil, errAuditUnavailable
+	afterTarget := target
+	if realTarget != "" {
+		afterTarget = realTarget
+	}
+	after := auditTarget(afterTarget) + " op=" + opID
+	// Fresh context, independent deadline: request/operation expiry
+	// must not lose the audit-after entry.
+	actx, acancel := adminContext()
+	aerr := store.Audit(actx, operator, action, after, result)
+	acancel()
+	if aerr != nil {
+		log.Printf("%s: audit-after failed op=%s target=%s: %v", action, opID, auditTarget(afterTarget), aerr)
+		return nil, &auditAfterError{opID: opID, keyID: auditTarget(afterTarget)}
 	}
 	return v, err
 }
@@ -479,12 +569,14 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 		Plan        string   `json:"plan"`
 		Scopes      []string `json:"scopes"`
 		LegacyUntil int64    `json:"legacy_until"`
+		Limit       int      `json:"limit"`
+		Offset      int      `json:"offset"`
 	}
 	// handle authenticates first, then caps and parses, then runs op
 	// under audit with a deadline context.
 	handle := func(m *nats.Msg, write bool, action string,
 		target func(keyReq) string,
-		op func(ctx context.Context, req keyReq) (any, error)) {
+		op func(ctx context.Context, req keyReq) (any, string, error)) {
 		operator, ok := adminAuthorized(bus, m, write)
 		if !ok {
 			respondErr(m, errors.New("unauthorized admin caller"))
@@ -501,12 +593,21 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 				return
 			}
 		}
-		v, err := runAudited(store, operator, action, target(req), func() (any, error) {
+		v, err := runAuditedOp(store, operator, action, target(req), func() (any, string, error) {
 			ctx, cancel := adminContext()
 			defer cancel()
 			return op(ctx, req)
 		})
 		if err != nil {
+			var aerr *auditAfterError
+			if errors.As(err, &aerr) {
+				// Recoverable: the operation may have applied; the
+				// operator gets the operation id and real key_id to
+				// find/revoke it. No generated key is delivered.
+				respond(m, map[string]any{"error": "audit_unavailable",
+					"operation_id": aerr.opID, "key_id": aerr.keyID, "recoverable": true})
+				return
+			}
 			respondErr(m, err)
 			return
 		}
@@ -535,15 +636,15 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 
 	sub("admin.keys.list", func(m *nats.Msg) {
 		handle(m, false, "admin.keys.list", func(keyReq) string { return "keys" },
-			func(ctx context.Context, req keyReq) (any, error) {
-				recs, err := store.List(ctx)
+			func(ctx context.Context, req keyReq) (any, string, error) {
+				recs, total, err := store.ListPage(ctx, req.Offset, req.Limit)
 				if err != nil {
-					return nil, err
+					return nil, "", err
 				}
 				if recs == nil {
 					recs = []apikeys.Record{}
 				}
-				return map[string]any{"keys": recs, "legacy_closed": store.LegacyClosed(ctx)}, nil
+				return map[string]any{"keys": recs, "total": total, "legacy_closed": store.LegacyClosed(ctx)}, "keys", nil
 			})
 	})
 	sub("admin.keys.create", func(m *nats.Msg) {
@@ -554,86 +655,81 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 				}
 				return apikeys.HashID(req.Key)
 			},
-			func(ctx context.Context, req keyReq) (any, error) {
+			func(ctx context.Context, req keyReq) (any, string, error) {
 				key, generated, err := keyOrGenerated(req.Key)
 				if err != nil {
-					return nil, err
+					return nil, "", err
 				}
 				rec, err := store.CreateV2(ctx, apikeys.CreateInput{
 					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
 				if err != nil {
-					return nil, err
+					return nil, apikeys.HashID(key), err
 				}
-				return withGenerated(map[string]any{"created": true, "key": rec}, generated), nil
+				return withGenerated(map[string]any{"created": true, "key": rec}, generated), rec.KeyID, nil
 			})
 	})
 	sub("admin.keys.revoke", func(m *nats.Msg) {
 		handle(m, true, "admin.keys.revoke",
-			func(req keyReq) string {
-				if req.KeyID != "" {
-					return req.KeyID
-				}
-				return apikeys.HashID(req.Key)
-			},
-			func(ctx context.Context, req keyReq) (any, error) {
+			func(req keyReq) string { return auditKeyTarget(req.KeyID, req.Key) },
+			func(ctx context.Context, req keyReq) (any, string, error) {
 				if req.KeyID != "" {
 					rec, err := store.RevokeByID(ctx, req.KeyID)
 					if err != nil {
-						return nil, err
+						return nil, auditKeyTarget(req.KeyID, req.Key), err
 					}
-					return map[string]any{"revoked": true, "key": rec}, nil
+					return map[string]any{"revoked": true, "key": rec}, rec.KeyID, nil
 				}
 				if req.Key == "" {
-					return nil, errors.New("key_id is required")
+					return nil, "", errors.New("key_id is required")
 				}
 				if err := store.Revoke(ctx, req.Key); err != nil {
-					return nil, err
+					return nil, apikeys.HashID(req.Key), err
 				}
 				target := apikeys.HashID(req.Key)
-				return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, nil
+				return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, target, nil
 			})
 	})
 	sub("admin.keys.rotate", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.rotate", func(req keyReq) string { return req.KeyID },
-			func(ctx context.Context, req keyReq) (any, error) {
+		handle(m, true, "admin.keys.rotate", func(req keyReq) string { return auditKeyTarget(req.KeyID, "") },
+			func(ctx context.Context, req keyReq) (any, string, error) {
 				key, generated, err := keyOrGenerated(req.NewKey)
 				if err != nil {
-					return nil, err
+					return nil, "", err
 				}
 				rec, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
 					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
 				if err != nil {
-					return nil, err
+					return nil, auditKeyTarget(req.KeyID, ""), err
 				}
-				return withGenerated(map[string]any{"rotated": true, "key": rec}, generated), nil
+				return withGenerated(map[string]any{"rotated": true, "key": rec}, generated), rec.KeyID, nil
 			})
 	})
 	sub("admin.keys.migrate", func(m *nats.Msg) {
 		handle(m, true, "admin.keys.migrate",
 			func(req keyReq) string { return apikeys.HashID(req.LegacyKey) },
-			func(ctx context.Context, req keyReq) (any, error) {
+			func(ctx context.Context, req keyReq) (any, string, error) {
 				key, generated, err := keyOrGenerated(req.NewKey)
 				if err != nil {
-					return nil, err
+					return nil, "", err
 				}
 				rec, err := store.MigrateLegacy(ctx, req.LegacyKey,
 					apikeys.CreateInput{Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
 					time.Unix(req.LegacyUntil, 0).UTC())
 				if err != nil {
-					return nil, err
+					return nil, apikeys.HashID(req.LegacyKey), err
 				}
 				return withGenerated(map[string]any{"migrated": true, "key": rec,
-					"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, generated), nil
+					"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, generated), rec.KeyID, nil
 			})
 	})
 	sub("admin.keys.close-legacy", func(m *nats.Msg) {
 		handle(m, true, "admin.keys.close-legacy", func(keyReq) string { return "legacy" },
-			func(ctx context.Context, req keyReq) (any, error) {
+			func(ctx context.Context, req keyReq) (any, string, error) {
 				closed, err := store.CloseLegacy(ctx)
 				if err != nil {
-					return nil, err
+					return nil, "legacy", err
 				}
-				return map[string]any{"legacy_closed": true, "closed_records": closed}, nil
+				return map[string]any{"legacy_closed": true, "closed_records": closed}, "legacy", nil
 			})
 	})
 }
@@ -713,6 +809,12 @@ func friendlyValue(v reflect.Value) any {
 		}
 		return friendlyValue(v.Elem())
 	}
+	if v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return nil
+		}
+		return friendlyValue(v.Elem())
+	}
 	if v.Type() == durationType {
 		return v.Interface().(time.Duration).String()
 	}
@@ -726,12 +828,10 @@ func friendlyValue(v reflect.Value) any {
 				continue
 			}
 			fv := friendlyValue(v.Field(i))
-			if isSecretField(f.Name) {
+			if isSecretField(f.Name) && !isEmptyValue(fv) {
 				// Config snapshots never carry secret values, only
-				// *_Env names; non-string secrets redact too.
-				if str, ok := fv.(string); !ok || str != "" {
-					fv = "[redacted]"
-				}
+				// *_Env names; every type redacts (A2-P2-04).
+				fv = "[redacted]"
 			}
 			if f.Anonymous {
 				if embedded, ok := fv.(map[string]any); ok {
@@ -750,10 +850,8 @@ func friendlyValue(v reflect.Value) any {
 		for iter.Next() {
 			k := fmt.Sprint(iter.Key().Interface())
 			fv := friendlyValue(iter.Value())
-			if isSecretField(k) {
-				if str, ok := fv.(string); ok && str != "" {
-					fv = "[redacted]"
-				}
+			if isSecretField(k) && !isEmptyValue(fv) {
+				fv = "[redacted]"
 			}
 			out[k] = fv
 		}
@@ -770,16 +868,36 @@ func friendlyValue(v reflect.Value) any {
 	}
 }
 
-// isSecretField reports whether a config field name holds a secret value
-// (as opposed to a *_Env reference naming where the secret lives).
+// isSecretField reports whether a config field name holds a secret
+// value (as opposed to a *_Env reference naming where the secret
+// lives). Matching is case/separator-insensitive so map keys like
+// "api_key", "chat-id" and "BotToken" all redact (A2-P2-04).
 func isSecretField(name string) bool {
-	if strings.HasSuffix(name, "Env") {
+	if strings.HasSuffix(name, "Env") || strings.HasSuffix(strings.ToLower(name), "_env") {
 		return false
 	}
-	for _, marker := range []string{"APIKey", "Token", "Secret", "Password", "Seed", "PrivateKey"} {
-		if strings.Contains(name, marker) {
+	norm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(name))
+	for _, marker := range []string{"apikey", "token", "secret", "password", "passwd", "seed", "privatekey", "chatid", "credential", "authorization", "accesskey"} {
+		if strings.Contains(norm, marker) {
 			return true
 		}
 	}
 	return false
+}
+
+func isEmptyValue(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return true
+	case string:
+		return t == ""
+	case []any:
+		return len(t) == 0
+	case map[string]any:
+		return len(t) == 0
+	case bool:
+		return !t
+	default:
+		return false
+	}
 }

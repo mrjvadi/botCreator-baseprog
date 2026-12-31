@@ -584,7 +584,7 @@
       <section class="page" id="page-keys" hidden>
         <div class="keys-wrap" id="keysTableWrap"></div>
         <div class="create-key">
-          <input id="newKeyValue" placeholder="مقدارِ کلید تازه" autocomplete="off">
+          <input id="newKeyValue" type="password" placeholder="کلید دستی (اختیاری؛ خالی = تولید سروری)" autocomplete="off">
           <input id="newKeyOwner" placeholder="مالک (owner)">
           <input id="newKeyScopes" placeholder="scopeها با کاما: currency,news/latest">
           <select id="newKeyPlan">
@@ -594,8 +594,8 @@
           <button class="btn primary" id="createKey">ساختِ کلید</button>
         </div>
         <div class="create-key">
-          <input id="migLegacyKey" placeholder="کلیدِ قدیمی" autocomplete="off">
-          <input id="migNewKey" placeholder="کلیدِ تازه (مقصد مهاجرت)" autocomplete="off">
+          <input id="migLegacyKey" type="password" placeholder="کلیدِ قدیمی" autocomplete="off">
+          <input id="migNewKey" type="password" placeholder="کلید تازه دستی (اختیاری؛ خالی = تولید سروری)" autocomplete="off">
           <input id="migOwner" placeholder="مالک">
           <input id="migScopes" placeholder="scopeها با کاما">
           <select id="migPlan"><option value="free">free</option><option value="pro">pro</option></select>
@@ -603,7 +603,7 @@
           <button class="btn" id="migrateKey">مهاجرتِ کلید قدیمی</button>
           <button class="btn danger" id="closeLegacy">بستنِ مسیر قدیمی</button>
         </div>
-        <p class="cfg-note">نمایش فقط ماسک‌شده است و مقدار کامل کلید هرگز از سرور برنمی‌گردد. کلید قدیمی تا مهلت مهاجرت کار می‌کند؛ بعد از تایید، مسیر قدیمی را ببند تا کلیدهای قدیمی و ثابت رد شوند.</p>
+        <p class="cfg-note">ساخت پیش‌فرض تولید سروری است؛ کلید تولیدی فقط یک بار با هشدار ذخیره نشان داده می‌شود و در storage و لاگ نمی‌ماند. کلید دستی اختیاری است و باید از گیت قدرت سرور رد شود. نمایش فهرست فقط ماسک‌شده است. کلید قدیمی تا مهلت مهاجرت کار می‌کند؛ بعد از تایید، مسیر قدیمی را ببند تا کلیدهای قدیمی و ثابت رد شوند.</p>
       </section>
 
       <!-- ---- Events page ---- -->
@@ -1115,14 +1115,14 @@
   async function loadKeys() {
     try {
       const data = await api('/api/keys');
-      const recs = data.keys || [];
+      const recs = data.keys || []; const totalNote = (data.total && data.total > recs.length) ? `<div class="keys-empty">نمایش ${recs.length} از ${data.total} کلید (صفحه‌بندی)</div>` : '';
       const legacyNote = data.legacy_closed
         ? '<div class="keys-empty">مسیر قدیمی بسته است؛ فقط کلیدهای نسخه 2 کار می‌کنند.</div>' : '';
       if (recs.length === 0) {
         keysWrap.innerHTML = legacyNote + '<div class="keys-empty">هنوز هیچ کلیدی ساخته نشده</div>';
         return;
       }
-      keysWrap.innerHTML = legacyNote + `<table><thead><tr>
+      keysWrap.innerHTML = legacyNote + totalNote + `<table><thead><tr>
           <th>کلید (ماسک)</th><th>مالک</th><th>scope</th><th>پلن/سهمیه</th><th>وضعیت</th><th>ساخته‌شده</th><th>آخرین استفاده</th><th>عملیات</th>
         </tr></thead><tbody>${recs.map(r => `
           <tr>
@@ -1149,24 +1149,49 @@
         showToast('لغو شد: ' + res.key.masked, 'success');
         loadKeys();
       } else if (rotateBtn) {
-        const newKey = prompt('مقدار کلید تازه را وارد کن (کلید قبلی فوراً لغو می‌شود):');
-        if (!newKey) return;
+        // Default: server-generated. Manual key only if the operator
+        // explicitly chooses it; the server strength gate applies.
+        let newKey = '';
+        if (!confirm('کلید تازه سروری تولید شود؟ (کلید قبلی فوراً لغو می‌شود؛ برای کلید دستی لغو را بزن)')) {
+          newKey = prompt('مقدار کلید دستی تازه (باید قوی و تصادفی باشد):') || '';
+          if (!newKey) return;
+        }
         const res = await api('/api/keys/rotate', { method: 'POST', body: JSON.stringify({ key_id: rotateBtn.dataset.rotateKey, new_key: newKey }) });
         showToast('چرخید: ' + res.key.masked, 'success');
-        loadKeys();
+        loadKeys(); showGeneratedKey(res);
       }
     } catch (err) { showToast('خطا: ' + err.message, 'error'); }
   });
+  // One-time display of a server-generated key (AUTH-05/ADMIN-09):
+  // shown once with a save warning, kept only in this DOM node until
+  // closed, never in browser storage or the console.
+  function showGeneratedKey(res) {
+    if (!res || !res.generated_key) return;
+    const box = document.createElement('div');
+    box.className = 'keys-empty';
+    const warn = document.createElement('div');
+    warn.textContent = 'کلید تولیدی — فقط همین یک بار نشان داده می‌شود؛ همین حالا ذخیره‌اش کن، بعد از بستن دیگر دیده نمی‌شود:';
+    const val = document.createElement('div');
+    val.className = 'mono'; val.dir = 'ltr'; val.textContent = res.generated_key;
+    const copy = document.createElement('button');
+    copy.className = 'btn small'; copy.textContent = 'کپی';
+    copy.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(val.textContent); };
+    const close = document.createElement('button');
+    close.className = 'btn small danger'; close.textContent = 'ذخیره کردم، ببند';
+    close.onclick = () => { val.textContent = ''; box.remove(); };
+    box.append(warn, val, copy, close);
+    keysWrap.prepend(box);
+  }
   function scopesOf(id) { return $(id).value.split(',').map(s => s.trim()).filter(Boolean); }
   $('createKey').onclick = async () => {
     const key = $('newKeyValue').value.trim(), owner = $('newKeyOwner').value.trim(),
           plan = $('newKeyPlan').value, scopes = scopesOf('newKeyScopes');
-    if (!key || !owner || scopes.length === 0) { showToast('کلید و مالک و scope لازم است', 'error'); return; }
+    if (!owner || scopes.length === 0) { showToast('مالک و scope لازم است؛ کلید خالی یعنی تولید سروری', 'error'); return; }
     try {
       const res = await api('/api/keys', { method: 'POST', body: JSON.stringify({ key, owner, plan, scopes }) });
       showToast('کلید ساخته شد: ' + res.key.masked, 'success');
       $('newKeyValue').value = '';
-      loadKeys();
+      loadKeys(); showGeneratedKey(res);
     } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
   $('migrateKey').onclick = async () => {
@@ -1176,14 +1201,14 @@
       owner: $('migOwner').value.trim(), plan: $('migPlan').value, scopes: scopesOf('migScopes'),
       legacy_until: Math.floor(Date.now() / 1000) + days * 86400,
     };
-    if (!body.legacy_key || !body.new_key || !body.owner || body.scopes.length === 0) {
-      showToast('کلید قدیمی و تازه و مالک و scope لازم است', 'error'); return;
+    if (!body.legacy_key || !body.owner || body.scopes.length === 0) {
+      showToast('کلید قدیمی و مالک و scope لازم است؛ کلید تازه خالی یعنی تولید سروری', 'error'); return;
     }
     try {
       const res = await api('/api/keys/migrate', { method: 'POST', body: JSON.stringify(body) });
       showToast('مهاجرت شد: ' + res.key.masked + ' — قدیمی تا ' + days + ' روز کار می‌کند', 'success');
       $('migLegacyKey').value = ''; $('migNewKey').value = '';
-      loadKeys();
+      loadKeys(); showGeneratedKey(res);
     } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
   $('closeLegacy').onclick = async () => {

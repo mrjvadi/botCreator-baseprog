@@ -82,7 +82,7 @@ func TestAuthorizePublicInternalRevokedScope(t *testing.T) {
 	defer rdb.Close()
 	store := apikeys.NewStore(rdb, nil)
 	rec, err := store.CreateV2(context.Background(), apikeys.CreateInput{
-		Key: "nats-key-0123456789abcdef0123456789abcdef", Owner: "o", Plan: "pro", Scopes: []string{"currency"}})
+		Key: "nats-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", Owner: "o", Plan: "pro", Scopes: []string{"currency"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,19 +90,19 @@ func TestAuthorizePublicInternalRevokedScope(t *testing.T) {
 	pub := core.Endpoint{Name: "symbol"}
 	internal := core.Endpoint{Name: "symbol-create", Internal: true, Write: true}
 
-	if _, code, err := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "nats-key-0123456789abcdef0123456789abcdef", `{}`), "currency", pub, store, verifier); err != nil {
+	if _, code, err := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "nats-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "currency", pub, store, verifier); err != nil {
 		t.Fatalf("valid public key rejected: %s %v", code, err)
 	}
-	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.news.latest", "nats-key-0123456789abcdef0123456789abcdef", `{}`), "news", core.Endpoint{Name: "latest"}, store, verifier); code != "403" {
+	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.news.latest", "nats-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "news", core.Endpoint{Name: "latest"}, store, verifier); code != "403" {
 		t.Fatalf("out of scope code = %s, want 403", code)
 	}
 	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "", `{}`), "currency", pub, store, verifier); code != "401" {
 		t.Fatalf("consumer credential without API key code = %s, want 401", code)
 	}
-	if _, code, _ := Authorize(keyMsg("nats-key-0123456789abcdef0123456789abcdef", `{}`), "currency", pub, store, verifier); code != "401" {
+	if _, code, _ := Authorize(keyMsg("nats-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "currency", pub, store, verifier); code != "401" {
 		t.Fatalf("unsigned API key code = %s, want 401", code)
 	}
-	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol-create", "nats-key-0123456789abcdef0123456789abcdef", `{}`), "currency", internal, store, verifier); code != "403" {
+	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol-create", "nats-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "currency", internal, store, verifier); code != "403" {
 		t.Fatalf("consumer credential+key on internal code = %s, want 403", code)
 	}
 	// Removed shared token header grants nothing.
@@ -149,7 +149,7 @@ func TestAuthorizePublicInternalRevokedScope(t *testing.T) {
 	if _, err := store.RevokeByID(context.Background(), rec.KeyID); err != nil {
 		t.Fatal(err)
 	}
-	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "nats-key-0123456789abcdef0123456789abcdef", `{}`), "currency", pub, store, verifier); code != "401" {
+	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "nats-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "currency", pub, store, verifier); code != "401" {
 		t.Fatalf("revoked on NATS code = %s, want immediate 401", code)
 	}
 }
@@ -165,7 +165,7 @@ func TestAuthorizeQuotaFreeCapOnNATS(t *testing.T) {
 	defer rdb.Close()
 	store := apikeys.NewStore(rdb, nil)
 	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
-		Key: "free-nats-0123456789abcdef0123456789abcdef", Owner: "o", Plan: "free", Scopes: []string{"currency"}}); err != nil {
+		Key: "free-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", Owner: "o", Plan: "free", Scopes: []string{"currency"}}); err != nil {
 		t.Fatal(err)
 	}
 	signers, verifier := testBus(t)
@@ -174,11 +174,11 @@ func TestAuthorizeQuotaFreeCapOnNATS(t *testing.T) {
 		time.Sleep(time.Duration(61-time.Now().Second()) * time.Second)
 	}
 	for i := 1; i <= 30; i++ {
-		if _, code, err := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "free-nats-0123456789abcdef0123456789abcdef", `{}`), "currency", pub, store, verifier); err != nil {
+		if _, code, err := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "free-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "currency", pub, store, verifier); err != nil {
 			t.Fatalf("request %d within free cap rejected: %s %v", i, code, err)
 		}
 	}
-	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "free-nats-0123456789abcdef0123456789abcdef", `{}`), "currency", pub, store, verifier); code != "429" {
+	if _, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.currency.symbol", "free-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", `{}`), "currency", pub, store, verifier); code != "429" {
 		t.Fatalf("31st NATS request code = %s, want 429 (no unlimited quota)", code)
 	}
 }

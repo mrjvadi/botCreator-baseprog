@@ -24,22 +24,29 @@ const MaxDocumentBytes = 5 << 20
 // MaxResponseBytes is the hard cap no caller can raise (A2-P1-05).
 const MaxResponseBytes = 25 << 20
 
+// HostResolver is a test seam only: it can be supplied solely
+// through NewClientForTest, never through the production Config
+// (SAFEHTTP-04, A2-P1-05 round 2).
 type HostResolver interface {
 	LookupIPAddr(context.Context, string) ([]net.IPAddr, error)
 }
 
-// Config is the production constructor surface: it has no
-// AllowPrivate/AllowAnyPort relaxation (SAFEHTTP-04). Resolver and
-// DialContext are test seams only; they cannot bypass the blocked-IP
-// check, which runs on every resolved address before dialing the
-// pinned IP. Production call sites set only Timeout/UserAgent, and a
-// scan test enforces that.
+// Config is the whole production constructor surface: timeout and
+// user agent only. There is deliberately no Resolver, Dialer or
+// DialContext injection and no AllowPrivate/AllowAnyPort relaxation:
+// an injected dialer that ignores the pinned IP reached loopback
+// through the production constructor. Injection exists only inside
+// this package's tests via the unexported options below.
 type Config struct {
-	Timeout     time.Duration
-	UserAgent   string
-	Resolver    HostResolver
-	Dialer      *net.Dialer
-	DialContext func(context.Context, string, string) (net.Conn, error)
+	Timeout   time.Duration
+	UserAgent string
+}
+
+type clientOptions struct {
+	resolver     HostResolver
+	dial         func(context.Context, string, string) (net.Conn, error)
+	allowPrivate bool
+	allowAnyPort bool
 }
 
 type Client struct {
@@ -51,14 +58,38 @@ type Client struct {
 	allowAnyPort bool
 }
 
-func NewClient(cfg Config) *Client { return newClient(cfg, false, false) }
+func NewClient(cfg Config) *Client { return newClient(cfg, clientOptions{}) }
+
+// TestSeams are resolver/dial injection for tests only. They are
+// accepted solely by NewClientForTest; the production constructor
+// has no such surface, and a production scan test fails if any
+// production file references NewClientForTest or TestSeams.
+type TestSeams struct {
+	Resolver    HostResolver
+	DialContext func(context.Context, string, string) (net.Conn, error)
+	// StrictPolicy keeps the production private/port policy while
+	// injecting a fake resolver/dialer, so tests can prove the
+	// strict policy (rebinding, redirect to private) without DNS.
+	StrictPolicy bool
+}
 
 // NewClientForTest is the relaxed constructor for tests against a
 // local httptest server only. It is never wired from configuration
-// or environment; a scan test fails if production code references it.
-func NewClientForTest(cfg Config) *Client { return newClient(cfg, true, true) }
+// or environment.
+func NewClientForTest(cfg Config, seams ...TestSeams) *Client {
+	opts := clientOptions{allowPrivate: true, allowAnyPort: true}
+	if len(seams) > 0 {
+		opts.resolver = seams[0].Resolver
+		opts.dial = seams[0].DialContext
+		if seams[0].StrictPolicy {
+			opts.allowPrivate = false
+			opts.allowAnyPort = false
+		}
+	}
+	return newClient(cfg, opts)
+}
 
-func newClient(cfg Config, allowPrivate, allowAnyPort bool) *Client {
+func newClient(cfg Config, opts clientOptions) *Client {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 15 * time.Second
 	}
@@ -68,16 +99,13 @@ func newClient(cfg Config, allowPrivate, allowAnyPort bool) *Client {
 	if cfg.UserAgent == "" {
 		cfg.UserAgent = "BaseProg/1.0 (+https://example.invalid/crawler)"
 	}
-	if cfg.Resolver == nil {
-		cfg.Resolver = net.DefaultResolver
+	if opts.resolver == nil {
+		opts.resolver = net.DefaultResolver
 	}
-	if cfg.Dialer == nil {
-		cfg.Dialer = &net.Dialer{Timeout: cfg.Timeout}
+	if opts.dial == nil {
+		opts.dial = (&net.Dialer{Timeout: cfg.Timeout}).DialContext
 	}
-	if cfg.DialContext == nil {
-		cfg.DialContext = cfg.Dialer.DialContext
-	}
-	s := &Client{userAgent: cfg.UserAgent, resolver: cfg.Resolver, dial: cfg.DialContext, allowPrivate: allowPrivate, allowAnyPort: allowAnyPort}
+	s := &Client{userAgent: cfg.UserAgent, resolver: opts.resolver, dial: opts.dial, allowPrivate: opts.allowPrivate, allowAnyPort: opts.allowAnyPort}
 	transport := &http.Transport{Proxy: nil, DialContext: s.dialContext, TLSHandshakeTimeout: cfg.Timeout}
 	s.client = &http.Client{Transport: transport, Timeout: cfg.Timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
@@ -152,29 +180,77 @@ func (s *Client) dialContext(ctx context.Context, network, address string) (net.
 	return nil, fmt.Errorf("safehttp: no permitted address for %q: %w", host, err)
 }
 
-func blockedIP(ip net.IP) bool {
-	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return true
-	}
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4 // IPv4-mapped/compatible forms judged as IPv4
-	}
+// blockedCIDRs is the reserved/special-purpose table (IANA special
+// registries) beyond the net.IP predicates: documentation,
+// benchmarking, discard, NAT64, 6to4, Teredo, ORCHID, site-local,
+// AS112/AMT anycast and the deprecated 6to4 relay (A2-P1-05).
+var blockedCIDRs = func() []*net.IPNet {
+	var out []*net.IPNet
 	for _, cidr := range []string{
 		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24",
-		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+		"192.12.109.0/24", "192.31.196.0/24", "192.52.193.0/24",
+		"192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24",
+		"198.97.38.0/24", "203.0.113.0/24",
 		"224.0.0.0/4", "240.0.0.0/4",
-		"2001:db8::/32", "2001:10::/28", "2001::/32", // Teredo
+		"2001::/32",                      // Teredo
+		"2001:2::/48",                    // benchmarking
+		"2001:10::/28",                   // ORCHID (deprecated)
+		"2001:20::/28",                   // ORCHIDv2
+		"2001:db8::/32",                  // documentation
 		"2002::/16",                      // 6to4
+		"3fff::/20",                      // documentation
+		"5f00::/16",                      // SRv6 SIDs
 		"64:ff9b::/96", "64:ff9b:1::/48", // NAT64
 		"fec0::/10", // site-local (deprecated)
 		"100::/64",  // discard-only
 	} {
-		_, block, _ := net.ParseCIDR(cidr)
+		_, block, err := net.ParseCIDR(cidr)
+		if err == nil {
+			out = append(out, block)
+		}
+	}
+	return out
+}()
+
+func blockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	// IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d)
+	// forms are judged as the embedded IPv4 address.
+	if v4 := embeddedIPv4(ip); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+	for _, block := range blockedCIDRs {
 		if block.Contains(ip) {
 			return true
 		}
 	}
 	return false
+}
+
+func embeddedIPv4(ip net.IP) net.IP {
+	if v4 := ip.To4(); v4 != nil {
+		return v4
+	}
+	ip16 := ip.To16()
+	if ip16 == nil {
+		return nil
+	}
+	for _, b := range ip16[:12] {
+		if b != 0 {
+			return nil
+		}
+	}
+	// :: and ::1 are handled by the predicates on the original form;
+	// every other ::a.b.c.d is the compatible form of a.b.c.d.
+	if ip16[12] == 0 && ip16[13] == 0 && ip16[14] == 0 && ip16[15] <= 1 {
+		return nil
+	}
+	return net.IPv4(ip16[12], ip16[13], ip16[14], ip16[15])
 }
 
 type Response struct {

@@ -82,21 +82,6 @@ func splitCSV(s string) []string {
 	return out
 }
 
-// envBool mirrors the local bool-parsing idiom every service that
-// needed one used to hand-roll (there's still no shared env.Bool — see
-// internal/platform/env's own doc comment on why that stays minimal).
-func envBool(key string, def bool) bool {
-	v := os.Getenv(key)
-	if v == "" {
-		return def
-	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return def
-	}
-	return b
-}
-
 // envNonNegInt is env.Int for settings where 0 is a real value (for example
 // "never expire"); negative or unparsable input keeps def.
 func envNonNegInt(key string, def int) int {
@@ -232,7 +217,7 @@ func applyEnvOverrides(cfg *Config) {
 	w.GeocodingURL = env.String("OPEN_METEO_GEOCODING_URL", w.GeocodingURL)
 	w.AirQualityURL = env.String("OPEN_METEO_AIR_QUALITY_URL", w.AirQualityURL)
 	w.Timeout = env.Duration("WEATHER_HTTP_TIMEOUT", w.Timeout)
-	w.AirQualityEnabled = envBool("WEATHER_ENABLE_AIR_QUALITY", w.AirQualityEnabled)
+	w.AirQualityEnabled = env.Bool("WEATHER_ENABLE_AIR_QUALITY", w.AirQualityEnabled)
 
 	j := &cfg.Services.Jokes
 	j.AllowUnsafe = strings.EqualFold(strings.TrimSpace(env.String("JOKES_ALLOW_UNSAFE", strconv.FormatBool(j.AllowUnsafe))), "true")

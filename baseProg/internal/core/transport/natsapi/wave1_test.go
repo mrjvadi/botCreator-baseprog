@@ -24,7 +24,7 @@ func wave1Store(t *testing.T) (*apikeys.Store, string) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { rdb.Close() })
 	store := apikeys.NewStore(rdb, nil)
-	key := "wave1-nats-0123456789abcdef0123456789abcdef"
+	key := "wave1-nats-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
 	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"news"}}); err != nil {
 		t.Fatal(err)
@@ -87,5 +87,36 @@ func TestAuthBrakeOverNATS(t *testing.T) {
 	}
 	if code != "429" {
 		t.Fatalf("after repeated 401 code=%s, want 429", code)
+	}
+}
+
+// A2-P1-02 round 2: 50 scattered failures through the shared
+// creatorbot bus identity must not lock out another customer's
+// valid key; guessing against one key still trips 429.
+func TestBrakeSharedIdentityTwoCustomers(t *testing.T) {
+	store, key := wave1Store(t)
+	signers, verifier := testBus(t)
+	ep := core.Endpoint{Name: "latest", Handler: func(ctx context.Context, req []byte) ([]byte, error) {
+		return []byte(`{}`), nil
+	}}
+	for i := 0; i < 50; i++ {
+		_, code, _ := Authorize(consumerMsg(t, signers, "svc.v1.news.latest",
+			"wrong-key-scattered-"+string(rune('a'+i%26))+string(rune('0'+i/26)), `{}`),
+			"news", ep, store, verifier)
+		if code == "429" {
+			t.Fatalf("scattered failure %d already 429", i)
+		}
+	}
+	if _, code, err := Authorize(consumerMsg(t, signers, "svc.v1.news.latest", key, `{}`),
+		"news", ep, store, verifier); err != nil || code != "" {
+		t.Fatalf("valid customer locked out: code=%s err=%v", code, err)
+	}
+	var code string
+	for i := 0; i < apikeys.MaxAuthFailures+2; i++ {
+		_, code, _ = Authorize(consumerMsg(t, signers, "svc.v1.news.latest", "guessed-key", `{}`),
+			"news", ep, store, verifier)
+	}
+	if code != "429" {
+		t.Fatalf("guessing one key code=%s, want 429", code)
 	}
 }

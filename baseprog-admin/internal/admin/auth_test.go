@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	testAdminKey    = "0123456789abcdef0123456789abcdef"
+	testAdminKey    = "X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
 	testReadonlyKey = "fedcba9876543210fedcba9876543210"
 )
 
@@ -243,7 +243,7 @@ func TestLoadKeyStoreRejectsWeakAndParsesRole(t *testing.T) {
 	for _, raw := range []string{
 		"",
 		"short:operator-1",
-		"example-operator-key-0123456789abcdef:operator-1",
+		"example-operator-key-X9kQ2mZ7pL4vN8wR:operator-1",
 		testAdminKey,                       // no operator identity
 		testAdminKey + ":operator-1:super", // unknown role
 	} {

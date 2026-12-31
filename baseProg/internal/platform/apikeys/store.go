@@ -275,50 +275,80 @@ func (s *Store) identityFromFields(keyID string, f map[string]string) (Identity,
 		Plan: f["plan"], Quota: quota, Legacy: true}, true
 }
 
+// quotaScript is a sliding-window counter (A2-P2-03 round 2): the
+// estimate is the current minute count plus the previous minute
+// count weighted by the fraction of the previous window still
+// inside the last 60 seconds, so the minute boundary cannot admit
+// twice the limit. KEYS[1]=current, KEYS[2]=previous,
+// ARGV[1]=limit, ARGV[2]=seconds into the current minute.
+// Returns {allowed 0/1, retry_after_seconds}.
 var quotaScript = redis.NewScript(`
+local limit = tonumber(ARGV[1])
+local into = tonumber(ARGV[2])
+local curr = tonumber(redis.call('GET', KEYS[1]) or '0')
+local prev = tonumber(redis.call('GET', KEYS[2]) or '0')
+local estimate = prev * (60 - into) / 60 + curr
+if estimate + 1 > limit then
+  local retry = 60 - into
+  if curr < limit and prev > 0 then
+    retry = math.ceil(60 - 60 * (limit - curr) / prev) - into
+    if retry < 1 then retry = 1 end
+  end
+  return {0, retry}
+end
 local n = redis.call('INCR', KEYS[1])
-if n == 1 then redis.call('EXPIRE', KEYS[1], 60) end
-return n
+if n == 1 then redis.call('EXPIRE', KEYS[1], 120) end
+return {1, 0}
 `)
 
 // ConsumeQuota charges one request against the identity's plan budget in
-// the single shared fixed-window counter ratelimit:<hash>:<unix/60>.
-// Every customer transport (HTTP JSON, public NATS, cdn upload) charges
-// the same counter, so switching transport cannot reset or bypass the
-// free 30/min or pro 600/min cap (LAW-BASEPROG-QUOTA-01/02). The limit
-// always comes from PlanQuotas, never from the caller. A Redis error
-// mid-request fails closed; a nil Redis client also fails closed
-// (QUOTA-02): the shared client is always constructed in main and
-// reconnects when Redis returns, so nil is a wiring error.
+// the single shared sliding-window counter. Every customer transport
+// (HTTP JSON, public NATS, cdn upload) charges the same counter, so
+// switching transport cannot reset or bypass the free 30/min or pro
+// 600/min cap (LAW-BASEPROG-QUOTA-01/02). The limit always comes from
+// PlanQuotas, never from the caller. A Redis error mid-request fails
+// closed; a nil Redis client also fails closed (QUOTA-02).
 func (s *Store) ConsumeQuota(ctx context.Context, id Identity) error {
 	limit, ok := ValidPlan(id.Plan)
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownPlan, id.Plan)
 	}
 	if s.rdb == nil {
-		// No Redis client means quota cannot be checked: fail
-		// closed, never unlimited (QUOTA-02, A2-P1-03).
 		return ErrRedisUnavailable
 	}
 	return ConsumeQuotaWithLimit(ctx, s.rdb, id.KeyID, limit, s.now())
 }
 
-// ConsumeQuotaWithLimit is the shared counter primitive behind
-// ConsumeQuota and the HTTP rate-limit middleware (which may carry its
-// own limit table in tests). keyID is the hashed key id, never raw.
+// ConsumeQuotaWithLimit is the shared sliding-window primitive behind
+// ConsumeQuota and the HTTP rate-limit middleware. keyID is the
+// hashed key id, never raw.
 func ConsumeQuotaWithLimit(ctx context.Context, rdb *redis.Client, keyID string, limit int, now time.Time) error {
+	_, err := ConsumeQuotaRetryAfter(ctx, rdb, keyID, limit, now)
+	return err
+}
+
+// ConsumeQuotaRetryAfter also returns the real seconds until the
+// sliding window admits another request (for Retry-After).
+func ConsumeQuotaRetryAfter(ctx context.Context, rdb *redis.Client, keyID string, limit int, now time.Time) (int, error) {
 	if limit <= 0 {
-		return fmt.Errorf("%w: non-positive limit", ErrUnknownPlan)
+		return 0, fmt.Errorf("%w: non-positive limit", ErrUnknownPlan)
 	}
-	windowKey := fmt.Sprintf("ratelimit:%s:%d", keyID, now.Unix()/60)
-	count, err := quotaScript.Run(ctx, rdb, []string{windowKey}).Int64()
+	window := now.Unix() / 60
+	currKey := fmt.Sprintf("ratelimit:%s:%d", keyID, window)
+	prevKey := fmt.Sprintf("ratelimit:%s:%d", keyID, window-1)
+	res, err := quotaScript.Run(ctx, rdb, []string{currKey, prevKey},
+		limit, now.Unix()%60).Int64Slice()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if count > int64(limit) {
-		return ErrQuotaExceeded
+	if len(res) == 2 && res[0] == 0 {
+		retry := int(res[1])
+		if retry < 1 {
+			retry = 1
+		}
+		return retry, ErrQuotaExceeded
 	}
-	return nil
+	return 0, nil
 }
 
 func (s *Store) touchLastUsed(ctx context.Context, keyID string, f map[string]string) {
@@ -619,23 +649,31 @@ func (s *Store) CloseLegacy(ctx context.Context) (int, error) {
 			ids = append(ids, id)
 		}
 	}
-	members, err := s.rdb.SMembers(ctx, indexSetKey).Result()
-	if err != nil {
+	// Bounded SSCAN/SCAN (A2-P2-14): batches of scanBatch, hard cap
+	// maxKeyScan; beyond the cap the operation fails explicitly
+	// instead of scanning unbounded.
+	if err := s.scanIndex(ctx, add); err != nil {
 		return 0, err
 	}
-	for _, id := range members {
-		add(id)
-	}
-	iter := s.rdb.Scan(ctx, 0, "apikeys:*", 0).Iterator()
-	for iter.Next(ctx) {
-		k := iter.Val()
-		if k == indexSetKey || k == legacyClosedKey {
-			continue
+	var cursor uint64
+	for {
+		keys, next, err := s.rdb.Scan(ctx, cursor, "apikeys:*", scanBatch).Result()
+		if err != nil {
+			return 0, err
 		}
-		add(strings.TrimPrefix(k, "apikeys:"))
-	}
-	if err := iter.Err(); err != nil {
-		return 0, err
+		for _, k := range keys {
+			if k == indexSetKey || k == legacyClosedKey {
+				continue
+			}
+			add(strings.TrimPrefix(k, "apikeys:"))
+			if len(ids) > maxKeyScan {
+				return 0, fmt.Errorf("apikeys: key scan exceeds cap %d", maxKeyScan)
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			break
+		}
 	}
 	closed := 0
 	pipe := s.rdb.TxPipeline()
@@ -738,44 +776,109 @@ func recordFromFields(keyID string, f map[string]string, now time.Time) Record {
 	}
 }
 
-// List returns the admin-safe view of every Redis-known key.
-func (s *Store) List(ctx context.Context) ([]Record, error) {
-	if s.rdb == nil {
-		return nil, ErrRedisUnavailable
+const (
+	// MaxKeyListPage caps one admin list page (A2-P2-14).
+	MaxKeyListPage = 200
+	// maxKeyScan caps ids collected by list/close-legacy scans.
+	maxKeyScan = 5000
+	scanBatch  = 200
+)
+
+// scanIndex collects index ids via bounded SSCAN batches.
+func (s *Store) scanIndex(ctx context.Context, add func(string)) error {
+	var cursor uint64
+	count := 0
+	for {
+		members, next, err := s.rdb.SScan(ctx, indexSetKey, cursor, "", scanBatch).Result()
+		if err != nil {
+			return err
+		}
+		for _, id := range members {
+			add(id)
+			count++
+			if count > maxKeyScan {
+				return fmt.Errorf("apikeys: key index exceeds scan cap %d", maxKeyScan)
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
 	}
-	ids, err := s.rdb.SMembers(ctx, indexSetKey).Result()
+}
+
+// List returns the first page of the admin-safe key view.
+func (s *Store) List(ctx context.Context) ([]Record, error) {
+	recs, _, err := s.ListPage(ctx, 0, MaxKeyListPage)
+	return recs, err
+}
+
+// ListPage returns one capped page plus the total. Ids are collected
+// with bounded SSCAN (hard cap maxKeyScan, explicit error beyond),
+// sorted for stable paging, and only the page's records are read.
+func (s *Store) ListPage(ctx context.Context, offset, limit int) ([]Record, int, error) {
+	if s.rdb == nil {
+		return nil, 0, ErrRedisUnavailable
+	}
+	if limit <= 0 || limit > MaxKeyListPage {
+		limit = MaxKeyListPage
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	seen := map[string]bool{}
+	var ids []string
+	err := s.scanIndex(ctx, func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	sort.Strings(ids)
-	out := make([]Record, 0, len(ids))
-	for _, id := range ids {
+	total := len(ids)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	out := make([]Record, 0, end-offset)
+	for _, id := range ids[offset:end] {
 		if !isHashID(id) {
 			// A corrupt index entry is reported, never silently
 			// read as a Redis key or dropped (A2-P2-14).
-			return nil, fmt.Errorf("apikeys: corrupt index entry %q", id)
+			return nil, 0, fmt.Errorf("apikeys: corrupt index entry %q", id)
 		}
 		f, err := s.rdb.HGetAll(ctx, recordKeyByID(id)).Result()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(f) == 0 {
-			return nil, fmt.Errorf("apikeys: index entry %s has no record", id)
+			return nil, 0, fmt.Errorf("apikeys: index entry %s has no record", id)
 		}
 		out = append(out, recordFromFields(id, f, s.now()))
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // Audit appends one durable admin audit entry (LAW-BASEPROG-ADMIN-14).
-// Target must already be a hash id or a non-secret name; raw keys are
-// never accepted here by construction of the callers.
+// Target must already be a hash id or a non-secret name; as a last
+// line of defence a raw-key-looking target is hashed here too, so a
+// raw secret can never land in the audit stream (A2-P1-13).
 func (s *Store) Audit(ctx context.Context, operator, action, target, result string) error {
 	if s.rdb == nil {
 		return ErrRedisUnavailable
 	}
 	if strings.TrimSpace(operator) == "" {
 		return errors.New("apikeys: audit operator identity is required")
+	}
+	if !isHashID(target) && (strings.HasPrefix(target, "bp_") ||
+		(len(target) >= 32 && !strings.ContainsAny(target, " ="))) {
+		target = HashID(target)
 	}
 	return s.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: auditStreamKey,

@@ -1,6 +1,7 @@
 package news
 
 import (
+	"baseprog/internal/platform/safehttp"
 	"context"
 	"errors"
 	"net"
@@ -23,13 +24,15 @@ func (r mapResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr,
 
 func fixtureSafeClient(t *testing.T, server *httptest.Server, resolver mapResolver) *safeHTTPClient {
 	t.Helper()
-	return newSafeHTTPClient(safeHTTPConfig{Timeout: time.Second, Resolver: resolver, DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
-	}})
+	return safehttp.NewClientForTest(safeHTTPConfig{Timeout: time.Second}, safehttp.TestSeams{
+		Resolver: resolver, StrictPolicy: true,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		}})
 }
 
 func TestSafeHTTPRejectsUnsafeURLs(t *testing.T) {
-	client := newSafeHTTPClient(safeHTTPConfig{Resolver: mapResolver{"private.test": net.ParseIP("127.0.0.1")}})
+	client := safehttp.NewClientForTest(safeHTTPConfig{}, safehttp.TestSeams{Resolver: mapResolver{"private.test": net.ParseIP("127.0.0.1")}, StrictPolicy: true})
 	for _, raw := range []string{"file:///etc/passwd", "http://user:pass@example.com/", "http://example.com:8080/", "http://private.test/"} {
 		u, _ := url.Parse(raw)
 		if err := client.ValidateURL(context.Background(), u); err == nil {

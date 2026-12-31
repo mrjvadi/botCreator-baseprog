@@ -39,26 +39,31 @@ type KeyRequest struct {
 
 const keysRequestTimeout = 4 * time.Second
 
-func (c *Client) ListKeys(operator, role string) ([]KeyRecord, bool, error) {
-	msg, err := c.requestAs("admin.keys.list", []byte("{}"), operator, role)
+// ListKeys fetches one capped page (server cap 200) plus total.
+func (c *Client) ListKeys(operator, role string) ([]KeyRecord, bool, int, error) {
+	msg, err := c.requestAs("admin.keys.list", []byte(`{"limit":200,"offset":0}`), operator, role)
 	if err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 	var res struct {
 		Keys         []KeyRecord `json:"keys"`
+		Total        int         `json:"total"`
 		LegacyClosed bool        `json:"legacy_closed"`
 		Error        string      `json:"error"`
 	}
 	if err := json.Unmarshal(msg.Data, &res); err != nil {
-		return nil, false, err
+		return nil, false, 0, err
 	}
 	if res.Error != "" {
-		return nil, false, errors.New(res.Error)
+		return nil, false, 0, errors.New(res.Error)
 	}
 	if res.Keys == nil {
 		res.Keys = []KeyRecord{}
 	}
-	return res.Keys, res.LegacyClosed, nil
+	if res.Total == 0 {
+		res.Total = len(res.Keys)
+	}
+	return res.Keys, res.LegacyClosed, res.Total, nil
 }
 
 // keyOp returns the masked record and, only when baseProg generated
@@ -77,11 +82,17 @@ func (c *Client) keyOp(operator, role, subject string, req KeyRequest) (KeyRecor
 		Key          KeyRecord `json:"key"`
 		GeneratedKey string    `json:"generated_key"`
 		Error        string    `json:"error"`
+		OperationID  string    `json:"operation_id"`
+		KeyID        string    `json:"key_id"`
+		Recoverable  bool      `json:"recoverable"`
 	}
 	if err := json.Unmarshal(msg.Data, &res); err != nil {
 		return KeyRecord{}, "", err
 	}
 	if res.Error != "" {
+		if res.Recoverable {
+			return KeyRecord{}, "", errors.New(res.Error + " (recoverable: operation_id=" + res.OperationID + " key_id=" + res.KeyID + "; find and revoke it from the key list)")
+		}
 		return KeyRecord{}, "", errors.New(res.Error)
 	}
 	return res.Key, res.GeneratedKey, nil

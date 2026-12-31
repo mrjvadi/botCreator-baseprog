@@ -9,15 +9,15 @@ func TestValidateBootstrapSecret(t *testing.T) {
 	for _, weak := range []string{
 		"",
 		"short",
-		"0123456789abcdef0123456789abcde",        // 31 chars
-		"example-key-0123456789abcdef0123456789", // placeholder marker, long
-		"sample-0123456789abcdef0123456789ab",
+		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aB",        // 31 chars
+		"example-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5", // placeholder marker, long
+		"sample-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ",
 	} {
 		if err := ValidateBootstrapSecret("API_KEYS", weak); err == nil {
 			t.Fatalf("weak credential %q must be rejected", weak)
 		}
 	}
-	if err := ValidateBootstrapSecret("API_KEYS", "0123456789abcdef0123456789abcdef"); err != nil {
+	if err := ValidateBootstrapSecret("API_KEYS", "X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); err != nil {
 		t.Fatalf("strong credential rejected: %v", err)
 	}
 }
@@ -28,15 +28,15 @@ func TestParseStaticKeys(t *testing.T) {
 	}
 	for _, raw := range []string{
 		"short:pro",
-		"0123456789abcdef0123456789abcdef:enterprise",
-		"0123456789abcdef0123456789abcdef",
+		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc:enterprise",
+		"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc",
 		":pro",
 	} {
 		if _, err := ParseStaticKeys(raw); err == nil {
 			t.Fatalf("API_KEYS %q must be rejected", raw)
 		}
 	}
-	store, err := ParseStaticKeys("0123456789abcdef0123456789abcdef:pro")
+	store, err := ParseStaticKeys("X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc:pro")
 	if err != nil || len(store) != 1 {
 		t.Fatalf("valid API_KEYS = %v, %v", store, err)
 	}

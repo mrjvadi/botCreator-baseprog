@@ -503,13 +503,13 @@
 ### LAW-BASEPROG-HTTP-01 — الگوی مسیر و healthz عمومی
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سطح HTTP مصرف‌کننده و همه endpointهای عمومی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون (Rule): Every public endpoint is `/{version}/{service}/{endpoint}`. Liveness (`GET /healthz`) only proves the process is up; readiness (`GET /readyz`) additionally requires the shared Redis client to answer, and returns 503 while it does not, so a process that started without Redis never reports ready and recovers without restart when Redis returns. The default bind is loopback; a wider bind is an explicit operator choice behind TLS termination. اصلاحیه موج 1 هسته (A2-P1-03 و A2-P1-14): readiness جدا از liveness و bind پیش‌فرض لوکال.
+- قانون (Rule): Every public endpoint is `/{version}/{service}/{endpoint}`. Liveness (`GET /healthz`) only proves the process is up; readiness (`GET /readyz`) additionally requires the shared Redis client to answer, and returns 503 while it does not, so a process that started without Redis never reports ready and recovers without restart when Redis returns. The default bind is loopback; a wider bind is an explicit operator choice behind TLS termination. اصلاحیه موج 1 هسته (A2-P1-03 و A2-P1-14): آمادگی readiness جدا از liveness و bind پیش‌فرض لوکال است.
 - جای زندگی: `baseProg/internal/core/transport/httpapi/server.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: جزئی — route عمومی/داخلی در internal_endpoints_test؛ healthz و متدها تست ندارند.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: مسیر، سلامت | HTTP route, healthz, version v1
+- کلیدواژه: آمادگی، readiness، سلامت، مسیر | readiness, آمادگی, healthz, readyz, liveness, HTTP route
 
 ### LAW-BASEPROG-HTTP-02 — بدنه بر query مقدم است و سقف بدنه 1 مگابایت است
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -595,13 +595,13 @@
 ### LAW-BASEPROG-AUTH-01 — credential فقط در هدر و پاسخ 401 یکسان
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون (Rule): Identity comes only from the credential header, never the body or query; an empty or unknown key gets the same 401 message. Repeated failed authentication is braked per source and per presented-key hash on both HTTP and public NATS: after the configured failure budget in the window, further attempts get 429 until the window passes, and a successful authentication clears the failure count. The brake never reveals whether a key exists. اصلاحیه موج 1 هسته (A2-P1-02): ترمز 401.
+- قانون (Rule): Identity comes only from the credential header, never the body or query; an empty or unknown key gets the same 401 message. Repeated failed authentication is braked per presented-key hash, and per real client source only where the transport carries one (HTTP/cdn client IP), on HTTP, public NATS and cdn upload: after the configured failure budget in the window, further attempts on that key (or from that source) get 429 until the window passes, and a successful authentication clears the pair count. A shared bus identity (for example the named consumer project credential) is never a brake source: scattered failures with different keys through one shared identity must never lock out another customer's valid key, while guessing against one presented key is still braked on every transport. The brake never reveals whether a key exists. اصلاحیه دور 2 موج 1 هسته (A2-P1-02): جداسازی منبع ترمز و منع قفل بین‌مستاجری.
 - جای زندگی: `baseProg/internal/core/transport/httpapi/auth.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: دارد — `baseProg/internal/core/transport/httpapi/auth_test.go:17-52`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: هدر credential، احراز هویت | credential header, 401, plan context
+- کلیدواژه: کلید ضعیف، ترمز، ترمز تلاش ناموفق، قفل مشتری دیگر، هدر credential، احراز هویت | weak key, brake, failed auth brake, cross-tenant lockout, credential header, 401
 
 ### LAW-BASEPROG-AUTH-02 — scope و مالک و plan معتبر هر کلید؛ plan ناشناخته رد می‌شود
 - وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه چرخه مهاجرت کلید: scope و مالک ساخته و اعمال شد.
@@ -639,18 +639,18 @@
 ### LAW-BASEPROG-AUTH-05 — ساخت و لغو کلید runtime و اتمیک با Lua
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: احراز هویت و کلید مصرف‌کننده در همه مسیرها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون (Rule): A customer key is generated server-side from cryptographic randomness with a prefix when the operator does not supply one, and a supplied key must pass the same strength gate as bootstrap credentials (at least 32 characters, not a sample or placeholder, enough distinct characters); a weak operator-chosen key is rejected, never stored. The generated value is delivered exactly once in the signed admin reply and is never stored, listed, logged or audited (only its hash is). Create is atomic create-if-absent and never overwrites an existing record; revoke writes a tombstone. Because keys are high-entropy, the SHA-256 hash id is the storage form; a low-entropy key can no longer enter the store to be brute-forced from its hash. اصلاحیه موج 1 هسته (A2-P1-02 و A2-P1-12).
+- قانون (Rule): A customer key is generated server-side from cryptographic randomness with a prefix when the operator does not supply one, and a supplied key must pass a real strength gate (at least 32 characters, not a sample or placeholder, sufficient estimated entropy and character diversity, and no predictable pattern: no sequential or keyboard walk, no repeated substring or periodic repetition, no long run); a fully predictable key with many distinct characters is still rejected and never stored. Server generation is the default in the panel; a manual key is optional and passes the same server gate. The generated value is delivered exactly once in the signed admin reply and is never stored, listed, logged or audited (only its hash is). Create is atomic create-if-absent and never overwrites an existing record; revoke writes a tombstone. Because keys are high-entropy, the SHA-256 hash id is the storage form; a low-entropy key can no longer enter the store to be brute-forced from its hash. اصلاحیه موج 1 هسته (A2-P1-02 و A2-P1-12).
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: دارد — `baseProg/internal/platform/apikeys/store_test.go:23-34`، `baseProg/internal/platform/apikeys/store_test.go:73-113`، `baseProg/internal/platform/apikeys/store_test.go:161-171`؛ بازنویسی Create و کلید ضعیف تست ندارد.
+- تست و مدرک: تست منفی کلید قابل‌حدس و گونه‌های ترتیبی و تکراری و صفحه‌کلیدی و پذیرش کلید تولیدی bp_ و کلید قوی معقول در apikeys (دور 2 موج 1).
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: ساخت کلید، لغو | create key, revoke, Lua atomic
+- کلیدواژه: کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، تولید سروری کلید، ساخت کلید، لغو | weak key, brake, key entropy, predictable key, server-generated key, create key, revoke, Lua atomic
 
 ### LAW-BASEPROG-AUTH-06 — مهاجرت کلید قدیمی به رکورد نسخه 2 بدون قطعی و بستن مسیر قدیمی
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: مهاجرت کلیدهای قدیمی پلتفرم API؛ هر دو مبدأ قدیمی و مقصد نسخه 2.
-- قانون: کلید قدیمی دو مبدأ دارد: (1) رکورد Redis قدیمی `apikeys:<sha256-hex>` فقط با `plan/enabled/created_at` و بدون مالک و scope و (2) fallback ثابت `API_KEYS` با قالب `key:plan` در env و حافظه پروسه. مقصد مهاجرت رکورد نسخه 2 همان Redis است: کلید تازه جدا و متفاوت از مقدار قدیمی (مهاجرت با همان مقدار رد می‌شود تا مقدار قدیمی به‌صورت نسخه 2 زنده نماند) با هش SHA-256 و مالک و scope صریح و plan معتبر و سهمیه و وضعیت active و پیوند `migrated_from` به هش کلید قدیمی؛ مقدار کامل کلید تازه را اپراتور هنگام مهاجرت می‌دهد و پاسخ admin هرگز آن را برنمی‌گرداند و هیچ کلیدی متن ساده ذخیره یا لاگ یا نمایش داده نمی‌شود. مهاجرت بدون قطعی و اتمیک است (ساخت مقصد و مهر legacy در یک اسکریپت؛ شکست وسط کار حالت نیمه‌کاره نمی‌گذارد و لغو هم‌زمان کلید لغوشده را زنده نمی‌کند) و مهلت مهاجرت حداکثر 30 روز است: کلید قدیمی تا `legacy_until` مشخص (مهلت داده‌شده هنگام مهاجرت) کار می‌کند و کلید مهاجرت‌کرده همان لحظه با هویت و scope و سهمیه درست کار می‌کند؛ بعد از مهلت کلید قدیمی رد می‌شود. پس از مهاجرت و تایید اپراتور، `admin.keys.close-legacy` مسیر قدیمی را می‌بندد: پرچم ماندگار `apikeys:legacy_closed` در Redis ست و همه رکوردهای قدیمی غیرفعال می‌شوند و fallback ثابت `API_KEYS` هم رد می‌شود؛ پرچم در خود حل کلید برای هر رکورد غیر نسخه 2 چک می‌شود، پس رکورد قدیمی بیرون `apikeys:index` یا نوشته‌شده پس از بستن هم با هیچ scopeای کار نمی‌کند و کلید قدیمی پس از آن در HTTP و NATS و آپلود cdn رد است و فقط کلید نسخه 2 می‌ماند. اگر Redis در شروع نباشد، بستن مسیر قدیمی با env برابر `BASEPROG_LEGACY_KEYS_CLOSED=1` اعلام می‌شود و حذف `API_KEYS` از env کار اپراتور پس از تایید است.
+- قانون: کلید قدیمی دو مبدأ دارد: (1) رکورد Redis قدیمی `apikeys:<sha256-hex>` فقط با `plan/enabled/created_at` و بدون مالک و scope و (2) fallback ثابت `API_KEYS` با قالب `key:plan` در env و حافظه پروسه. مقصد مهاجرت رکورد نسخه 2 همان Redis است: کلید تازه جدا و متفاوت از مقدار قدیمی (مهاجرت با همان مقدار رد می‌شود تا مقدار قدیمی به‌صورت نسخه 2 زنده نماند) با هش SHA-256 و مالک و scope صریح و plan معتبر و سهمیه و وضعیت active و پیوند `migrated_from` به هش کلید قدیمی؛ مقدار کامل کلید تازه یا تولید سروری پیش‌فرض است و فقط یک بار در همان پاسخ مهاجرت تحویل می‌شود یا اپراتور اختیاری می‌دهد و پاسخ admin مقدار داده‌شده را هرگز برنمی‌گرداند و هیچ کلیدی متن ساده ذخیره یا لاگ یا نمایش داده نمی‌شود. مهاجرت بدون قطعی و اتمیک است (ساخت مقصد و مهر legacy در یک اسکریپت؛ شکست وسط کار حالت نیمه‌کاره نمی‌گذارد و لغو هم‌زمان کلید لغوشده را زنده نمی‌کند) و مهلت مهاجرت حداکثر 30 روز است: کلید قدیمی تا `legacy_until` مشخص (مهلت داده‌شده هنگام مهاجرت) کار می‌کند و کلید مهاجرت‌کرده همان لحظه با هویت و scope و سهمیه درست کار می‌کند؛ بعد از مهلت کلید قدیمی رد می‌شود. پس از مهاجرت و تایید اپراتور، `admin.keys.close-legacy` مسیر قدیمی را می‌بندد: پرچم ماندگار `apikeys:legacy_closed` در Redis ست و همه رکوردهای قدیمی غیرفعال می‌شوند و fallback ثابت `API_KEYS` هم رد می‌شود؛ پرچم در خود حل کلید برای هر رکورد غیر نسخه 2 چک می‌شود، پس رکورد قدیمی بیرون `apikeys:index` یا نوشته‌شده پس از بستن هم با هیچ scopeای کار نمی‌کند و کلید قدیمی پس از آن در HTTP و NATS و آپلود cdn رد است و فقط کلید نسخه 2 می‌ماند. اگر Redis در شروع نباشد، بستن مسیر قدیمی با env برابر `BASEPROG_LEGACY_KEYS_CLOSED=1` اعلام می‌شود و حذف `API_KEYS` از env کار اپراتور پس از تایید است.
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/keys.go`
 - چرا و منبع: دستور مالک 2026-12-31 «خب مهاجرت مقصد کلیدهای قدیمی» و «پلتفرم API» و «هماهنگی نمایش و لغو کلیدها داخل admin».
 - استثنا: مهلت مهاجرت را اپراتور صریح می‌دهد؛ بدون مهلت مهاجرت انجام نمی‌شود.
@@ -661,7 +661,7 @@
 ### LAW-BASEPROG-AUTH-07 — لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: لغو و چرخش کلید مصرف‌کننده در همه transportها.
-- قانون: لغو با `key_id` هش‌شده رکورد را `enabled=0` و `status=revoked` می‌کند و پاک نمی‌کند تا fallback ثابت زنده‌اش نکند؛ حل کلید در هر درخواست HTTP و هر درخواست NATS عمومی و داخلی از Redis خوانده می‌شود و هیچ کش یا نشست یا اتصال بازی تصمیم لغو را دور نمی‌زند، پس کلید لغوشده همان لحظه همه‌جا رد است. چرخش یعنی کلید تازه نسخه 2 با همان مالک و scope و plan و لغو فوری کلید قبلی در همان عمل اتمیک؛ چرخش کلید لغوشده یا غیرفعال رد می‌شود و آن را زنده نمی‌کند و شکست وسط چرخش هر دو کلید را زنده نمی‌گذارد (A2-P1-12). ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی از admin فقط با envelope امضاشده هویت admin-panel و زمینه واگذاری اپراتور غیر readonly انجام و در audit ماندگار ثبت می‌شود؛ پاسخ admin هرگز مقدار کامل کلید را ندارد.
+- قانون: لغو با `key_id` هش‌شده رکورد را `enabled=0` و `status=revoked` می‌کند و پاک نمی‌کند تا fallback ثابت زنده‌اش نکند؛ حل کلید در هر درخواست HTTP و هر درخواست NATS عمومی و داخلی از Redis خوانده می‌شود و هیچ کش یا نشست یا اتصال بازی تصمیم لغو را دور نمی‌زند، پس کلید لغوشده همان لحظه همه‌جا رد است. چرخش یعنی کلید تازه نسخه 2 با همان مالک و scope و plan و لغو فوری کلید قبلی در همان عمل اتمیک؛ چرخش کلید لغوشده یا غیرفعال رد می‌شود و آن را زنده نمی‌کند و شکست وسط چرخش هر دو کلید را زنده نمی‌گذارد (A2-P1-12). ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی از admin فقط با envelope امضاشده هویت admin-panel و زمینه واگذاری اپراتور غیر readonly انجام و در audit ماندگار ثبت می‌شود؛ پاسخ admin مقدار کامل کلید داده‌شده را هرگز ندارد و تنها استثنا کلید تولیدشده سروری است که دقیقاً یک بار در همان پاسخ ساخت/چرخش/مهاجرت تحویل می‌شود (ADMIN-09).
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/core/transport/httpapi/auth.go`، `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go`
 - چرا و منبع: دستور مالک 2026-12-31 درباره هماهنگی نمایش و لغو کلیدها داخل admin.
 - استثنا: ندارد.
@@ -686,13 +686,13 @@
 ### LAW-BASEPROG-QUOTA-01 — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سهمیه و محدودیت نرخ مصرف‌کننده. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: سقف‌ها در کاتالوگ واحد `apikeys.PlanQuotas` هستند و env ندارند؛ پنجره ثابت یک‌دقیقه‌ای به‌ازای هر کلید (هش‌شده) در Redis با کلید `ratelimit:<hash>:<unix/60>` و انقضای 60 ثانیه از اولین درخواست؛ همین یک شمارنده مشترک در هر 3 مسیر مشتری شارژ می‌شود (HTTP جی‌سان و NATS عمومی و آپلود cdn) و عوض‌کردن transport سقف را دور نمی‌زند؛ رد شدن از سقف 429 با `Retry-After: 60` است.
+- قانون: سقف‌ها در کاتالوگ واحد `apikeys.PlanQuotas` هستند و env ندارند؛ پنجره لغزان یک‌دقیقه‌ای به‌ازای هر کلید (هش‌شده) در Redis است (دو پنجره ثابت متوالی با وزن خطی زمان سپری‌شده، معادل اثبات‌شده پنجره لغزان؛ مرز دقیقه دو برابر سقف نمی‌دهد) و همین یک شمارنده مشترک در هر 3 مسیر مشتری شارژ می‌شود (HTTP جی‌سان و NATS عمومی و آپلود cdn) و عوض‌کردن transport سقف را دور نمی‌زند؛ رد شدن از سقف 429 با Retry-After واقعی تا آزادشدن سهمیه است (اصلاحیه دور 2 موج 1، A2-P2-03).
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/core/transport/httpapi/ratelimit.go`، `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/internal/services/cdn/rawserver.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: تست سقف free روی NATS و تست منفی دور زدن با عوض‌کردن transport میان HTTP و NATS و آپلود cdn با بودجه مشترک 30 (اصلاح checkpoint 13).
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: سقف نرخ، پلن رایگان و حرفه‌ای | rate limit, free 30, pro 600
+- کلیدواژه: سقف نرخ، پنجره لغزان سهمیه، پلن رایگان و حرفه‌ای | rate limit, sliding window quota, free 30, pro 600
 
 ### LAW-BASEPROG-QUOTA-02 — plan ناشناخته رد و سهمیه نامحدود ممنوع؛ خطای Redis fail-closed
 - وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه چرخه مهاجرت کلید.
@@ -798,18 +798,18 @@
 ### LAW-BASEPROG-ADMIN-08 — ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: برخلاف کنترل ایجنت، فهرست/ساخت/لغو کلید مشتری روی `admin.keys.list`، `admin.keys.create`، `admin.keys.revoke` با request-reply و timeout 4 ثانیه انجام می‌شود چون اپراتور باید بداند موفق شد یا نه. خطای سمت مقابل در بدنه به شکل `{"error":"..."}` برمی‌گردد و به خطای Go و بعد HTTP 502 تبدیل می‌شود. اصلاحیه موج 1 هسته (A2-P1-02 و A2-P1-13): کلید خالی یعنی تولید سروری تصادفی و تحویل یک‌باره در پاسخ امضاشده؛ کلید داده‌شده باید از گیت قدرت AUTH-05 رد شود؛ هر عمل admin اول احراز envelope و بعد parse با سقف بدنه 64KiB و مهلت context انجام می‌شود. لغو از راه `DELETE /api/keys?key=` است.
+- قانون: برخلاف کنترل ایجنت، فهرست/ساخت/لغو کلید مشتری روی `admin.keys.list`، `admin.keys.create`، `admin.keys.revoke` با request-reply و timeout 4 ثانیه انجام می‌شود چون اپراتور باید بداند موفق شد یا نه. خطای سمت مقابل در بدنه به شکل `{"error":"..."}` برمی‌گردد و به خطای Go و بعد HTTP 502 تبدیل می‌شود. اصلاحیه دور 2 موج 1 هسته (A2-P1-02 و A2-P1-13): ساخت و چرخش و مهاجرت در پنل پیش‌فرض تولید سروری است و کلید دستی اختیاری است و باید از همان گیت قدرت سرور AUTH-05 رد شود؛ کلید تولیدی فقط یک بار با هشدار ذخیره در همان پاسخ نشان داده می‌شود و در storage مرورگر و لاگ و فهرست نمی‌ماند. هر عمل admin اول احراز envelope و بعد parse با سقف بدنه 64KiB و مهلت context انجام می‌شود و هدف audit فقط key_id هش‌شده معتبر یا هش مقدار ورودی نامعتبر است و کلید خام هرگز در audit نمی‌نشیند. لغو از راه `DELETE /api/keys?key_id=` است.
 - جای زندگی: `baseprog-admin/internal/admin/keys.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`
 - چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد. پیشنهادی: پاسخ `{"error":...}` به 502 برسد؛ timeout به خطا برسد؛ ساخت بدون plan پاسخ 400 بدهد.
+- تست و مدرک: تست سفر پنل تولید پیش‌فرض و نمایش یک‌باره و نبود کلید در storage و لاگ، و تست هدف audit (دور 2 موج 1).
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: ساخت کلید مشتری، لغو کلید، پاسخ واقعی | create customer key revoke
+- کلیدواژه: ساخت کلید مشتری، تولید سروری کلید، نمایش یک‌باره کلید، لغو کلید | create customer key, server-generated key, one-time key display, revoke
 
 ### LAW-BASEPROG-ADMIN-09 — نمایش admin فقط ماسک‌شده با مالک و scope و سهمیه و وضعیت؛ مقدار کامل کلید هرگز برنمی‌گردد
 - وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه چرخه مهاجرت کلید: ناهماهنگی key و key_id بسته شد.
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg.
-- قانون: فهرست و پاسخ ساخت و لغو و چرخش و مهاجرت در admin فقط `masked` (مشتق از هش، مثل `bp_••••abcd1234`) و `key_id` هش‌شده و مالک و scope و plan و سهمیه در دقیقه و تاریخ ساخت و آخرین استفاده و وضعیت (active یا revoked یا legacy یا legacy_closed یا migrated) را دارد؛ پاسخ admin مقدار کامل کلید داده‌شده اپراتور را هرگز برنمی‌گرداند؛ تنها استثنا کلید تولیدشده سروری است که دقیقاً یک بار در همان پاسخ ساخت/چرخش/مهاجرت تحویل می‌شود و در فهرست و لاگ و audit و ذخیره نیست (AUTH-05). لغو و چرخش از صفحه با `key_id` انجام می‌شود نه با مقدار برگشتی فهرست. کلیدهای ثابت `API_KEYS` که هنوز مهاجرت نکرده‌اند در فهرست دیده نمی‌شوند چون مقدارشان فقط در env پروسه گیت‌وی است؛ پس از مهاجرت یا بستن مسیر قدیمی رد می‌شوند و این محدودیت نمایش صریح است.
+- قانون: فهرست و پاسخ ساخت و لغو و چرخش و مهاجرت در admin فقط `masked` (مشتق از هش، مثل `bp_••••abcd1234`) و `key_id` هش‌شده و مالک و scope و plan و سهمیه در دقیقه و تاریخ ساخت و آخرین استفاده و وضعیت (active یا revoked یا legacy یا legacy_closed یا migrated) را دارد؛ پاسخ admin مقدار کامل کلید داده‌شده اپراتور را هرگز برنمی‌گرداند؛ تنها استثنا کلید تولیدشده سروری است که دقیقاً یک بار در همان پاسخ ساخت/چرخش/مهاجرت تحویل می‌شود و در فهرست و لاگ و audit و ذخیره نیست (AUTH-05). لغو و چرخش از صفحه با `key_id` انجام می‌شود نه با مقدار برگشتی فهرست. فهرست کلید سقف و صفحه‌بندی دارد و اسکن بستن legacy با SCAN محدود و سقف انجام می‌شود و فهرست یا اسکن بی‌سقف ممنوع است (A2-P2-14، دور 2). کلیدهای ثابت `API_KEYS` که هنوز مهاجرت نکرده‌اند در فهرست دیده نمی‌شوند چون مقدارشان فقط در env پروسه گیت‌وی است؛ پس از مهاجرت یا بستن مسیر قدیمی رد می‌شوند و این محدودیت نمایش صریح است.
 - جای زندگی: `baseprog-admin/internal/admin/keys.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`، `baseProg/internal/platform/apikeys/store.go`
 - چرا و منبع: دستور مالک 2026-12-31 «هماهنگی نمایش و لغو کلیدها داخل admin»؛ نقص F-P1-01 برگه F.
 - استثنا: ندارد.
@@ -820,7 +820,7 @@
 ### LAW-BASEPROG-ADMIN-10 — تنظیمات سرویس فقط‌خواندنی و عکس لحظه استارت است
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: `GET /api/config?service=` از راه `admin.config.get` همان config بارگذاری‌شده هنگام استارت سرویس را برمی‌گرداند؛ SetConfig وجود ندارد و تغییر تنظیم نیازمند ویرایش env/YAML و restart است. نام سرویس در پنل اعتبارسنجی نمی‌شود و سمت مقابل برای نام ناشناخته خطا می‌دهد. فهرست سرویس‌های صفحه (`AllServices`) 10 تاست و cdn و chart در آن نیستند؛ نقشه config سمت baseProg هم همان 10 تاست.
+- قانون: `GET /api/config?service=` از راه `admin.config.get` همان config بارگذاری‌شده هنگام استارت سرویس را برمی‌گرداند؛ SetConfig وجود ندارد و تغییر تنظیم نیازمند ویرایش env/YAML و restart است. ماسک secret در عکس config بازگشتی و همه نوع‌هاست: فیلد secret غیررشته‌ای و slice و map تو در تو و شناسه چت هم ماسک می‌شود و فقط نام env مرجع دیده می‌شود (A2-P2-04، دور 2). نام سرویس در پنل اعتبارسنجی نمی‌شود و سمت مقابل برای نام ناشناخته خطا می‌دهد. فهرست سرویس‌های صفحه (`AllServices`) 10 تاست و cdn و chart در آن نیستند؛ نقشه config سمت baseProg هم همان 10 تاست.
 - جای زندگی: `baseprog-admin/internal/admin/status.go`، `baseprog-admin/internal/admin/handlers.go`، `baseprog-admin/internal/admin/static/index.html`، `baseProg/cmd/server/main.go`
 - چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
@@ -864,13 +864,13 @@
 ### LAW-BASEPROG-ADMIN-14 — عملیات ادمین audit log ماندگار با هویت اپراتور دارد
 - وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه چرخه مهاجرت کلید: audit ساخته شد.
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg.
-- قانون: هر عمل نوشتنی admin (ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی کلید، trigger و pause و resume ایجنت، خواندن config و نوشتن نماد از پنل) پیش از اجرا و پس از نتیجه در جریان ماندگار Redis با کلید `admin:audit` ثبت می‌شود: زمان و هویت اپراتور (از credential پنل `ADMIN_API_KEYS` با قالب `key:operator`، نه از بدنه) و عمل و هدف با شناسه هش‌شده و نتیجه؛ کلید خام هرگز در audit نیست. اگر ثبت audit پیش از عمل شکست بخورد عمل انجام نمی‌شود و شکست audit پس از عمل خطا گزارش می‌شود، نه موفقیت. نوشتن نماد و هر نوشتن داخلی بدون زمینه واگذاری امضاشده اپراتور اصلاً انجام نمی‌شود و خواندن config هم بدون آن و audit پیش و پس پاسخ نمی‌گیرد. هویت اپراتور روی باس فقط داخل envelope امضاشده هویت admin-panel می‌آید و ACL سمت سرور admin.* را فقط به همان هویت می‌دهد (LAW-BASEPROG-INTERNAL-12)؛ حذف نماد و rollup واقعی دلیل اجباری دارند و rollup سقف پیش‌فرض دارد.
+- قانون: هر عمل نوشتنی admin (ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی کلید، trigger و pause و resume ایجنت، خواندن config و نوشتن نماد از پنل) پیش از اجرا و پس از نتیجه در جریان ماندگار Redis با کلید `admin:audit` ثبت می‌شود: زمان و هویت اپراتور (از credential پنل `ADMIN_API_KEYS` با قالب `key:operator`، نه از بدنه) و عمل و هدف با شناسه هش‌شده و نتیجه؛ کلید خام هرگز در audit نیست. audit پیش و پس شناسه یکتای عملیات و key_id واقعی ساخته‌شده/هدف را دارد؛ audit پس از عمل با context جدا و مهلت مستقل از درخواست انجام می‌شود تا انقضای context درخواست کلید ساخته‌شده را گم نکند، و اگر audit پس باز هم شکست خورد پاسخ صریح خطای قابل‌بازیابی با همان شناسه عملیات و key_id برمی‌گردد تا کلید ساخته‌شده بی‌رد گم نشود و اپراتور بتواند آن را لغو یا بازیابی کند (اصلاحیه دور 2 موج 1، A2-P1-13). اگر ثبت audit پیش از عمل شکست بخورد عمل انجام نمی‌شود. نوشتن نماد و هر نوشتن داخلی بدون زمینه واگذاری امضاشده اپراتور اصلاً انجام نمی‌شود و خواندن config هم بدون آن و audit پیش و پس پاسخ نمی‌گیرد. هویت اپراتور روی باس فقط داخل envelope امضاشده هویت admin-panel می‌آید و ACL سمت سرور admin.* را فقط به همان هویت می‌دهد (LAW-BASEPROG-INTERNAL-12)؛ حذف نماد و rollup واقعی دلیل اجباری دارند و rollup سقف پیش‌فرض دارد.
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/auth.go`
 - چرا و منبع: نقص F-P1-03 برگه F و دستور مالک چرخه مهاجرت کلید.
 - استثنا: فقط probe وضعیت audit نمی‌شود؛ اصلاحیه موج 1 هسته (A2-P1-13): خواندن فهرست کلید خواندن حساس است و audit پیش و پس با هویت اپراتور دارد، هر subject admin سقف بدنه و مهلت دارد و احراز پیش از parse است و نتیجه audit فقط کد خطاست نه متن خام (A2-P1-04).
 - تست و مدرک: تست audit ساخت و لغو با هویت اپراتور و نبود کلید خام و تست منفی نوشتن نماد بدون اپراتور و بدون audit و audit پیش/پس config و شکست audit پس از عمل (اصلاح checkpoint 13).
 - اشتباه نیازمند اصلاح: نگهداری و چرخش جریان audit و ACL سرور NATS کار باز است.
-- کلیدواژه: ثبت حسابرسی، ردپای عملیات، هویت اپراتور | admin audit log, operator identity, audit trail
+- کلیدواژه: ثبت حسابرسی، هدف audit، کلید خام در audit، ردپای عملیات، هویت اپراتور | admin audit log, audit target, raw key in audit, operator identity, audit trail
 
 ### LAW-BASEPROG-ADMIN-15 — فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -921,18 +921,18 @@
 ### LAW-BASEPROG-SAFEHTTP-01 — تنها فچر مجاز URL کاربر، با سیاست ثابت
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: کامنت پکیج می‌گوید این تنها فچر SSRF-safe برای URL کاربر است و news و cdn هر دو از همین استفاده می‌کنند و کپی دوم نباید باشد. سیاست: فقط http/https، بدون credential در URL، فقط پورت استاندارد 80/443، حداکثر 5 redirect با اعتبارسنجی مجدد هر redirect و رد downgrade از https به http، بدون proxy، timeout پیش‌فرض 15 ثانیه و سقف سخت حجم داخل خود پکیج که صدا‌زننده نمی‌تواند از آن بزرگ‌تر بدهد (A2-P1-05).
+- قانون: کامنت پکیج می‌گوید این تنها فچر SSRF-safe برای URL کاربر است و news و cdn هر دو از همین استفاده می‌کنند و کپی دوم نباید باشد. سیاست: فقط http/https، بدون credential در URL، فقط پورت استاندارد 80/443، حداکثر 5 redirect با اعتبارسنجی مجدد هر redirect و رد downgrade از https به http، بدون proxy، timeout پیش‌فرض 15 ثانیه و سقف سخت حجم داخل خود پکیج که صدا‌زننده نمی‌تواند از آن بزرگ‌تر بدهد (A2-P1-05). سطح تولید هیچ تزریق Resolver یا Dialer یا DialContext ندارد؛ تزریق فقط داخل تست‌های خود پکیج است و اسکن تولید آن را ممنوع می‌کند (اصلاحیه دور 2).
 - جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد؛ در این بخش هیچ فایل تست برای safehttp نیست.
+- تست و مدرک: تست جدول بازه رزروشده و rebinding و redirect خصوصی و اسکن سطح تولید در safehttp (دور 2 موج 1).
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: فچ امن، اس‌اس‌آر‌اف | safehttp, SSRF, redirect validation
+- کلیدواژه: فچ امن، اس‌اس‌آر‌اف، تزریق dialer، loopback | safehttp, SSRF, redirect validation, dialer injection, loopback blocked
 
 ### LAW-BASEPROG-SAFEHTTP-02 — آدرس خصوصی/رزروشده هم هنگام validate هم هنگام dial بسته است
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: همه IPهای resolveشده چک می‌شوند و اگر یکی blocked باشد کل URL رد می‌شود؛ هنگام dial دوباره resolve و فقط به IP مجاز و به‌صورت مستقیم (pin شده) وصل می‌شود تا DNS rebinding بین validate و dial اثر نکند. blocked یعنی loopback/private/unspecified/multicast/link-local به‌علاوه فهرست CIDR رزروشده شامل 100.64.0.0/10 و مستندات و 240.0.0.0/4 و NAT64 و 6to4 و Teredo و site-local و IPv4-mapped خصوصی؛ جدول تست کامل این بازه‌ها و rebinding بین validate و dial را پوشش می‌دهد (A2-P1-05).
+- قانون: همه IPهای resolveشده چک می‌شوند و اگر یکی blocked باشد کل URL رد می‌شود؛ هنگام dial دوباره resolve و فقط به IP مجاز و به‌صورت مستقیم (pin شده) وصل می‌شود تا DNS rebinding بین validate و dial اثر نکند. blocked یعنی loopback/private/unspecified/multicast/link-local به‌علاوه فهرست کامل CIDR رزروشده IANA شامل 100.64.0.0/10 و 192.0.0.0/24 و 192.88.99.0/24 و مستندات و 198.97.38.0/24 و 240.0.0.0/4 و NAT64 و 6to4 و Teredo و ORCHID و site-local و benchmarking و discard و documentation IPv6 و IPv4-mapped و IPv4-compatible (مثل ::127.0.0.1) خصوصی؛ IP برگشتی DNS هم هنگام validate و هم هنگام dial دوباره چک و فقط IP مجاز سنجاق می‌شود تا rebinding اثر نکند؛ جدول تست کامل این بازه‌ها و rebinding و redirect به خصوصی را پوشش می‌دهد (A2-P1-05، اصلاحیه دور 2).
 - جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
@@ -954,13 +954,13 @@
 ### LAW-BASEPROG-SAFEHTTP-04 — پرچم تست AllowPrivate و AllowAnyPort نباید در تولید قابل فعال‌سازی باشد
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: همه گرفتن‌های خارجی سرویس‌ها از مسیر مشترک. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون (Rule): The test-only relaxations are not part of the production constructor surface: production code builds the client through the strict constructor, and the relaxed constructor exists only for tests in the same module and is never wired from configuration or environment. A production call site using it is a defect caught by test scan. اصلاحیه موج 1 هسته (A2-P1-05).
+- قانون (Rule): The test-only relaxations and test seams are not part of the production constructor surface: the production Config carries only timeout and user agent, with no Resolver, Dialer or DialContext injection; production code builds the client through the strict constructor, and the relaxed constructor and injection seams exist only inside the package's own tests and are never wired from configuration or environment. A production call site using them is a defect caught by test scan, and a production-API loopback probe must fail. اصلاحیه دور 2 موج 1 هسته (A2-P1-05).
 - جای زندگی: `baseProg/internal/platform/safehttp/safehttp.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: اجازه آدرس خصوصی | AllowPrivate, test-only flag
+- کلیدواژه: اجازه آدرس خصوصی، سطح تولید safehttp، تزریق dialer | AllowPrivate, test-only flag, safehttp production surface, dialer injection
 
 ## بخش CONFIG
 
@@ -3751,6 +3751,7 @@
 - اشتباه نیازمند اصلاح: credential مشترک و نبود نقش جدا و backup اثبات‌نشده، طبق حکم دادگاه.
 - کلیدواژه: معادل جدایی مستاجر، نقش دیتابیس | tenant isolation equivalent, database roles
 - اصلاحیه 2026-12-31 (موج 1 هسته، فقط commit محلی و بدون push): در این مخزن چک مالکیت credential در هر خواندن/نوشتن هسته (کلید، مصرف ترافیک، گزارش) و تست دو مستاجر و دو پروژه و رد مالک رزروشده و رکورد دستی بیگانه اثبات شد و نقش runtime جدا از migration در compose و اسکریپت init ثبت است؛ credential و نقش جدا برای هر سرویس روی سرور واقعی و restore آزموده روی محیط واقعی هنوز اثبات نشده و صریح باز است و تا آن اثبات جدایی مستاجر در تولید ادعا نمی‌شود (A2-P1-19).
+- اصلاحیه دور 2 موج 1 (فقط commit محلی و بدون push): در همین مخزن credential و نقش جدا runtime و migration و admin برای Mongo و کاربر کم‌دسترسی جدا برای Elasticsearch و رمز جدا Dragonfly در config و compose و دروازه deploy ثبت و با تست دو مستاجر و اسکن config اثبات می‌شود؛ ساخت credential و نقش روی سرور واقعی و backup با restore آزموده روی محیط واقعی کار باز صریح مالک می‌ماند و بسته‌شدن کامل معادل دیتابیس ادعا نمی‌شود.
 
 ### LAW-BASEPROG-INTERNAL-12 — هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation
 - وضعیت: approved — تاریخ: 2026-12-31؛ موج 0 اصلاح حکم دادگاه بررسی کل کد، دسته مرز باس و هویت داخلی.

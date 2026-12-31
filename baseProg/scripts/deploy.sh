@@ -56,7 +56,12 @@ REQUIRED_ENV_SPECS=(
 	"strong:DRAGONFLY_PASSWORD"
 	"strong:MONGO_ROOT_PASSWORD"
 	"strong:MONGO_APP_PASSWORD"
+	"strong:MONGO_MIGRATE_PASSWORD"
+	"strong:MONGO_READONLY_PASSWORD"
 	"strong:ELASTIC_PASSWORD"
+	"strong:ELASTIC_APP_PASSWORD"
+	"distinct:MONGO_ROOT_PASSWORD,MONGO_APP_PASSWORD,MONGO_MIGRATE_PASSWORD,MONGO_READONLY_PASSWORD"
+	"distinct:ELASTIC_PASSWORD,ELASTIC_APP_PASSWORD,DRAGONFLY_PASSWORD"
 	"absent:BASEPROG_ADMIN_TOKEN"
 	"absent:BASEPROG_INTERNAL_TOKEN"
 	"absent:NATS_CREDS_FILE"
@@ -209,6 +214,23 @@ for spec in "$@"; do
 		;;
 	tlsurl)
 		check_tls_url "$rest"
+		;;
+	distinct)
+		# Role credentials must differ (INTERNAL-11): runtime,
+		# migration, readonly and bootstrap never share a password.
+		seen=""
+		old_ifs="$IFS"; IFS=','
+		for name in $rest; do
+			v="$(get "$name")"
+			case " $seen " in
+			*" $v "*)
+				echo "    !! $name must differ from the other role credentials"
+				fail=1
+				;;
+			esac
+			seen="$seen $v"
+		done
+		IFS="$old_ifs"
 		;;
 	identityapp|identitypanel)
 		check_identity_bundle "$kind" "$rest"

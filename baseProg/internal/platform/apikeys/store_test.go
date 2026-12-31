@@ -23,10 +23,10 @@ func newTestRedis(t *testing.T) *redis.Client {
 func TestCreateThenLookup(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 
-	if err := mustCreate(t, s, "newkey-0123456789abcdef0123456789abcdef", "pro"); err != nil {
+	if err := mustCreate(t, s, "newkey-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	plan, ok := s.Lookup("newkey-0123456789abcdef0123456789abcdef")
+	plan, ok := s.Lookup("newkey-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")
 	if !ok || plan != "pro" {
 		t.Fatalf("Lookup(newkey) = %q, %v, want \"pro\", true", plan, ok)
 	}
@@ -38,14 +38,14 @@ func TestRevokeDeniesEvenWithMatchingFallback(t *testing.T) {
 	// fallback (e.g. an operator promoted an old env-seeded key into
 	// Redis) — revoking the Redis record must deny it outright, not let
 	// the stale fallback entry silently re-authorize it.
-	s := NewStore(newTestRedis(t), map[string]string{"shared-0123456789abcdef0123456789abcdef": "free"})
-	if err := mustCreate(t, s, "shared-0123456789abcdef0123456789abcdef", "pro"); err != nil {
+	s := NewStore(newTestRedis(t), map[string]string{"shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc": "free"})
+	if err := mustCreate(t, s, "shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := s.Revoke(ctx, "shared-0123456789abcdef0123456789abcdef"); err != nil {
+	if err := s.Revoke(ctx, "shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, ok := s.Lookup("shared-0123456789abcdef0123456789abcdef"); ok {
+	if _, ok := s.Lookup("shared-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); ok {
 		t.Fatal("Lookup(shared) after Revoke = ok, want denied despite a matching fallback entry")
 	}
 }
@@ -72,13 +72,13 @@ func TestLookupFallsBackWhenRedisUnavailable(t *testing.T) {
 func TestListReflectsCreateAndRevoke(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
-	if err := mustCreate(t, s, "a-0123456789abcdef0123456789abcdef", "free"); err != nil {
+	if err := mustCreate(t, s, "a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "free"); err != nil {
 		t.Fatalf("Create a: %v", err)
 	}
-	if err := mustCreate(t, s, "b-0123456789abcdef0123456789abcdef", "pro"); err != nil {
+	if err := mustCreate(t, s, "b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
 		t.Fatalf("Create b: %v", err)
 	}
-	if err := s.Revoke(ctx, "b-0123456789abcdef0123456789abcdef"); err != nil {
+	if err := s.Revoke(ctx, "b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"); err != nil {
 		t.Fatalf("Revoke b: %v", err)
 	}
 
@@ -93,13 +93,13 @@ func TestListReflectsCreateAndRevoke(t *testing.T) {
 	for _, r := range recs {
 		byKey[r.KeyID] = r
 	}
-	if !byKey[HashID("a-0123456789abcdef0123456789abcdef")].Enabled || byKey[HashID("a-0123456789abcdef0123456789abcdef")].Plan != "free" {
+	if !byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Enabled || byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Plan != "free" {
 		t.Fatalf("record a = %+v, want enabled/free", byKey["a"])
 	}
-	if byKey[HashID("b-0123456789abcdef0123456789abcdef")].Enabled || byKey[HashID("b-0123456789abcdef0123456789abcdef")].Plan != "pro" {
+	if byKey[HashID("b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Enabled || byKey[HashID("b-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].Plan != "pro" {
 		t.Fatalf("record b = %+v, want disabled/pro", byKey["b"])
 	}
-	if byKey[HashID("a-0123456789abcdef0123456789abcdef")].CreatedAt.IsZero() {
+	if byKey[HashID("a-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")].CreatedAt.IsZero() {
 		t.Fatal("record a: CreatedAt is zero, want a real timestamp")
 	}
 }
@@ -122,22 +122,22 @@ func TestRawKeyNeverStoredOrListed(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	defer rdb.Close()
 	s := NewStore(rdb, nil)
-	if err := mustCreate(t, s, "raw-secret-key-0123456789abcdef0123456789abcdef", "pro"); err != nil {
+	if err := mustCreate(t, s, "raw-secret-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc", "pro"); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range mr.Keys() {
-		if k == "apikeys:raw-secret-key-0123456789abcdef0123456789abcdef" {
+		if k == "apikeys:raw-secret-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc" {
 			t.Fatal("raw key in redis key name")
 		}
 	}
 	members, _ := rdb.SMembers(ctx, indexSetKey).Result()
 	for _, m := range members {
-		if m == "raw-secret-key-0123456789abcdef0123456789abcdef" {
+		if m == "raw-secret-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc" {
 			t.Fatal("raw key in index")
 		}
 	}
 	recs, err := s.List(ctx)
-	if err != nil || len(recs) != 1 || recs[0].KeyID != HashID("raw-secret-key-0123456789abcdef0123456789abcdef") {
+	if err != nil || len(recs) != 1 || recs[0].KeyID != HashID("raw-secret-key-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc") {
 		t.Fatalf("List = %+v, %v; want one hashed record", recs, err)
 	}
 }

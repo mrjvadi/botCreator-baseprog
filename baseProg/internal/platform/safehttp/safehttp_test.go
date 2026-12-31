@@ -52,7 +52,7 @@ func TestBlockedIPTable(t *testing.T) {
 }
 
 func TestValidateURLRejectsLocalAndCredentialAndPort(t *testing.T) {
-	c := NewClient(Config{Resolver: staticResolver{
+	c := NewClientForTest(Config{}, TestSeams{StrictPolicy: true, Resolver: staticResolver{
 		"public.test": {net.ParseIP("8.8.8.8")},
 		"mixed.test":  {net.ParseIP("8.8.8.8"), net.ParseIP("10.0.0.1")},
 	}})
@@ -115,7 +115,7 @@ func TestProductionNeverUsesRelaxedConstructor(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, banned := range []string{"NewClientForTest", "AllowPrivate", "AllowAnyPort"} {
+		for _, banned := range []string{"NewClientForTest", "AllowPrivate", "AllowAnyPort", "TestSeams", "safehttp.HostResolver"} {
 			if strings.Contains(string(data), banned) {
 				t.Errorf("production file %s references %s", path, banned)
 			}
@@ -124,5 +124,110 @@ func TestProductionNeverUsesRelaxedConstructor(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A2-P1-05 round 2: the inspector's reserved ranges are blocked,
+// including IPv4-compatible forms.
+func TestBlockedIPTableRound2(t *testing.T) {
+	for _, s := range []string{
+		"::127.0.0.1", "::10.0.0.1", "::192.168.1.1", // IPv4-compatible
+		"192.88.99.1", "2001:2::1", "198.97.38.1", "2001:20::1", "3fff::1",
+		"192.31.196.1", "192.52.193.1", "192.12.109.1", "5f00::1",
+		"2001:10::1", "::ffff:192.168.1.1",
+	} {
+		if !blockedIP(net.ParseIP(s)) {
+			t.Errorf("%s not blocked", s)
+		}
+	}
+	for _, s := range []string{"8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "2001:4860:4860::8888"} {
+		if blockedIP(net.ParseIP(s)) {
+			t.Errorf("public %s blocked", s)
+		}
+	}
+}
+
+// A2-P1-05 round 2: the production API cannot reach loopback.
+func TestProductionClientCannotReachLoopback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("internal"))
+	}))
+	defer srv.Close()
+	c := NewClient(Config{Timeout: 5 * time.Second})
+	if _, err := c.Get(context.Background(), srv.URL, 1024); err == nil {
+		t.Fatal("production client reached loopback server")
+	}
+	u, _ := url.Parse("http://127.0.0.1/secret")
+	if err := c.ValidateURL(context.Background(), u); err == nil {
+		t.Fatal("production ValidateURL accepted loopback")
+	}
+	u, _ = url.Parse("http://[::127.0.0.1]/secret")
+	if err := c.ValidateURL(context.Background(), u); err == nil {
+		t.Fatal("production ValidateURL accepted IPv4-compatible loopback")
+	}
+}
+
+type sequenceResolver struct {
+	answers [][]net.IP
+	calls   int
+}
+
+func (r *sequenceResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	i := r.calls
+	if i >= len(r.answers) {
+		i = len(r.answers) - 1
+	}
+	r.calls++
+	out := make([]net.IPAddr, len(r.answers[i]))
+	for j, ip := range r.answers[i] {
+		out[j] = net.IPAddr{IP: ip}
+	}
+	return out, nil
+}
+
+// A2-P1-05 round 2: DNS rebinding between validate and dial — the
+// second (dial-time) answer is re-checked and a private answer is
+// never dialed.
+func TestDNSRebindingBetweenValidateAndDial(t *testing.T) {
+	dialed := false
+	res := &sequenceResolver{answers: [][]net.IP{
+		{net.ParseIP("93.184.216.34")}, // validate: public
+		{net.ParseIP("93.184.216.34")}, // redirect/validate again
+		{net.ParseIP("127.0.0.1")},     // dial: rebound to loopback
+	}}
+	c := NewClientForTest(Config{Timeout: 5 * time.Second}, TestSeams{
+		Resolver: res, StrictPolicy: true,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dialed = true
+			return nil, context.DeadlineExceeded
+		},
+	})
+	if _, err := c.Get(context.Background(), "http://rebind.test/", 1024); err == nil {
+		t.Fatal("rebinding to loopback was allowed")
+	}
+	if dialed {
+		t.Fatal("dialer was called with a rebound private address")
+	}
+}
+
+// Redirect to a private address is rejected under strict policy
+// with a real server (A2-P1-05).
+func TestRedirectToPrivateWithRealServer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://private.test/secret", http.StatusFound)
+	}))
+	defer srv.Close()
+	c := NewClientForTest(Config{Timeout: 5 * time.Second}, TestSeams{
+		Resolver: staticResolver{
+			"public.test":  {net.ParseIP("93.184.216.34")},
+			"private.test": {net.ParseIP("127.0.0.1")},
+		},
+		StrictPolicy: true,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+	})
+	if _, err := c.Get(context.Background(), "http://public.test/start", 1024); err == nil {
+		t.Fatal("redirect to private address was allowed")
 	}
 }

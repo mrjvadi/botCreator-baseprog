@@ -655,7 +655,7 @@
       "title": "الگوی مسیر و healthz عمومی",
       "title_fa": "الگوی مسیر و healthz عمومی",
       "title_en": "",
-      "keywords": "مسیر، سلامت | HTTP route, healthz, version v1",
+      "keywords": "آمادگی، readiness، سلامت، مسیر | readiness, آمادگی, healthz, readyz, liveness, HTTP route",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -735,7 +735,7 @@
       "title": "credential فقط در هدر و پاسخ 401 یکسان",
       "title_fa": "credential فقط در هدر و پاسخ 401 یکسان",
       "title_en": "",
-      "keywords": "هدر credential، احراز هویت | credential header, 401, plan context",
+      "keywords": "کلید ضعیف، ترمز، ترمز تلاش ناموفق، قفل مشتری دیگر، هدر credential، احراز هویت | weak key, brake, failed auth brake, cross-tenant lockout, credential header, 401",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -775,7 +775,7 @@
       "title": "ساخت و لغو کلید runtime و اتمیک با Lua",
       "title_fa": "ساخت و لغو کلید runtime و اتمیک با Lua",
       "title_en": "",
-      "keywords": "ساخت کلید، لغو | create key, revoke, Lua atomic",
+      "keywords": "کلید ضعیف، ترمز، آنتروپی کلید، کلید قابل‌حدس، تولید سروری کلید، ساخت کلید، لغو | weak key, brake, key entropy, predictable key, server-generated key, create key, revoke, Lua atomic",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -815,7 +815,7 @@
       "title": "سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه",
       "title_fa": "سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه",
       "title_en": "",
-      "keywords": "سقف نرخ، پلن رایگان و حرفه‌ای | rate limit, free 30, pro 600",
+      "keywords": "سقف نرخ، پنجره لغزان سهمیه، پلن رایگان و حرفه‌ای | rate limit, sliding window quota, free 30, pro 600",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -915,7 +915,7 @@
       "title": "ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است",
       "title_fa": "ساخت و لغو کلید مشتری request-reply با پاسخ واقعی است",
       "title_en": "",
-      "keywords": "ساخت کلید مشتری، لغو کلید، پاسخ واقعی | create customer key revoke",
+      "keywords": "ساخت کلید مشتری، تولید سروری کلید، نمایش یک‌باره کلید، لغو کلید | create customer key, server-generated key, one-time key display, revoke",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -975,7 +975,7 @@
       "title": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
       "title_fa": "عملیات ادمین audit log ماندگار با هویت اپراتور دارد",
       "title_en": "",
-      "keywords": "ثبت حسابرسی، ردپای عملیات، هویت اپراتور | admin audit log, operator identity, audit trail",
+      "keywords": "ثبت حسابرسی، هدف audit، کلید خام در audit، ردپای عملیات، هویت اپراتور | admin audit log, audit target, raw key in audit, operator identity, audit trail",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1025,7 +1025,7 @@
       "title": "تنها فچر مجاز URL کاربر، با سیاست ثابت",
       "title_fa": "تنها فچر مجاز URL کاربر، با سیاست ثابت",
       "title_en": "",
-      "keywords": "فچ امن، اس‌اس‌آر‌اف | safehttp, SSRF, redirect validation",
+      "keywords": "فچ امن، اس‌اس‌آر‌اف، تزریق dialer، loopback | safehttp, SSRF, redirect validation, dialer injection, loopback blocked",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1055,7 +1055,7 @@
       "title": "پرچم تست AllowPrivate و AllowAnyPort نباید در تولید قابل فعال‌سازی باشد",
       "title_fa": "پرچم تست AllowPrivate و AllowAnyPort نباید در تولید قابل فعال‌سازی باشد",
       "title_en": "",
-      "keywords": "اجازه آدرس خصوصی | AllowPrivate, test-only flag",
+      "keywords": "اجازه آدرس خصوصی، سطح تولید safehttp، تزریق dialer | AllowPrivate, test-only flag, safehttp production surface, dialer injection",
       "status": "approved",
       "source": "LAWS.md"
     },

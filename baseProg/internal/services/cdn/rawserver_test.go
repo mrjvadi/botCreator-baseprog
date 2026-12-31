@@ -117,3 +117,28 @@ func TestRawHealthNeedsNoAPIKey(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
+
+// A2-P1-02 round 2: the cdn upload brake trips on repeated wrong
+// keys, and a valid key from the same source is not locked out by
+// failures against a different key.
+func TestRawUploadAuthBrake(t *testing.T) {
+	mux, key := testRawMux(t)
+	var code int
+	for i := 0; i < 12; i++ {
+		req := uploadRequest(t, "a.txt", "hello")
+		req.Header.Set("X-API-Key", "wrong-key")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		code = rec.Code
+	}
+	if code != http.StatusTooManyRequests {
+		t.Fatalf("after repeated wrong keys status=%d, want 429", code)
+	}
+	req := uploadRequest(t, "a.txt", "hello")
+	req.Header.Set("X-API-Key", key)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid key locked out by other key failures: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

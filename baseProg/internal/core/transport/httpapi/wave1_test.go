@@ -16,7 +16,7 @@ import (
 func wave1Server(t *testing.T, handler core.HandlerFunc) (*http.Server, string) {
 	t.Helper()
 	rdb := newTestRedis(t)
-	key := "wave1-http-0123456789abcdef0123456789abcdef"
+	key := "wave1-http-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
 	store := apikeys.NewStore(rdb, nil)
 	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"stub"}}); err != nil {
@@ -111,5 +111,37 @@ func TestAuthBrakeOverHTTP(t *testing.T) {
 	}
 	if last != http.StatusTooManyRequests {
 		t.Fatalf("after repeated 401 last=%d, want 429", last)
+	}
+}
+
+// A2-P1-15 round 2 (negative gate): client disconnect mid-response
+// (request context cancelled inside the handler) does not lose the
+// traffic record; recording uses a detached deadline context.
+func TestClientDisconnectStillRecordsTraffic(t *testing.T) {
+	rdb := newTestRedis(t)
+	key := "wave1-disc-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
+	store := apikeys.NewStore(rdb, nil)
+	if _, err := store.CreateV2(context.Background(), apikeys.CreateInput{
+		Key: key, Owner: "proj-a", Plan: "pro", Scopes: []string{"stub"}}); err != nil {
+		t.Fatal(err)
+	}
+	var cancel context.CancelFunc
+	reg := core.NewRegistry()
+	reg.Register(stubService{endpoints: []core.Endpoint{{Name: "thing",
+		Handler: func(ctx context.Context, req []byte) ([]byte, error) {
+			cancel() // client disconnects mid-response
+			return []byte(`{"ok":true}`), nil
+		}}}})
+	rec := traffic.NewRecorder(traffic.NewMemoryStore())
+	srv := New(":0", reg, Deps{Keys: store, Redis: rdb, Recorder: rec})
+	req := httptest.NewRequest(http.MethodGet, "/v1/stub/thing", nil)
+	req.Header.Set("X-API-Key", key)
+	ctx, c := context.WithCancel(req.Context())
+	cancel = c
+	req = req.WithContext(ctx)
+	srv.Handler.ServeHTTP(httptest.NewRecorder(), req)
+	reports, err := rec.Usage(context.Background(), "proj-a", 10)
+	if err != nil || len(reports) != 1 {
+		t.Fatalf("disconnect lost traffic record: reports=%v err=%v", reports, err)
 	}
 }

@@ -98,15 +98,20 @@ func Authorize(msg *nats.Msg, service string, ep core.Endpoint, keys KeyResolver
 	if bs, ok := keys.(interface{ Brake() *apikeys.AuthBrake }); ok {
 		brake = bs.Brake()
 	}
-	if !brake.Allowed(context.Background(), claims.Identity, key) {
+	// Brake source is empty here on purpose: the bus identity
+	// (creatorbot) is shared by every customer, so using it as the
+	// source locked out other customers' valid keys after scattered
+	// failures (A2-P1-02 round 2). The presented-key counter still
+	// brakes guessing against one key.
+	if !brake.Allowed(context.Background(), "", key) {
 		return Caller{}, "429", errors.New("too many failed authentication attempts")
 	}
 	id, ok := keys.LookupIdentity(key)
 	if !ok {
-		brake.Fail(context.Background(), claims.Identity, key)
+		brake.Fail(context.Background(), "", key)
 		return Caller{}, "401", errors.New("missing or invalid API key")
 	}
-	brake.Success(context.Background(), claims.Identity, key)
+	brake.Success(context.Background(), "", key)
 	if !id.Allows(service, ep.Name) {
 		return Caller{}, "403", errors.New("api key scope does not allow this endpoint")
 	}

@@ -25,7 +25,7 @@ func stubEndpointHandler(ctx context.Context, req []byte) ([]byte, error) { retu
 // came from), so the guarantee is that the public gateway cannot serve
 // them under any credential.
 func TestInternalEndpointsGetNoHTTPRoute(t *testing.T) {
-	t.Setenv("API_KEYS", "0123456789abcdef0123456789abcdef:pro")
+	t.Setenv("API_KEYS", "X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc:pro")
 
 	reg := core.NewRegistry()
 	reg.Register(stubService{endpoints: []core.Endpoint{
@@ -35,7 +35,7 @@ func TestInternalEndpointsGetNoHTTPRoute(t *testing.T) {
 
 	rdb := newTestRedis(t)
 	srv := New(":0", reg, Deps{
-		Keys:  apikeys.NewStore(rdb, map[string]string{"0123456789abcdef0123456789abcdef": "pro"}),
+		Keys:  apikeys.NewStore(rdb, map[string]string{"X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc": "pro"}),
 		Redis: rdb,
 	})
 
@@ -44,7 +44,7 @@ func TestInternalEndpointsGetNoHTTPRoute(t *testing.T) {
 		"/v1/stub/secret-thing": false,
 	} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Header.Set("X-API-Key", "0123456789abcdef0123456789abcdef")
+		req.Header.Set("X-API-Key", "X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc")
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
 

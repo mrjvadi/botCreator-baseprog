@@ -47,6 +47,8 @@ services:
       MONGO_INITDB_ROOT_USERNAME: "${MONGO_ROOT_USERNAME:-baseprog-root}"
       MONGO_INITDB_ROOT_PASSWORD: "${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD is required}"
       MONGO_APP_PASSWORD: "${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}"
+      MONGO_MIGRATE_PASSWORD: "${MONGO_MIGRATE_PASSWORD:?MONGO_MIGRATE_PASSWORD is required}"
+      MONGO_READONLY_PASSWORD: "${MONGO_READONLY_PASSWORD:?MONGO_READONLY_PASSWORD is required}"
     volumes:
       - mongo-data:/data/db
       - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
@@ -85,7 +87,9 @@ services:
       # Passwords must be URL-safe (hex) — they are interpolated here.
       REDIS_URL: "redis://:${DRAGONFLY_PASSWORD:?DRAGONFLY_PASSWORD is required}@dragonfly:6379/0"
       MONGO_URL: "mongodb://baseprog-app:${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}@mongo:27017/baseprog?authSource=baseprog"
-      ELASTICSEARCH_URL: "http://elastic:${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required}@elasticsearch:9200"
+      # App uses the least-privilege baseprog-app user (scripts/elastic-init.sh);
+      # the elastic superuser password is bootstrap-only, never the app credential.
+      ELASTICSEARCH_URL: "http://baseprog-app:${ELASTIC_APP_PASSWORD:?ELASTIC_APP_PASSWORD is required}@elasticsearch:9200"
     ports:
       - "127.0.0.1:8090:8090"
       - "127.0.0.1:8095:8095"

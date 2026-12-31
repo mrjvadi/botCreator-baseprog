@@ -149,12 +149,12 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			switch action {
 			case "list":
 				if r.Method == http.MethodGet {
-					recs, legacyClosed, err := client.ListKeys(op, role)
+					recs, legacyClosed, total, err := client.ListKeys(op, role)
 					if err != nil {
 						writeJSONError(w, http.StatusBadGateway, err.Error())
 						return
 					}
-					writeJSON(w, map[string]any{"keys": recs, "legacy_closed": legacyClosed})
+					writeJSON(w, map[string]any{"keys": recs, "total": total, "legacy_closed": legacyClosed})
 					return
 				}
 				if r.Method == http.MethodPost {

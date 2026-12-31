@@ -9,10 +9,14 @@ import (
 )
 
 // AuthBrake brakes repeated failed authentication (LAW-BASEPROG-AUTH-01,
-// A2-P1-02): after MaxAuthFailures failures for one source+key-hash
-// pair (or MaxAuthFailuresPerSource for one source) inside
-// AuthFailureWindow, further attempts are rejected with 429 until the
-// window passes. It never reveals whether a key exists: unknown,
+// A2-P1-02 round 2): after MaxAuthFailures failures for one presented
+// key hash (or MaxAuthFailuresPerSource for one real client source,
+// e.g. an HTTP client IP) inside AuthFailureWindow, further attempts
+// are rejected with 429 until the window passes. A shared bus
+// identity is never a source: scattered failures with different keys
+// through one shared identity must not lock out another customer's
+// valid key, while guessing against one presented key is braked on
+// every transport. It never reveals whether a key exists: unknown,
 // revoked and malformed keys all count the same. Counters live in the
 // shared Redis when available (so HTTP, NATS and cdn upload share one
 // brake) and fall back to bounded in-memory counters if Redis errors,
@@ -46,11 +50,21 @@ func (s *Store) Brake() *AuthBrake {
 	return s.brake
 }
 
+// sharedIdentitySources are bus identity names shared by many
+// customers; they must never become a brake source (cross-tenant
+// lockout). Callers on such transports pass an empty source, and
+// this guard keeps a regressed caller from reintroducing the lock.
+var sharedIdentitySources = map[string]bool{
+	"creatorbot": true, "admin-panel": true, "platform": true,
+	"traffic": true, "unknown": true,
+}
+
 func brakeKeys(source, key string) (pair, src string) {
-	if source == "" {
-		source = "unknown"
+	pair = "authfail:" + HashID(key)
+	if source == "" || sharedIdentitySources[source] {
+		return pair, ""
 	}
-	return "authfail:" + HashID(source+"\x00"+key), "authfail-src:" + HashID(source)
+	return pair, "authfail-src:" + HashID(source)
 }
 
 var brakeIncrScript = redis.NewScript(`
@@ -68,7 +82,11 @@ func (b *AuthBrake) Allowed(ctx context.Context, source, key string) bool {
 	}
 	pair, src := brakeKeys(source, key)
 	if b.rdb != nil {
-		vals, err := b.rdb.MGet(ctx, pair, src).Result()
+		keys := []string{pair}
+		if src != "" {
+			keys = append(keys, src)
+		}
+		vals, err := b.rdb.MGet(ctx, keys...).Result()
 		if err == nil {
 			return !brakeTripped(vals)
 		}
@@ -76,7 +94,14 @@ func (b *AuthBrake) Allowed(ctx context.Context, source, key string) bool {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.memCount(pair) < MaxAuthFailures && b.memCount(src) < MaxAuthFailuresPerSource
+	return b.memCount(pair) < MaxAuthFailures && (src == "" || b.memCount(src) < MaxAuthFailuresPerSource)
+}
+
+func brakeKeyList(pair, src string) []string {
+	if src == "" {
+		return []string{pair}
+	}
+	return []string{pair, src}
 }
 
 func brakeTripped(vals []any) bool {
@@ -115,7 +140,7 @@ func (b *AuthBrake) Fail(ctx context.Context, source, key string) {
 	pair, src := brakeKeys(source, key)
 	if b.rdb != nil {
 		ok := true
-		for _, k := range []string{pair, src} {
+		for _, k := range brakeKeyList(pair, src) {
 			if err := brakeIncrScript.Run(ctx, b.rdb, []string{k},
 				int(AuthFailureWindow.Seconds())).Err(); err != nil {
 				ok = false
@@ -138,7 +163,7 @@ func (b *AuthBrake) Fail(ctx context.Context, source, key string) {
 			}
 		}
 	}
-	for _, k := range []string{pair, src} {
+	for _, k := range brakeKeyList(pair, src) {
 		e, exists := b.counts[k]
 		if !exists {
 			if len(b.counts) > 10000 {

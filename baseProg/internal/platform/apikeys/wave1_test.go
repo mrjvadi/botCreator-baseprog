@@ -14,7 +14,7 @@ func TestWeakCustomerKeyRejectedAndGeneratedKeyStrong(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 	ctx := context.Background()
 	for _, weak := range []string{"", "short", "password123456789012345678901234",
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "change-me-0123456789abcdef01234567"} {
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "change-me-X9kQ2mZ7pL4vN8wR3tY6sD1f"} {
 		if _, err := s.CreateV2(ctx, CreateInput{Key: weak, Owner: "proj-a",
 			Plan: "free", Scopes: []string{"news"}}); err == nil {
 			t.Fatalf("weak key %q accepted", weak)
@@ -39,7 +39,7 @@ func TestWeakCustomerKeyRejectedAndGeneratedKeyStrong(t *testing.T) {
 func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 	ctx := context.Background()
-	old := "rot-revoked-0123456789abcdef0123456789abcdef"
+	old := "rot-revoked-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
 	rec, err := s.CreateV2(ctx, CreateInput{Key: old, Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
@@ -48,7 +48,7 @@ func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 	if _, err := s.RevokeByID(ctx, rec.KeyID); err != nil {
 		t.Fatal(err)
 	}
-	dest := "rot-dest-0123456789abcdef0123456789abcdef"
+	dest := "rot-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
 	if _, err := s.Rotate(ctx, rec.KeyID, CreateInput{Key: dest}); !errors.Is(err, ErrKeyNotActive) {
 		t.Fatalf("rotate revoked err=%v, want ErrKeyNotActive", err)
 	}
@@ -63,10 +63,10 @@ func TestRotateRevokedKeyRejectedAtomically(t *testing.T) {
 // A2-P1-12: migration deadline is capped, and migrating a revoked
 // legacy key fails without creating the destination.
 func TestMigrateDeadlineCapAndRevokedLegacy(t *testing.T) {
-	legacy := "legacy-strong-0123456789abcdef0123456789"
+	legacy := "legacy-strong-X9kQ2mZ7pL4vN8wR3tY6sD1fG5"
 	s := NewStore(newTestRedis(t), map[string]string{legacy: "free"})
 	ctx := context.Background()
-	dest := "migrate-dest-0123456789abcdef0123456789ab"
+	dest := "migrate-dest-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ"
 	if _, err := s.MigrateLegacy(ctx, legacy, CreateInput{Key: dest, Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}}, time.Now().Add(31*24*time.Hour)); err == nil {
 		t.Fatal("migration deadline beyond cap accepted")
@@ -104,7 +104,7 @@ func TestHandWrittenInconsistentRecordsRejected(t *testing.T) {
 			"plan": "free", "enabled": "1", "status": "active"},
 	}
 	for name, fields := range cases {
-		key := name + "-0123456789abcdef0123456789abcdef"
+		key := name + "-X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBc"
 		if err := rdb.HSet(ctx, recordKey(key), fields).Err(); err != nil {
 			t.Fatal(err)
 		}
@@ -127,8 +127,13 @@ func TestAuthBrakeTripsAndSuccessClears(t *testing.T) {
 	if b.Allowed(ctx, "1.2.3.4", "bad-key") {
 		t.Fatal("brake did not trip after MaxAuthFailures")
 	}
-	if !b.Allowed(ctx, "5.6.7.8", "bad-key") {
-		t.Fatal("brake leaked to another source")
+	// Round 2: guessing against one presented key is braked on
+	// every source, but a different key is unaffected.
+	if b.Allowed(ctx, "5.6.7.8", "bad-key") {
+		t.Fatal("guessed key not braked from another source")
+	}
+	if !b.Allowed(ctx, "5.6.7.8", "other-key") {
+		t.Fatal("brake leaked to another key")
 	}
 	b.Success(ctx, "1.2.3.4", "bad-key")
 	if !b.Allowed(ctx, "1.2.3.4", "bad-key") {
@@ -142,7 +147,7 @@ func TestListQuotaAndCorruptIndex(t *testing.T) {
 	rdb := newTestRedis(t)
 	s := NewStore(rdb, nil)
 	ctx := context.Background()
-	key := "quota-display-0123456789abcdef0123456789"
+	key := "quota-display-X9kQ2mZ7pL4vN8wR3tY6sD1fG5"
 	rec, err := s.CreateV2(ctx, CreateInput{Key: key, Owner: "proj-a",
 		Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
