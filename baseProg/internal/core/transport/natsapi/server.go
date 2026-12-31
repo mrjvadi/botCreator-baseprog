@@ -94,14 +94,25 @@ func Authorize(msg *nats.Msg, service string, ep core.Endpoint, keys KeyResolver
 	if key == "" || keys == nil {
 		return Caller{}, "401", errors.New("missing or invalid API key")
 	}
+	var brake *apikeys.AuthBrake
+	if bs, ok := keys.(interface{ Brake() *apikeys.AuthBrake }); ok {
+		brake = bs.Brake()
+	}
+	if !brake.Allowed(context.Background(), claims.Identity, key) {
+		return Caller{}, "429", errors.New("too many failed authentication attempts")
+	}
 	id, ok := keys.LookupIdentity(key)
 	if !ok {
+		brake.Fail(context.Background(), claims.Identity, key)
 		return Caller{}, "401", errors.New("missing or invalid API key")
 	}
+	brake.Success(context.Background(), claims.Identity, key)
 	if !id.Allows(service, ep.Name) {
 		return Caller{}, "403", errors.New("api key scope does not allow this endpoint")
 	}
-	switch err := keys.ConsumeQuota(context.Background(), id); {
+	qctx, qcancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer qcancel()
+	switch err := keys.ConsumeQuota(qctx, id); {
 	case err == nil:
 	case errors.Is(err, apikeys.ErrQuotaExceeded):
 		return Caller{}, "429", errors.New("rate limit exceeded")
@@ -124,14 +135,34 @@ func execute(msg *nats.Msg, service string, ep core.Endpoint, keys KeyResolver, 
 	return executeTraffic(msg, service, ep, keys, verifier, nil)
 }
 
-func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyResolver, verifier *busid.Verifier, rec *traffic.Recorder) ([]byte, string, error) {
+// HandlerTimeout bounds one endpoint handler (A2-P1-15), matching
+// the HTTP transport.
+const HandlerTimeout = 30 * time.Second
+
+// MaxPayloadBytes caps one svc.v1 request body (A2-P1-13 class).
+const MaxPayloadBytes = 1 << 20
+
+func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyResolver, verifier *busid.Verifier, rec *traffic.Recorder) (res []byte, code string, err error) {
+	// A handler panic becomes a generic 500; traffic recording in
+	// the record closure below still runs via its own defer path
+	// when the panic happens after authorization (A2-P1-15).
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("nats: panic %s.%s: %v", service, ep.Name, v)
+			res, code, err = nil, "500", errors.New("internal error")
+		}
+	}()
+	if len(msg.Data) > MaxPayloadBytes {
+		return nil, "413", errors.New("payload too large")
+	}
 	caller, code, err := Authorize(msg, service, ep, keys, verifier)
 	id := caller.APIKey
 	data := msg.Data
 	if err != nil {
 		return nil, code, err
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), HandlerTimeout)
+	defer cancel()
 	owner, keyID := traffic.PlatformOwner, id.KeyID
 	if !id.Legacy {
 		owner = traffic.CredentialOwner(id.Owner, false)
@@ -150,15 +181,24 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 		var err error
 		credit, err = rec.NewCredit(ctx, owner, int64(len(data)))
 		if err != nil {
-			return nil, "402", err
+			return nil, "402", errors.New("insufficient traffic balance")
 		}
 		credit.Mark(int64(len(data))) // request leg, already received
 	}
+	recorded := false
 	record := func(res []byte, result string) {
+		if recorded {
+			return
+		}
+		recorded = true
 		if rec == nil || ep.Internal {
 			return
 		}
-		rep, rerr := rec.Record(ctx, traffic.Operation{
+		// Detached deadline context: handler timeout/cancel must
+		// not lose the report (A2-P1-15).
+		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer rcancel()
+		rep, rerr := rec.Record(rctx, traffic.Operation{
 			ReportID: credit.OperationID(), OperationID: credit.OperationID(),
 			ReservationIDs: credit.ReservationIDs(),
 			Owner:          owner, KeyID: keyID, Service: service, Endpoint: ep.Name,
@@ -173,11 +213,17 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 		}
 		// Settle every leg actually moved; failure is logged and
 		// recorded on the report, never ignored.
-		if serr := credit.Settle(ctx); serr != nil {
+		if serr := credit.Settle(rctx); serr != nil {
 			log.Printf("traffic: settle %s/%s: %v", service, ep.Name, serr)
-			_ = rec.NoteSettleError(ctx, rep.ReportID, serr)
+			_ = rec.NoteSettleError(rctx, rep.ReportID, serr)
 		}
 	}
+	defer func() {
+		if v := recover(); v != nil {
+			record(nil, "rejected")
+			panic(v)
+		}
+	}()
 	if ep.Internal && ep.Write {
 		operator := caller.Operator
 		if operator == "" {
@@ -189,34 +235,36 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 		}
 		action := "internal." + service + "." + ep.Name
 		target := service + "/" + ep.Name
-		if err := aud.Audit(context.Background(), operator, action, target, "requested"); err != nil {
+		if err := aud.Audit(ctx, operator, action, target, "requested"); err != nil {
 			return nil, "503", errors.New("audit unavailable")
 		}
 		res, err := ep.Handler(ctx, data)
 		result := "applied"
 		if err != nil {
-			result = "error: " + err.Error()
+			// Audit records the error class only, never raw
+			// internal text (A2-P1-04).
+			result = "error:" + handlerCode(err)
 		}
-		if aerr := aud.Audit(context.Background(), operator, action, target, result); aerr != nil {
+		if aerr := aud.Audit(ctx, operator, action, target, result); aerr != nil {
 			log.Printf("nats: audit-after failed for %s by %s: %v", action, operator, aerr)
 			return nil, "503", errors.New("audit unavailable")
 		}
 		if err != nil {
-			return nil, handlerCode(err), err
+			return nil, handlerCode(err), genericHandlerError(err)
 		}
 		return res, "", nil
 	}
-	res, err := ep.Handler(ctx, data)
+	res, err = ep.Handler(ctx, data)
 	if err != nil {
 		record(nil, "rejected")
-		return nil, handlerCode(err), err
+		return nil, handlerCode(err), genericHandlerError(err)
 	}
 	// Delivery leg must fit reserved credit before it is delivered;
 	// a fresh chunk is reserved or the response is withheld (402)
 	// and only the request leg is recorded/settled.
 	if cerr := credit.Consume(ctx, int64(len(res))); cerr != nil {
 		record(nil, "rejected")
-		return nil, "402", cerr
+		return nil, "402", errors.New("insufficient traffic balance")
 	}
 	record(res, "complete")
 	return res, "", nil
@@ -321,4 +369,19 @@ func semver(v string) string {
 		return v[1:] + ".0.0"
 	}
 	return v
+}
+
+// genericHandlerError maps a handler error to the customer-safe
+// message for its code; raw internal text stays in server logs
+// (CORE-03, A2-P1-04).
+func genericHandlerError(err error) error {
+	switch handlerCode(err) {
+	case "404":
+		return errors.New("not found")
+	case "400":
+		return errors.New("bad request")
+	default:
+		log.Printf("nats: handler error: %v", err)
+		return errors.New("internal error")
+	}
 }

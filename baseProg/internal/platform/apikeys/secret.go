@@ -1,7 +1,9 @@
 package apikeys
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -80,4 +82,50 @@ func ParseStaticKeys(raw string) (map[string]string, error) {
 		store[k] = plan
 	}
 	return store, nil
+}
+
+// MinCustomerKeyLength is the minimum length for a customer API key
+// (LAW-BASEPROG-AUTH-05, A2-P1-02). Keys are stored only as SHA-256
+// hashes, so a short operator-chosen key would be brute-forceable
+// from its hash; the strength gate keeps low-entropy keys out.
+const MinCustomerKeyLength = 32
+
+// ValidateCustomerKey rejects a weak supplied customer key: too
+// short, a retired sample or placeholder, whitespace/control
+// characters, or too few distinct characters to carry entropy.
+func ValidateCustomerKey(key string) error {
+	if err := ValidateBootstrapSecret("api key", key); err != nil {
+		return err
+	}
+	if key != strings.TrimSpace(key) {
+		return fmt.Errorf("api key must not have surrounding whitespace")
+	}
+	lower := strings.ToLower(key)
+	for _, weak := range []string{"password", "qwerty", "letmein", "admin123"} {
+		if strings.Contains(lower, weak) {
+			return fmt.Errorf("api key is a known weak pattern: generate a fresh random key")
+		}
+	}
+	distinct := map[rune]bool{}
+	for _, r := range key {
+		if r <= ' ' || r == 0x7f {
+			return fmt.Errorf("api key must not contain whitespace or control characters")
+		}
+		distinct[r] = true
+	}
+	if len(distinct) < 12 {
+		return fmt.Errorf("api key has too little entropy: generate a fresh random key")
+	}
+	return nil
+}
+
+// GenerateKey mints a fresh customer key from cryptographic
+// randomness (256 bits, bp_ prefix). The value is delivered to the
+// operator exactly once and never stored or logged (AUTH-05).
+func GenerateKey() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "bp_" + base64.RawURLEncoding.EncodeToString(b), nil
 }

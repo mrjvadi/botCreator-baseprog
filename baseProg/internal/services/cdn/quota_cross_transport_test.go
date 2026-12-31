@@ -31,7 +31,7 @@ func TestFreeQuotaSharedAcrossTransports(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	defer rdb.Close()
 	keys := apikeys.NewStore(rdb, nil)
-	const key = "free-cross"
+	const key = "free-cross-0123456789abcdef0123456789abcdef"
 	if _, err := keys.CreateV2(context.Background(), apikeys.CreateInput{
 		Key: key, Owner: "o", Plan: "free", Scopes: []string{"currency", "cdn"}}); err != nil {
 		t.Fatal(err)

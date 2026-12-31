@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+
 	"baseprog/internal/platform/traffic"
 )
 
@@ -63,7 +66,14 @@ func TestRawUploadServeTraffic(t *testing.T) {
 	tstore := traffic.NewMemoryStore()
 	rec := traffic.NewRecorder(tstore)
 	// Static key = legacy identity -> platform bucket, never charged.
-	srv := NewRawServer("", store, 10<<20, nil, map[string]string{"test-key": "pro"}, rec)
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	srv := NewRawServer("", store, 10<<20, rdb, map[string]string{"test-key": "pro"}, rec)
 	mux := srv.httpServer.Handler
 
 	content := strings.Repeat("y", 500)

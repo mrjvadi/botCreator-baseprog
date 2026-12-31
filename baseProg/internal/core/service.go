@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 )
 
 // HandlerFunc is a transport-agnostic request handler: it receives a raw
@@ -61,6 +63,48 @@ type Registry struct {
 
 func NewRegistry() *Registry { return &Registry{} }
 
-func (r *Registry) Register(s Service) { r.services = append(r.services, s) }
+// namePattern is the only shape a service, version or endpoint name
+// may take: it becomes a URL path segment and a NATS subject token,
+// so separators and wildcards are rejected at registration, not as a
+// panic or a smuggled subject later (A2-P2-01).
+var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var versionPattern = regexp.MustCompile(`^v[0-9]+$`)
 
-func (r *Registry) Services() []Service { return r.services }
+// Register validates the service eagerly and panics with a clear
+// message on a programming error (nil, duplicate, bad name, nil
+// handler): a broken registry must fail at startup, never serve.
+func (r *Registry) Register(s Service) {
+	if s == nil {
+		panic("core: Register(nil service)")
+	}
+	if !namePattern.MatchString(s.Name()) {
+		panic(fmt.Sprintf("core: invalid service name %q", s.Name()))
+	}
+	if !versionPattern.MatchString(s.Version()) {
+		panic(fmt.Sprintf("core: invalid service version %q", s.Version()))
+	}
+	for _, existing := range r.services {
+		if existing.Name() == s.Name() {
+			panic(fmt.Sprintf("core: duplicate service %q", s.Name()))
+		}
+	}
+	seen := map[string]bool{}
+	for _, ep := range s.Endpoints() {
+		if !namePattern.MatchString(ep.Name) {
+			panic(fmt.Sprintf("core: invalid endpoint name %q in %s", ep.Name, s.Name()))
+		}
+		if ep.Handler == nil {
+			panic(fmt.Sprintf("core: endpoint %s.%s has nil handler", s.Name(), ep.Name))
+		}
+		if seen[ep.Name] {
+			panic(fmt.Sprintf("core: duplicate endpoint %s.%s", s.Name(), ep.Name))
+		}
+		seen[ep.Name] = true
+	}
+	r.services = append(r.services, s)
+}
+
+// Services returns a copy so callers cannot mutate the registry.
+func (r *Registry) Services() []Service {
+	return append([]Service(nil), r.services...)
+}

@@ -25,19 +25,19 @@ func TestReservedOwnerKeyRejectedEverywhere(t *testing.T) {
 	for _, owner := range []string{"platform", "Platform", " legacy ", "baseprog",
 		"creatorbot", "system", "internal", "admin", "a:b", "a/b", "a b", "", "x*"} {
 		if _, err := s.CreateV2(ctx, CreateInput{
-			Key: "k-" + owner, Owner: owner, Plan: "free", Scopes: []string{"news"},
+			Key: "k-0123456789abcdef0123456789abcdef-" + owner, Owner: owner, Plan: "free", Scopes: []string{"news"},
 		}); !errors.Is(err, ErrInvalidOwner) {
 			t.Fatalf("CreateV2 owner %q err=%v, want ErrInvalidOwner", owner, err)
 		}
 	}
 	// Normal owner still works, and rotating it to a reserved owner fails.
 	rec, err := s.CreateV2(ctx, CreateInput{
-		Key: "good-key", Owner: "proj-a", Plan: "free", Scopes: []string{"news"}})
+		Key: "good-key-0123456789abcdef0123456789abcdef", Owner: "proj-a", Plan: "free", Scopes: []string{"news"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Rotate(ctx, rec.KeyID, CreateInput{
-		Key: "rot-key", Owner: "platform", Plan: "free", Scopes: []string{"news"},
+		Key: "rot-key-0123456789abcdef0123456789abcdef", Owner: "platform", Plan: "free", Scopes: []string{"news"},
 	}); !errors.Is(err, ErrInvalidOwner) {
 		t.Fatalf("Rotate to platform err=%v", err)
 	}
@@ -67,7 +67,7 @@ func TestReservedOwnerKeyRejectedEverywhere(t *testing.T) {
 	if _, ok := s.LookupIdentity("wild-key"); ok {
 		t.Fatal("wildcard-scope v2 key resolved")
 	}
-	if id, ok := s.LookupIdentity("good-key"); !ok || id.Owner != "proj-a" {
+	if id, ok := s.LookupIdentity("good-key-0123456789abcdef0123456789abcdef"); !ok || id.Owner != "proj-a" {
 		t.Fatalf("good key identity=%+v ok=%v", id, ok)
 	}
 }

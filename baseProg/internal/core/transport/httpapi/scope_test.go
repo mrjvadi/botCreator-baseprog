@@ -13,7 +13,7 @@ func TestScopedAuthAndImmediateRevoke(t *testing.T) {
 	rdb := newTestRedis(t)
 	store := apikeys.NewStore(rdb, nil)
 	rec, err := store.CreateV2(context.Background(), apikeys.CreateInput{
-		Key: "http-key", Owner: "o", Plan: "free", Scopes: []string{"currency/symbol"}})
+		Key: "http-key-0123456789abcdef0123456789abcdef", Owner: "o", Plan: "free", Scopes: []string{"currency/symbol"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +28,10 @@ func TestScopedAuthAndImmediateRevoke(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		return w.Code
 	}
-	if code := do(h, "http-key"); code != 200 {
+	if code := do(h, "http-key-0123456789abcdef0123456789abcdef"); code != 200 {
 		t.Fatalf("in-scope = %d, want 200", code)
 	}
-	if code := do(other, "http-key"); code != 403 {
+	if code := do(other, "http-key-0123456789abcdef0123456789abcdef"); code != 403 {
 		t.Fatalf("out-of-scope = %d, want 403", code)
 	}
 	if code := do(h, "invalid"); code != 401 {
@@ -40,7 +40,7 @@ func TestScopedAuthAndImmediateRevoke(t *testing.T) {
 	if _, err := store.RevokeByID(context.Background(), rec.KeyID); err != nil {
 		t.Fatal(err)
 	}
-	if code := do(h, "http-key"); code != 401 {
+	if code := do(h, "http-key-0123456789abcdef0123456789abcdef"); code != 401 {
 		t.Fatalf("revoked = %d, want immediate 401", code)
 	}
 }

@@ -1,7 +1,9 @@
 // Package safehttp is the one SSRF-safe fetcher for user-supplied URLs
-// (LAW-EDGE-09): http/https only, no URL credentials, standard ports
-// only, private/reserved addresses blocked at validate and dial time,
-// redirects re-validated. News and CDN both use this; no second copy.
+// (LAW-BASEPROG-SAFEHTTP-01..04): http/https only, no URL credentials,
+// standard ports only, private/reserved addresses blocked at validate
+// and dial time, redirects re-validated with no https->http downgrade,
+// hard response-size cap inside the package. News and CDN both use
+// this; no second copy.
 package safehttp
 
 import (
@@ -19,18 +21,25 @@ import (
 
 const MaxDocumentBytes = 5 << 20
 
+// MaxResponseBytes is the hard cap no caller can raise (A2-P1-05).
+const MaxResponseBytes = 25 << 20
+
 type HostResolver interface {
 	LookupIPAddr(context.Context, string) ([]net.IPAddr, error)
 }
 
+// Config is the production constructor surface: it has no
+// AllowPrivate/AllowAnyPort relaxation (SAFEHTTP-04). Resolver and
+// DialContext are test seams only; they cannot bypass the blocked-IP
+// check, which runs on every resolved address before dialing the
+// pinned IP. Production call sites set only Timeout/UserAgent, and a
+// scan test enforces that.
 type Config struct {
-	Timeout      time.Duration
-	UserAgent    string
-	Resolver     HostResolver
-	Dialer       *net.Dialer
-	DialContext  func(context.Context, string, string) (net.Conn, error)
-	AllowPrivate bool // tests only; production constructors never set this
-	AllowAnyPort bool // tests only; production constructors never set this
+	Timeout     time.Duration
+	UserAgent   string
+	Resolver    HostResolver
+	Dialer      *net.Dialer
+	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
 type Client struct {
@@ -42,9 +51,19 @@ type Client struct {
 	allowAnyPort bool
 }
 
-func NewClient(cfg Config) *Client {
+func NewClient(cfg Config) *Client { return newClient(cfg, false, false) }
+
+// NewClientForTest is the relaxed constructor for tests against a
+// local httptest server only. It is never wired from configuration
+// or environment; a scan test fails if production code references it.
+func NewClientForTest(cfg Config) *Client { return newClient(cfg, true, true) }
+
+func newClient(cfg Config, allowPrivate, allowAnyPort bool) *Client {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 15 * time.Second
+	}
+	if cfg.Timeout > 60*time.Second {
+		cfg.Timeout = 60 * time.Second
 	}
 	if cfg.UserAgent == "" {
 		cfg.UserAgent = "BaseProg/1.0 (+https://example.invalid/crawler)"
@@ -58,11 +77,15 @@ func NewClient(cfg Config) *Client {
 	if cfg.DialContext == nil {
 		cfg.DialContext = cfg.Dialer.DialContext
 	}
-	s := &Client{userAgent: cfg.UserAgent, resolver: cfg.Resolver, dial: cfg.DialContext, allowPrivate: cfg.AllowPrivate, allowAnyPort: cfg.AllowAnyPort}
+	s := &Client{userAgent: cfg.UserAgent, resolver: cfg.Resolver, dial: cfg.DialContext, allowPrivate: allowPrivate, allowAnyPort: allowAnyPort}
 	transport := &http.Transport{Proxy: nil, DialContext: s.dialContext, TLSHandshakeTimeout: cfg.Timeout}
 	s.client = &http.Client{Transport: transport, Timeout: cfg.Timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("safehttp: too many redirects")
+		}
+		// No downgrade: an https URL never redirects to http.
+		if len(via) > 0 && via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme == "http" {
+			return errors.New("safehttp: https to http redirect downgrade is not allowed")
 		}
 		return s.ValidateURL(req.Context(), req.URL)
 	}}
@@ -78,6 +101,11 @@ func (s *Client) ValidateURL(ctx context.Context, u *url.URL) error {
 	}
 	if u.Hostname() == "" {
 		return errors.New("safehttp: missing hostname")
+	}
+	host := strings.ToLower(u.Hostname())
+	if !s.allowPrivate && (host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal")) {
+		return errors.New("safehttp: local hostname is not allowed")
 	}
 	port := u.Port()
 	if !s.allowAnyPort && port != "" && !((u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443")) {
@@ -128,7 +156,19 @@ func blockedIP(ip net.IP) bool {
 	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
 		return true
 	}
-	for _, cidr := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "2001:db8::/32", "2001:10::/28"} {
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4 // IPv4-mapped/compatible forms judged as IPv4
+	}
+	for _, cidr := range []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24",
+		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+		"224.0.0.0/4", "240.0.0.0/4",
+		"2001:db8::/32", "2001:10::/28", "2001::/32", // Teredo
+		"2002::/16",                      // 6to4
+		"64:ff9b::/96", "64:ff9b:1::/48", // NAT64
+		"fec0::/10", // site-local (deprecated)
+		"100::/64",  // discard-only
+	} {
 		_, block, _ := net.ParseCIDR(cidr)
 		if block.Contains(ip) {
 			return true
@@ -208,6 +248,9 @@ func (s *Client) Get(ctx context.Context, rawURL string, limit int64) (Response,
 	}
 	if limit <= 0 {
 		limit = MaxDocumentBytes
+	}
+	if limit > MaxResponseBytes {
+		limit = MaxResponseBytes
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {

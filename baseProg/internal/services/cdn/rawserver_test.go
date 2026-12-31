@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 )
 
 func testRawMux(t *testing.T) (http.Handler, string) {
@@ -17,7 +20,14 @@ func testRawMux(t *testing.T) (http.Handler, string) {
 		t.Fatalf("NewStore: %v", err)
 	}
 	const key = "test-key"
-	srv := NewRawServer("", store, 10<<20, nil, map[string]string{key: "pro"})
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mr.Close)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { rdb.Close() })
+	srv := NewRawServer("", store, 10<<20, rdb, map[string]string{key: "pro"})
 	return srv.httpServer.Handler, key
 }
 

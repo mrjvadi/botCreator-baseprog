@@ -61,38 +61,43 @@ func (c *Client) ListKeys(operator, role string) ([]KeyRecord, bool, error) {
 	return res.Keys, res.LegacyClosed, nil
 }
 
-func (c *Client) keyOp(operator, role, subject string, req KeyRequest) (KeyRecord, error) {
+// keyOp returns the masked record and, only when baseProg generated
+// the key server-side, the generated value for one-time delivery to
+// the operator (AUTH-05). It is never stored or listed.
+func (c *Client) keyOp(operator, role, subject string, req KeyRequest) (KeyRecord, string, error) {
 	payload, err := json.Marshal(req)
 	if err != nil {
-		return KeyRecord{}, err
+		return KeyRecord{}, "", err
 	}
 	msg, err := c.requestAs(subject, payload, operator, role)
 	if err != nil {
-		return KeyRecord{}, err
+		return KeyRecord{}, "", err
 	}
 	var res struct {
-		Key   KeyRecord `json:"key"`
-		Error string    `json:"error"`
+		Key          KeyRecord `json:"key"`
+		GeneratedKey string    `json:"generated_key"`
+		Error        string    `json:"error"`
 	}
 	if err := json.Unmarshal(msg.Data, &res); err != nil {
-		return KeyRecord{}, err
+		return KeyRecord{}, "", err
 	}
 	if res.Error != "" {
-		return KeyRecord{}, errors.New(res.Error)
+		return KeyRecord{}, "", errors.New(res.Error)
 	}
-	return res.Key, nil
+	return res.Key, res.GeneratedKey, nil
 }
 
-func (c *Client) CreateKey(operator, role string, req KeyRequest) (KeyRecord, error) {
+func (c *Client) CreateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
 	return c.keyOp(operator, role, "admin.keys.create", req)
 }
 func (c *Client) RevokeKey(operator, role, keyID string) (KeyRecord, error) {
-	return c.keyOp(operator, role, "admin.keys.revoke", KeyRequest{KeyID: keyID})
+	rec, _, err := c.keyOp(operator, role, "admin.keys.revoke", KeyRequest{KeyID: keyID})
+	return rec, err
 }
-func (c *Client) RotateKey(operator, role string, req KeyRequest) (KeyRecord, error) {
+func (c *Client) RotateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
 	return c.keyOp(operator, role, "admin.keys.rotate", req)
 }
-func (c *Client) MigrateKey(operator, role string, req KeyRequest) (KeyRecord, error) {
+func (c *Client) MigrateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
 	return c.keyOp(operator, role, "admin.keys.migrate", req)
 }
 func (c *Client) CloseLegacy(operator, role string) (int, error) {

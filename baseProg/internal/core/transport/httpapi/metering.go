@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -72,8 +74,9 @@ func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter 
 // credential owner from auth context — never to a body claim. The old
 // per-key/per-endpoint/per-day request counter is kept alongside (it is a
 // request count, not a byte count, and never substitutes for the report).
-// With nil Redis there is no durable outbox, so metering no-ops rather
-// than reporting into the void; auth/ratelimit behaviour is unchanged.
+// The recorder and Redis client are the shared ones injected from
+// main (A2-P1-03); in enforce mode a project request without a
+// recorder is rejected instead of passing unmeasured.
 func MeteringMiddleware(rdb *redis.Client) func(http.Handler) http.Handler {
 	if rdb == nil {
 		return MeteringMiddlewareWith(nil, nil)
@@ -106,13 +109,18 @@ func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.
 			// unavailable reserver rejects with 402 and the handler
 			// never runs. Shadow mode and platform/legacy traffic
 			// pass unlimited and nothing is deducted.
+			if rec == nil && owner != traffic.PlatformOwner &&
+				os.Getenv("BASEPROG_TRAFFIC_ENFORCE") == "1" {
+				writeError(w, http.StatusServiceUnavailable, errors.New("traffic recorder unavailable"))
+				return
+			}
 			var credit *traffic.Credit
 			if rec != nil {
 				initial := r.ContentLength
 				var err error
 				credit, err = rec.NewCredit(r.Context(), owner, initial)
 				if err != nil {
-					writeError(w, http.StatusPaymentRequired, err)
+					writeError(w, http.StatusPaymentRequired, errors.New("insufficient traffic balance"))
 					return
 				}
 			}
@@ -122,50 +130,15 @@ func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.
 				r.Body = in
 			}
 			out := &countingWriter{ResponseWriter: w, status: http.StatusOK, ctx: r.Context(), credit: credit}
+			defer func() {
+				if v := recover(); v != nil {
+					out.status = http.StatusInternalServerError
+					recordTraffic(r, rec, rdb, credit, owner, keyID, in, out)
+					panic(v)
+				}
+				recordTraffic(r, rec, rdb, credit, owner, keyID, in, out)
+			}()
 			next.ServeHTTP(out, r)
-
-			if rdb != nil {
-				apiKey := r.Header.Get("X-API-Key")
-				day := time.Now().Format("2006-01-02")
-				meterKey := "usage:" + apikeys.HashID(apiKey) + ":" + serviceEndpoint(r.URL.Path) + ":" + day
-				rdb.Incr(r.Context(), meterKey)
-			}
-			if rec == nil {
-				return
-			}
-			_ = hasID
-			svc, ep := splitServiceEndpoint(r.URL.Path)
-			var down int64
-			if in != nil {
-				down = in.n
-			}
-			result := "complete"
-			if out.status >= 400 {
-				result = "rejected"
-			}
-			if out.blocked || (in != nil && in.blocked) {
-				result = "partial"
-			}
-			rep, rerr := rec.Record(r.Context(), traffic.Operation{
-				ReportID: credit.OperationID(), OperationID: credit.OperationID(),
-				ReservationIDs: credit.ReservationIDs(),
-				Owner:          owner, KeyID: keyID, Service: svc, Endpoint: ep,
-				Legs: []traffic.LegBytes{
-					{Leg: traffic.LegRequest, Bytes: down},
-					{Leg: traffic.LegDelivery, Bytes: out.n},
-				},
-				Result: result,
-			})
-			if rerr != nil {
-				log.Printf("traffic: record %s/%s: %v", svc, ep, rerr)
-			}
-			// Settle all legs actually moved (request+delivery);
-			// a settle failure is logged and recorded on the
-			// report, never ignored.
-			if serr := credit.Settle(r.Context()); serr != nil {
-				log.Printf("traffic: settle %s/%s: %v", svc, ep, serr)
-				_ = rec.NoteSettleError(r.Context(), rep.ReportID, serr)
-			}
 		})
 	}
 }
@@ -189,4 +162,56 @@ func serviceEndpoint(path string) string {
 		return strings.TrimPrefix(path, "/")
 	}
 	return parts[1] + "/" + parts[2]
+}
+
+// recordTraffic persists the usage counter and the traffic report
+// with a detached, deadline-bound context so client disconnects and
+// handler panics do not lose it (A2-P1-15).
+func recordTraffic(r *http.Request, rec *traffic.Recorder, rdb *redis.Client,
+	credit *traffic.Credit, owner, keyID string, in *countingReader, out *countingWriter) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if rdb != nil {
+		apiKey := r.Header.Get("X-API-Key")
+		day := time.Now().Format("2006-01-02")
+		meterKey := "usage:" + apikeys.HashID(apiKey) + ":" + serviceEndpoint(r.URL.Path) + ":" + day
+		pipe := rdb.TxPipeline()
+		pipe.Incr(ctx, meterKey)
+		pipe.Expire(ctx, meterKey, 400*24*time.Hour)
+		if _, err := pipe.Exec(ctx); err != nil {
+			log.Printf("traffic: usage counter: %v", err)
+		}
+	}
+	if rec == nil {
+		return
+	}
+	svc, ep := splitServiceEndpoint(r.URL.Path)
+	var down int64
+	if in != nil {
+		down = in.n
+	}
+	result := "complete"
+	if out.status >= 400 {
+		result = "rejected"
+	}
+	if out.blocked || (in != nil && in.blocked) {
+		result = "partial"
+	}
+	rep, rerr := rec.Record(ctx, traffic.Operation{
+		ReportID: credit.OperationID(), OperationID: credit.OperationID(),
+		ReservationIDs: credit.ReservationIDs(),
+		Owner:          owner, KeyID: keyID, Service: svc, Endpoint: ep,
+		Legs: []traffic.LegBytes{
+			{Leg: traffic.LegRequest, Bytes: down},
+			{Leg: traffic.LegDelivery, Bytes: out.n},
+		},
+		Result: result,
+	})
+	if rerr != nil {
+		log.Printf("traffic: record %s/%s: %v", svc, ep, rerr)
+	}
+	if serr := credit.Settle(ctx); serr != nil {
+		log.Printf("traffic: settle %s/%s: %v", svc, ep, serr)
+		_ = rec.NoteSettleError(ctx, rep.ReportID, serr)
+	}
 }

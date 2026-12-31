@@ -198,14 +198,8 @@ func main() {
 	}
 
 	// admin.keys.* let the admin panel manage the customer gateway's API
-	// keys — a separate, shared apikeys.Store from httpapi's own (both
-	// just read/write the same "apikeys:*" Redis keyspace, so they stay
-	// consistent without sharing a Go value, same as httpapi already
-	// keeping its own independent Redis client). No fallback map needed
-	// here: list/create/revoke operate on Redis directly, unlike auth's
-	// Lookup which needs the static API_KEYS fallback (see httpapi.New).
-	// Available on any role, not just runAgents — key management isn't
-	// tied to agents.
+	// keys through the ONE shared apikeys.Store and Redis client every
+	// transport uses (A2-P1-03). Available on any role.
 	if bus != nil {
 		subscribeAdminKeys(bus, keysStore)
 	}
@@ -231,6 +225,8 @@ func main() {
 		"dictionary":  cfg.Services.Dictionary,
 		"translation": cfg.Services.Translation,
 		"telegram":    cfg.Services.Telegram,
+		"cdn":         cfg.Services.CDN,
+		"chart":       cfg.Services.Chart,
 	}
 	if bus != nil {
 		subscribeAdminConfig(bus, keysStore, serviceConfigs)
@@ -250,7 +246,8 @@ func main() {
 		}
 	}
 
-	srv := httpapi.NewWithTraffic(cfg.Server.HTTPAddr, reg, trafficRec)
+	srv := httpapi.New(cfg.Server.HTTPAddr, reg, httpapi.Deps{
+		Keys: keysStore, Redis: redisClient, Recorder: trafficRec})
 	go func() {
 		log.Printf("http: listening on %s", cfg.Server.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -260,9 +257,7 @@ func main() {
 
 	// cdn's raw upload/serve listener — a second HTTP server, deliberately
 	// separate from srv above: file bytes don't fit httpapi's JSON-body
-	// transport (see internal/services/cdn/rawserver.go's own doc
-	// comment). Reuses the exact same Redis-backed API-key store/fallback
-	// httpapi.New builds for srv, so "create a key" works for both.
+	// transport. It shares the same Redis client and key fallback.
 	cdnRaw := cdn.NewRawServer(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys(), trafficRec)
 	go func() {
 		log.Printf("cdn: raw listener on %s", cfg.Services.CDN.RawAddr)
@@ -345,24 +340,78 @@ type auditor interface {
 
 var errAuditUnavailable = errors.New("audit unavailable")
 
+// adminErrorCode classifies an admin error for audit and the reply;
+// raw error text never reaches either (A2-P1-04).
+func adminErrorCode(err error) string {
+	switch {
+	case errors.Is(err, apikeys.ErrKeyNotFound):
+		return "key_not_found"
+	case errors.Is(err, apikeys.ErrKeyExists):
+		return "key_exists"
+	case errors.Is(err, apikeys.ErrKeyNotActive):
+		return "key_not_active"
+	case errors.Is(err, apikeys.ErrLegacyClosed):
+		return "legacy_closed"
+	case errors.Is(err, apikeys.ErrSameKey):
+		return "same_key"
+	case errors.Is(err, apikeys.ErrUnknownPlan):
+		return "unknown_plan"
+	case errors.Is(err, apikeys.ErrInvalidScope):
+		return "invalid_scope"
+	case errors.Is(err, apikeys.ErrInvalidOwner):
+		return "invalid_owner"
+	case errors.Is(err, apikeys.ErrRedisUnavailable):
+		return "redis_unavailable"
+	case errors.Is(err, errAuditUnavailable):
+		return "audit_unavailable"
+	default:
+		return "invalid_request"
+	}
+}
+
+func adminSafeError(err error) error {
+	// Validation messages from apikeys are operator-facing and carry
+	// no secret value; anything else collapses to its code.
+	code := adminErrorCode(err)
+	if code == "invalid_request" && strings.HasPrefix(err.Error(), "apikeys:") {
+		return err
+	}
+	return errors.New(code)
+}
+
 // runAudited is the one audit contract for admin writes and config
 // reads (LAW-BASEPROG-ADMIN-14): durable audit before the operation
 // (its failure means the operation never runs) and audit after the
 // result; a failed audit-after is returned as an error, never reported
 // as success. Operator identity is mandatory.
+// adminOpTimeout bounds every admin operation and its audit writes
+// (A2-P1-13); adminMaxPayloadBytes caps every admin request body.
+const (
+	adminOpTimeout       = 5 * time.Second
+	adminMaxPayloadBytes = 64 << 10
+)
+
+func adminContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), adminOpTimeout)
+}
+
 func runAudited(store auditor, operator, action, target string, op func() (any, error)) (any, error) {
 	if strings.TrimSpace(operator) == "" {
 		return nil, errors.New("operator identity required")
 	}
-	if err := store.Audit(context.Background(), operator, action, target, "requested"); err != nil {
+	ctx, cancel := adminContext()
+	defer cancel()
+	if err := store.Audit(ctx, operator, action, target, "requested"); err != nil {
 		return nil, errAuditUnavailable
 	}
 	v, err := op()
 	result := "applied"
 	if err != nil {
-		result = "error: " + err.Error()
+		// Audit records the error class only, never raw internal
+		// text that could carry a credential or URL (A2-P1-04).
+		result = "error:" + adminErrorCode(err)
 	}
-	if aerr := store.Audit(context.Background(), operator, action, target, result); aerr != nil {
+	if aerr := store.Audit(ctx, operator, action, target, result); aerr != nil {
 		log.Printf("%s: audit-after failed for %s: %v", action, target, aerr)
 		return nil, errAuditUnavailable
 	}
@@ -374,6 +423,10 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 		op, ok := adminAuthorized(bus, m, true)
 		if !ok {
 			log.Printf("%s: rejected unauthorized admin caller", subject)
+			return
+		}
+		if len(m.Data) > adminMaxPayloadBytes {
+			log.Printf("%s: payload too large rejected", subject)
 			return
 		}
 		var req struct{ Service, Agent string }
@@ -401,9 +454,12 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 	}
 }
 
-// subscribeAdminKeys wires admin.keys.* — request-reply, masked responses
-// only (LAW-BASEPROG-ADMIN-09): no reply ever contains a full key value,
-// including create/rotate/migrate where the operator supplied the value.
+// subscribeAdminKeys wires admin.keys.* — request-reply, masked
+// responses only (LAW-BASEPROG-ADMIN-09), except a server-generated
+// key delivered exactly once. Every subject authenticates the signed
+// delegation BEFORE parsing, caps the payload, runs under a deadline
+// context, and audits before/after — including the sensitive list
+// read (A2-P1-13).
 func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 	respond := func(m *nats.Msg, v any) {
 		data, err := json.Marshal(v)
@@ -411,15 +467,45 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 			respondSigned(bus, m, data)
 		}
 	}
-	respondErr := func(m *nats.Msg, err error) { respond(m, map[string]string{"error": err.Error()}) }
-	// audited runs one write op under the runAudited contract.
-	audited := func(m *nats.Msg, action, target string, op func() (any, error)) {
-		operator, ok := adminAuthorized(bus, m, true)
+	respondErr := func(m *nats.Msg, err error) {
+		respond(m, map[string]string{"error": adminSafeError(err).Error()})
+	}
+	type keyReq struct {
+		Key         string   `json:"key"`
+		NewKey      string   `json:"new_key"`
+		LegacyKey   string   `json:"legacy_key"`
+		KeyID       string   `json:"key_id"`
+		Owner       string   `json:"owner"`
+		Plan        string   `json:"plan"`
+		Scopes      []string `json:"scopes"`
+		LegacyUntil int64    `json:"legacy_until"`
+	}
+	// handle authenticates first, then caps and parses, then runs op
+	// under audit with a deadline context.
+	handle := func(m *nats.Msg, write bool, action string,
+		target func(keyReq) string,
+		op func(ctx context.Context, req keyReq) (any, error)) {
+		operator, ok := adminAuthorized(bus, m, write)
 		if !ok {
 			respondErr(m, errors.New("unauthorized admin caller"))
 			return
 		}
-		v, err := runAudited(store, operator, action, target, op)
+		if len(m.Data) > adminMaxPayloadBytes {
+			respondErr(m, errors.New("payload too large"))
+			return
+		}
+		var req keyReq
+		if len(m.Data) > 0 {
+			if err := json.Unmarshal(m.Data, &req); err != nil {
+				respondErr(m, errors.New("invalid body"))
+				return
+			}
+		}
+		v, err := runAudited(store, operator, action, target(req), func() (any, error) {
+			ctx, cancel := adminContext()
+			defer cancel()
+			return op(ctx, req)
+		})
 		if err != nil {
 			respondErr(m, err)
 			return
@@ -431,109 +517,124 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 			log.Printf("%s: subscribe failed: %v", subject, err)
 		}
 	}
+	// keyOrGenerated returns the supplied key, or generates one and
+	// marks it for one-time delivery in the reply.
+	keyOrGenerated := func(supplied string) (key, generated string, err error) {
+		if supplied != "" {
+			return supplied, "", nil
+		}
+		generated, err = apikeys.GenerateKey()
+		return generated, generated, err
+	}
+	withGenerated := func(v map[string]any, generated string) map[string]any {
+		if generated != "" {
+			v["generated_key"] = generated
+		}
+		return v
+	}
 
 	sub("admin.keys.list", func(m *nats.Msg) {
-		if _, ok := adminAuthorized(bus, m, false); !ok {
-			respondErr(m, errors.New("unauthorized admin caller"))
-			return
-		}
-		recs, err := store.List(context.Background())
-		if err != nil {
-			respondErr(m, err)
-			return
-		}
-		if recs == nil {
-			recs = []apikeys.Record{}
-		}
-		respond(m, map[string]any{"keys": recs, "legacy_closed": store.LegacyClosed(context.Background())})
+		handle(m, false, "admin.keys.list", func(keyReq) string { return "keys" },
+			func(ctx context.Context, req keyReq) (any, error) {
+				recs, err := store.List(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if recs == nil {
+					recs = []apikeys.Record{}
+				}
+				return map[string]any{"keys": recs, "legacy_closed": store.LegacyClosed(ctx)}, nil
+			})
 	})
-
-	type keyReq struct {
-		Key         string   `json:"key"`
-		NewKey      string   `json:"new_key"`
-		LegacyKey   string   `json:"legacy_key"`
-		KeyID       string   `json:"key_id"`
-		Owner       string   `json:"owner"`
-		Plan        string   `json:"plan"`
-		Scopes      []string `json:"scopes"`
-		LegacyUntil int64    `json:"legacy_until"` // unix seconds
-	}
-	parse := func(m *nats.Msg) (keyReq, bool) {
-		var req keyReq
-		if err := json.Unmarshal(m.Data, &req); err != nil {
-			respondErr(m, errors.New("invalid body"))
-			return req, false
-		}
-		return req, true
-	}
-
 	sub("admin.keys.create", func(m *nats.Msg) {
-		req, ok := parse(m)
-		if !ok {
-			return
-		}
-		audited(m, "admin.keys.create", apikeys.HashID(req.Key), func() (any, error) {
-			rec, err := store.CreateV2(context.Background(), apikeys.CreateInput{
-				Key: req.Key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
-			return map[string]any{"created": true, "key": rec}, err
-		})
+		handle(m, true, "admin.keys.create",
+			func(req keyReq) string {
+				if req.Key == "" {
+					return "generated"
+				}
+				return apikeys.HashID(req.Key)
+			},
+			func(ctx context.Context, req keyReq) (any, error) {
+				key, generated, err := keyOrGenerated(req.Key)
+				if err != nil {
+					return nil, err
+				}
+				rec, err := store.CreateV2(ctx, apikeys.CreateInput{
+					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+				if err != nil {
+					return nil, err
+				}
+				return withGenerated(map[string]any{"created": true, "key": rec}, generated), nil
+			})
 	})
-
 	sub("admin.keys.revoke", func(m *nats.Msg) {
-		req, ok := parse(m)
-		if !ok {
-			return
-		}
-		target := req.KeyID
-		if target == "" && req.Key != "" {
-			target = apikeys.HashID(req.Key)
-		}
-		audited(m, "admin.keys.revoke", target, func() (any, error) {
-			if req.KeyID != "" {
-				rec, err := store.RevokeByID(context.Background(), req.KeyID)
-				return map[string]any{"revoked": true, "key": rec}, err
-			}
-			if req.Key == "" {
-				return nil, errors.New(`body must be {"key_id":..}`)
-			}
-			if err := store.Revoke(context.Background(), req.Key); err != nil {
-				return nil, err
-			}
-			return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, nil
-		})
+		handle(m, true, "admin.keys.revoke",
+			func(req keyReq) string {
+				if req.KeyID != "" {
+					return req.KeyID
+				}
+				return apikeys.HashID(req.Key)
+			},
+			func(ctx context.Context, req keyReq) (any, error) {
+				if req.KeyID != "" {
+					rec, err := store.RevokeByID(ctx, req.KeyID)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"revoked": true, "key": rec}, nil
+				}
+				if req.Key == "" {
+					return nil, errors.New("key_id is required")
+				}
+				if err := store.Revoke(ctx, req.Key); err != nil {
+					return nil, err
+				}
+				target := apikeys.HashID(req.Key)
+				return map[string]any{"revoked": true, "key_id": target, "masked": apikeys.Masked(target)}, nil
+			})
 	})
-
 	sub("admin.keys.rotate", func(m *nats.Msg) {
-		req, ok := parse(m)
-		if !ok {
-			return
-		}
-		audited(m, "admin.keys.rotate", req.KeyID, func() (any, error) {
-			rec, err := store.Rotate(context.Background(), req.KeyID, apikeys.CreateInput{
-				Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
-			return map[string]any{"rotated": true, "key": rec}, err
-		})
+		handle(m, true, "admin.keys.rotate", func(req keyReq) string { return req.KeyID },
+			func(ctx context.Context, req keyReq) (any, error) {
+				key, generated, err := keyOrGenerated(req.NewKey)
+				if err != nil {
+					return nil, err
+				}
+				rec, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
+					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
+				if err != nil {
+					return nil, err
+				}
+				return withGenerated(map[string]any{"rotated": true, "key": rec}, generated), nil
+			})
 	})
-
 	sub("admin.keys.migrate", func(m *nats.Msg) {
-		req, ok := parse(m)
-		if !ok {
-			return
-		}
-		audited(m, "admin.keys.migrate", apikeys.HashID(req.LegacyKey), func() (any, error) {
-			rec, err := store.MigrateLegacy(context.Background(), req.LegacyKey,
-				apikeys.CreateInput{Key: req.NewKey, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
-				time.Unix(req.LegacyUntil, 0).UTC())
-			return map[string]any{"migrated": true, "key": rec,
-				"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, err
-		})
+		handle(m, true, "admin.keys.migrate",
+			func(req keyReq) string { return apikeys.HashID(req.LegacyKey) },
+			func(ctx context.Context, req keyReq) (any, error) {
+				key, generated, err := keyOrGenerated(req.NewKey)
+				if err != nil {
+					return nil, err
+				}
+				rec, err := store.MigrateLegacy(ctx, req.LegacyKey,
+					apikeys.CreateInput{Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes},
+					time.Unix(req.LegacyUntil, 0).UTC())
+				if err != nil {
+					return nil, err
+				}
+				return withGenerated(map[string]any{"migrated": true, "key": rec,
+					"legacy_until": time.Unix(req.LegacyUntil, 0).UTC()}, generated), nil
+			})
 	})
-
 	sub("admin.keys.close-legacy", func(m *nats.Msg) {
-		audited(m, "admin.keys.close-legacy", "legacy", func() (any, error) {
-			closed, err := store.CloseLegacy(context.Background())
-			return map[string]any{"legacy_closed": true, "closed_records": closed}, err
-		})
+		handle(m, true, "admin.keys.close-legacy", func(keyReq) string { return "legacy" },
+			func(ctx context.Context, req keyReq) (any, error) {
+				closed, err := store.CloseLegacy(ctx)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"legacy_closed": true, "closed_records": closed}, nil
+			})
 	})
 }
 
@@ -566,6 +667,10 @@ func subscribeAdminConfig(bus *busWiring, store *apikeys.Store, serviceConfigs m
 			respondSigned(bus, m, []byte(`{"error":"unauthorized admin caller"}`))
 			return
 		}
+		if len(m.Data) > adminMaxPayloadBytes {
+			respondSigned(bus, m, []byte(`{"error":"payload too large"}`))
+			return
+		}
 		var req struct{ Service string }
 		if err := json.Unmarshal(m.Data, &req); err != nil {
 			respondSigned(bus, m, []byte(`{"error":"body must be {\"service\":\"..\"}"}`))
@@ -573,7 +678,7 @@ func subscribeAdminConfig(bus *busWiring, store *apikeys.Store, serviceConfigs m
 		}
 		data, err := adminConfigGet(store, op, req.Service, serviceConfigs)
 		if err != nil {
-			data, _ = json.Marshal(map[string]string{"error": err.Error()})
+			data, _ = json.Marshal(map[string]string{"error": adminSafeError(err).Error()})
 		}
 		respondSigned(bus, m, data)
 	}); err != nil {
@@ -622,9 +727,9 @@ func friendlyValue(v reflect.Value) any {
 			}
 			fv := friendlyValue(v.Field(i))
 			if isSecretField(f.Name) {
-				// LAW-TOKEN-01: config snapshots never carry secret
-				// values (e.g. CoinMarketCapAPIKey), only *_Env names.
-				if s, ok := fv.(string); ok && s != "" {
+				// Config snapshots never carry secret values, only
+				// *_Env names; non-string secrets redact too.
+				if str, ok := fv.(string); !ok || str != "" {
 					fv = "[redacted]"
 				}
 			}
@@ -637,6 +742,20 @@ func friendlyValue(v reflect.Value) any {
 				}
 			}
 			out[f.Name] = fv
+		}
+		return out
+	case reflect.Map:
+		out := map[string]any{}
+		iter := v.MapRange()
+		for iter.Next() {
+			k := fmt.Sprint(iter.Key().Interface())
+			fv := friendlyValue(iter.Value())
+			if isSecretField(k) {
+				if str, ok := fv.(string); ok && str != "" {
+					fv = "[redacted]"
+				}
+			}
+			out[k] = fv
 		}
 		return out
 	case reflect.Slice, reflect.Array:

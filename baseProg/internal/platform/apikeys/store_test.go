@@ -23,10 +23,10 @@ func newTestRedis(t *testing.T) *redis.Client {
 func TestCreateThenLookup(t *testing.T) {
 	s := NewStore(newTestRedis(t), nil)
 
-	if err := mustCreate(t, s, "newkey", "pro"); err != nil {
+	if err := mustCreate(t, s, "newkey-0123456789abcdef0123456789abcdef", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	plan, ok := s.Lookup("newkey")
+	plan, ok := s.Lookup("newkey-0123456789abcdef0123456789abcdef")
 	if !ok || plan != "pro" {
 		t.Fatalf("Lookup(newkey) = %q, %v, want \"pro\", true", plan, ok)
 	}
@@ -38,14 +38,14 @@ func TestRevokeDeniesEvenWithMatchingFallback(t *testing.T) {
 	// fallback (e.g. an operator promoted an old env-seeded key into
 	// Redis) — revoking the Redis record must deny it outright, not let
 	// the stale fallback entry silently re-authorize it.
-	s := NewStore(newTestRedis(t), map[string]string{"shared": "free"})
-	if err := mustCreate(t, s, "shared", "pro"); err != nil {
+	s := NewStore(newTestRedis(t), map[string]string{"shared-0123456789abcdef0123456789abcdef": "free"})
+	if err := mustCreate(t, s, "shared-0123456789abcdef0123456789abcdef", "pro"); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if err := s.Revoke(ctx, "shared"); err != nil {
+	if err := s.Revoke(ctx, "shared-0123456789abcdef0123456789abcdef"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, ok := s.Lookup("shared"); ok {
+	if _, ok := s.Lookup("shared-0123456789abcdef0123456789abcdef"); ok {
 		t.Fatal("Lookup(shared) after Revoke = ok, want denied despite a matching fallback entry")
 	}
 }
@@ -72,13 +72,13 @@ func TestLookupFallsBackWhenRedisUnavailable(t *testing.T) {
 func TestListReflectsCreateAndRevoke(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(newTestRedis(t), nil)
-	if err := mustCreate(t, s, "a", "free"); err != nil {
+	if err := mustCreate(t, s, "a-0123456789abcdef0123456789abcdef", "free"); err != nil {
 		t.Fatalf("Create a: %v", err)
 	}
-	if err := mustCreate(t, s, "b", "pro"); err != nil {
+	if err := mustCreate(t, s, "b-0123456789abcdef0123456789abcdef", "pro"); err != nil {
 		t.Fatalf("Create b: %v", err)
 	}
-	if err := s.Revoke(ctx, "b"); err != nil {
+	if err := s.Revoke(ctx, "b-0123456789abcdef0123456789abcdef"); err != nil {
 		t.Fatalf("Revoke b: %v", err)
 	}
 
@@ -93,13 +93,13 @@ func TestListReflectsCreateAndRevoke(t *testing.T) {
 	for _, r := range recs {
 		byKey[r.KeyID] = r
 	}
-	if !byKey[HashID("a")].Enabled || byKey[HashID("a")].Plan != "free" {
+	if !byKey[HashID("a-0123456789abcdef0123456789abcdef")].Enabled || byKey[HashID("a-0123456789abcdef0123456789abcdef")].Plan != "free" {
 		t.Fatalf("record a = %+v, want enabled/free", byKey["a"])
 	}
-	if byKey[HashID("b")].Enabled || byKey[HashID("b")].Plan != "pro" {
+	if byKey[HashID("b-0123456789abcdef0123456789abcdef")].Enabled || byKey[HashID("b-0123456789abcdef0123456789abcdef")].Plan != "pro" {
 		t.Fatalf("record b = %+v, want disabled/pro", byKey["b"])
 	}
-	if byKey[HashID("a")].CreatedAt.IsZero() {
+	if byKey[HashID("a-0123456789abcdef0123456789abcdef")].CreatedAt.IsZero() {
 		t.Fatal("record a: CreatedAt is zero, want a real timestamp")
 	}
 }
@@ -111,7 +111,7 @@ func TestLookupUnknownKeyNotFound(t *testing.T) {
 	}
 }
 
-// LAW-TOKEN-01: raw key never appears in Redis names, index, or List.
+// LAW-BASEPROG-AUTH-03: raw key never appears in Redis names, index, or List.
 func TestRawKeyNeverStoredOrListed(t *testing.T) {
 	ctx := context.Background()
 	mr, err := miniredis.Run()
@@ -122,27 +122,27 @@ func TestRawKeyNeverStoredOrListed(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	defer rdb.Close()
 	s := NewStore(rdb, nil)
-	if err := mustCreate(t, s, "raw-secret-key", "pro"); err != nil {
+	if err := mustCreate(t, s, "raw-secret-key-0123456789abcdef0123456789abcdef", "pro"); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range mr.Keys() {
-		if k == "apikeys:raw-secret-key" {
+		if k == "apikeys:raw-secret-key-0123456789abcdef0123456789abcdef" {
 			t.Fatal("raw key in redis key name")
 		}
 	}
 	members, _ := rdb.SMembers(ctx, indexSetKey).Result()
 	for _, m := range members {
-		if m == "raw-secret-key" {
+		if m == "raw-secret-key-0123456789abcdef0123456789abcdef" {
 			t.Fatal("raw key in index")
 		}
 	}
 	recs, err := s.List(ctx)
-	if err != nil || len(recs) != 1 || recs[0].KeyID != HashID("raw-secret-key") {
+	if err != nil || len(recs) != 1 || recs[0].KeyID != HashID("raw-secret-key-0123456789abcdef0123456789abcdef") {
 		t.Fatalf("List = %+v, %v; want one hashed record", recs, err)
 	}
 }
 
-// LAW-TOKEN-01 fail-closed: Redis error must not revive a fallback key.
+// LAW-BASEPROG-AUTH-03 fail-closed: Redis error must not revive a fallback key.
 func TestLookupFailsClosedOnRedisError(t *testing.T) {
 	mr, err := miniredis.Run()
 	if err != nil {

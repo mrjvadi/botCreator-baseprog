@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 
 	"baseprog/internal/platform/apikeys"
@@ -76,15 +77,41 @@ func AuthMiddlewareScoped(store KeyStore, service, endpoint string) func(http.Ha
 	return authMiddleware(store, service, endpoint)
 }
 
+// brakeOf returns the shared failed-auth brake when the store
+// provides one (apikeys.Store does, backed by the shared Redis).
+func brakeOf(store KeyStore) *apikeys.AuthBrake {
+	if bs, ok := store.(interface{ Brake() *apikeys.AuthBrake }); ok {
+		return bs.Brake()
+	}
+	return nil
+}
+
+func authSource(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
 func authMiddleware(store KeyStore, service, endpoint string) func(http.Handler) http.Handler {
+	brake := brakeOf(store)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			key := r.Header.Get("X-API-Key")
+			source := authSource(r)
+			if !brake.Allowed(r.Context(), source, key) {
+				w.Header().Set("Retry-After", "300")
+				writeError(w, http.StatusTooManyRequests, errors.New("too many failed authentication attempts"))
+				return
+			}
 			id, ok := store.LookupIdentity(key)
 			if key == "" || !ok {
+				brake.Fail(r.Context(), source, key)
 				writeError(w, http.StatusUnauthorized, errMissingAPIKey)
 				return
 			}
+			brake.Success(r.Context(), source, key)
 			if service != "" && !id.Allows(service, endpoint) {
 				writeError(w, http.StatusForbidden, errors.New("api key scope does not allow this endpoint"))
 				return

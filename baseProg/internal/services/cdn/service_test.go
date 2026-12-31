@@ -21,7 +21,7 @@ func testService(t *testing.T) *Service {
 	}
 	return &Service{
 		store:         store,
-		fetcher:       safehttp.NewClient(safehttp.Config{Timeout: 5 * time.Second, AllowPrivate: true, AllowAnyPort: true}), // tests only
+		fetcher:       safehttp.NewClientForTest(safehttp.Config{Timeout: 5 * time.Second}), // tests only
 		publicBaseURL: "https://cdn.ir404.site",
 		maxFetchBytes: 10 << 20,
 	}

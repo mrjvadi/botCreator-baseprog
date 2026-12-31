@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -39,11 +40,21 @@ var (
 	ErrSameKey          = errors.New("apikeys: new key must differ from the legacy key")
 )
 
-// PlanQuotas is the only plan catalogue. An unknown plan is rejected
-// everywhere; there is no unlimited plan (LAW-BASEPROG-QUOTA-02).
-var PlanQuotas = map[string]int{"free": 30, "pro": 600}
+// planQuotas is the only plan catalogue, read-only outside this
+// package (A2-P2-05). An unknown plan is rejected everywhere; there
+// is no unlimited plan (LAW-BASEPROG-QUOTA-02).
+var planQuotas = map[string]int{"free": 30, "pro": 600}
 
-func ValidPlan(plan string) (int, bool) { q, ok := PlanQuotas[plan]; return q, ok }
+func ValidPlan(plan string) (int, bool) { q, ok := planQuotas[plan]; return q, ok }
+
+// PlanLimits returns a copy of the plan catalogue for transports.
+func PlanLimits() map[string]int {
+	out := make(map[string]int, len(planQuotas))
+	for k, v := range planQuotas {
+		out[k] = v
+	}
+	return out
+}
 
 // Record is the admin-safe view of one key. It never carries the raw key:
 // Masked is derived from the hash, KeyID is the hash itself.
@@ -150,6 +161,9 @@ type Store struct {
 	rdb      *redis.Client
 	fallback map[string]string
 	now      func() time.Time
+
+	brakeOnce sync.Once
+	brake     *AuthBrake
 }
 
 func NewStore(rdb *redis.Client, fallback map[string]string) *Store {
@@ -243,11 +257,18 @@ func (s *Store) identityFromFields(keyID string, f map[string]string) (Identity,
 		return Identity{KeyID: keyID, Owner: owner, Scopes: scopes,
 			Plan: f["plan"], Quota: quota}, true
 	}
-	// Legacy version 1 record: works only inside its migration window.
-	if until := parseUnix(f["legacy_until"]); !until.IsZero() && !s.now().Before(until) {
+	// Legacy version 1 record: works only inside its migration
+	// window, with the same enabled/status consistency as v2
+	// (A2-P1-11): a revoked or missing-enabled record never resolves.
+	if f["enabled"] != "1" {
 		return Identity{}, false
 	}
-	if f["status"] == "legacy_closed" {
+	switch f["status"] {
+	case "", "legacy", "migrated":
+	default:
+		return Identity{}, false
+	}
+	if until := parseUnix(f["legacy_until"]); !until.IsZero() && !s.now().Before(until) {
 		return Identity{}, false
 	}
 	return Identity{KeyID: keyID, Owner: "legacy", Scopes: []string{"*"},
@@ -266,15 +287,18 @@ return n
 // the same counter, so switching transport cannot reset or bypass the
 // free 30/min or pro 600/min cap (LAW-BASEPROG-QUOTA-01/02). The limit
 // always comes from PlanQuotas, never from the caller. A Redis error
-// mid-request fails closed; a nil Redis (unreachable at startup) is the
-// one explicit fail-open QUOTA-02 records, identical on all transports.
+// mid-request fails closed; a nil Redis client also fails closed
+// (QUOTA-02): the shared client is always constructed in main and
+// reconnects when Redis returns, so nil is a wiring error.
 func (s *Store) ConsumeQuota(ctx context.Context, id Identity) error {
 	limit, ok := ValidPlan(id.Plan)
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownPlan, id.Plan)
 	}
 	if s.rdb == nil {
-		return nil
+		// No Redis client means quota cannot be checked: fail
+		// closed, never unlimited (QUOTA-02, A2-P1-03).
+		return ErrRedisUnavailable
 	}
 	return ConsumeQuotaWithLimit(ctx, s.rdb, id.KeyID, limit, s.now())
 }
@@ -341,13 +365,13 @@ func (s *Store) CreateV2(ctx context.Context, in CreateInput) (Record, error) {
 	if s.rdb == nil {
 		return Record{}, ErrRedisUnavailable
 	}
-	if in.Key == "" {
-		return Record{}, errors.New("apikeys: key is required")
-	}
 	// Reserved bucket owners (platform, legacy, ...) can never be
 	// claimed by a customer credential (A2-P1-01, TRAFFIC-15).
 	owner, err := ValidateOwner(in.Owner)
 	if err != nil {
+		return Record{}, err
+	}
+	if err := ValidateCustomerKey(in.Key); err != nil {
 		return Record{}, err
 	}
 	in.Owner = owner
@@ -425,9 +449,31 @@ func (s *Store) Revoke(ctx context.Context, key string) error {
 	return err
 }
 
+var rotateScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
+if redis.call('HGET', KEYS[1], 'version') ~= '2' or redis.call('HGET', KEYS[1], 'enabled') ~= '1' or redis.call('HGET', KEYS[1], 'status') ~= 'active' then return -2 end
+if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
+redis.call('HSET', KEYS[2], 'version', '2', 'owner', ARGV[1], 'scopes', ARGV[2],
+  'plan', ARGV[3], 'quota_per_minute', ARGV[4], 'enabled', '1',
+  'status', 'active', 'created_at', ARGV[5], 'migrated_from', ARGV[7])
+redis.call('HSET', KEYS[1], 'enabled', '0', 'status', 'revoked', 'migrated_to', ARGV[6])
+redis.call('SADD', KEYS[3], ARGV[6], ARGV[7])
+return 1
+`)
+
+var ErrKeyNotActive = errors.New("apikeys: key is not active")
+
 // Rotate issues a new version 2 key with the old key's owner/scopes/plan
-// (or the supplied overrides) and revokes the old key in the same call.
+// (or the supplied overrides) and revokes the old key atomically in one
+// script (A2-P1-12): a revoked/inactive key cannot be rotated back to
+// life, and a failure midway never leaves both keys live.
 func (s *Store) Rotate(ctx context.Context, oldKeyID string, in CreateInput) (Record, error) {
+	if s.rdb == nil {
+		return Record{}, ErrRedisUnavailable
+	}
+	if !isHashID(oldKeyID) {
+		return Record{}, ErrKeyNotFound
+	}
 	old, err := s.getByID(ctx, oldKeyID)
 	if err != nil {
 		return Record{}, err
@@ -441,23 +487,67 @@ func (s *Store) Rotate(ctx context.Context, oldKeyID string, in CreateInput) (Re
 	if len(in.Scopes) == 0 {
 		in.Scopes = old.Scopes
 	}
-	rec, err := s.CreateV2(ctx, in)
+	if err := ValidateCustomerKey(in.Key); err != nil {
+		return Record{}, err
+	}
+	owner, err := ValidateOwner(in.Owner)
 	if err != nil {
 		return Record{}, err
 	}
-	if _, err := s.RevokeByID(ctx, oldKeyID); err != nil {
+	quota, ok := ValidPlan(in.Plan)
+	if !ok {
+		return Record{}, fmt.Errorf("%w: %q", ErrUnknownPlan, in.Plan)
+	}
+	scopes, err := ValidateScopes(in.Scopes)
+	if err != nil {
 		return Record{}, err
 	}
-	_ = s.rdb.HSet(ctx, recordKeyByID(rec.KeyID), "migrated_from", oldKeyID).Err()
-	rec.MigratedFrom = oldKeyID
-	return rec, nil
+	res, err := rotateScript.Run(ctx, s.rdb,
+		[]string{recordKeyByID(oldKeyID), recordKey(in.Key), indexSetKey},
+		owner, strings.Join(scopes, ","), in.Plan, quota,
+		s.now().UTC().Unix(), HashID(in.Key), oldKeyID).Int()
+	if err != nil {
+		return Record{}, err
+	}
+	switch res {
+	case 1:
+		return s.getByID(ctx, HashID(in.Key))
+	case 0:
+		return Record{}, ErrKeyExists
+	case -1:
+		return Record{}, ErrKeyNotFound
+	default:
+		return Record{}, ErrKeyNotActive
+	}
 }
 
+// MaxMigrationWindow caps how long a legacy key may keep working
+// after migration (A2-P1-12).
+const MaxMigrationWindow = 30 * 24 * time.Hour
+
+var migrateScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[4]) == 1 then return -3 end
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  local st = redis.call('HGET', KEYS[1], 'status')
+  if redis.call('HGET', KEYS[1], 'enabled') ~= '1' or st == 'revoked' or st == 'legacy_closed' then return -2 end
+  if redis.call('HGET', KEYS[1], 'version') == '2' then return -2 end
+end
+if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
+redis.call('HSET', KEYS[2], 'version', '2', 'owner', ARGV[1], 'scopes', ARGV[2],
+  'plan', ARGV[3], 'quota_per_minute', ARGV[4], 'enabled', '1',
+  'status', 'active', 'created_at', ARGV[5], 'migrated_from', ARGV[7])
+redis.call('HSET', KEYS[1], 'enabled', '1', 'status', 'migrated',
+  'plan', ARGV[8], 'legacy_until', ARGV[9], 'migrated_to', ARGV[6])
+redis.call('SADD', KEYS[3], ARGV[6], ARGV[7])
+return 1
+`)
+
 // MigrateLegacy issues the version 2 destination key and stamps the legacy
-// key with legacy_until=deadline. The legacy key (Redis v1 record or
-// static fallback) keeps working until the deadline; the new key works
-// immediately. After the deadline, or after CloseLegacy, the legacy key
-// is rejected everywhere.
+// key with legacy_until=deadline, atomically in one script (A2-P1-12):
+// a concurrent revoke or close-legacy can never be undone by the stamp,
+// and a failure midway leaves no half-migrated state. The legacy key
+// keeps working until the deadline (at most MaxMigrationWindow); the
+// new key works immediately.
 func (s *Store) MigrateLegacy(ctx context.Context, legacyKey string, in CreateInput, deadline time.Time) (Record, error) {
 	if s.rdb == nil {
 		return Record{}, ErrRedisUnavailable
@@ -465,41 +555,50 @@ func (s *Store) MigrateLegacy(ctx context.Context, legacyKey string, in CreateIn
 	if legacyKey == "" || deadline.IsZero() || !deadline.After(s.now()) {
 		return Record{}, errors.New("apikeys: legacy key and a future migration deadline are required")
 	}
-	// The destination must be a separate value (LAW-BASEPROG-AUTH-06):
-	// reusing the legacy value would mint a version 2 record for the
-	// same secret, which would then survive the deadline and
-	// close-legacy — the old value must die with the legacy path.
+	if deadline.After(s.now().Add(MaxMigrationWindow)) {
+		return Record{}, fmt.Errorf("apikeys: migration deadline exceeds %s", MaxMigrationWindow)
+	}
 	if in.Key == legacyKey {
 		return Record{}, ErrSameKey
 	}
-	if closed, err := s.rdb.Exists(ctx, legacyClosedKey).Result(); err != nil {
+	if err := ValidateCustomerKey(in.Key); err != nil {
 		return Record{}, err
-	} else if closed > 0 {
-		return Record{}, ErrLegacyClosed
 	}
-	// The legacy key must currently resolve (v1 record or static fallback).
-	legacyIDn, ok := s.LookupIdentity(legacyKey)
-	if !ok {
-		return Record{}, ErrKeyNotFound
-	}
-	rec, err := s.CreateV2(ctx, in)
+	owner, err := ValidateOwner(in.Owner)
 	if err != nil {
 		return Record{}, err
 	}
-	legacyID := HashID(legacyKey)
-	pipe := s.rdb.TxPipeline()
-	// Stamp (or create, for a static-only key) the legacy record so the
-	// deadline is enforced from Redis and the fallback cannot outlive it.
-	pipe.HSet(ctx, recordKeyByID(legacyID),
-		"enabled", "1", "status", "migrated", "plan", legacyIDn.Plan,
-		"legacy_until", deadline.UTC().Unix(), "migrated_to", rec.KeyID)
-	pipe.SAdd(ctx, indexSetKey, legacyID)
-	pipe.HSet(ctx, recordKeyByID(rec.KeyID), "migrated_from", legacyID)
-	if _, err := pipe.Exec(ctx); err != nil {
+	quota, ok := ValidPlan(in.Plan)
+	if !ok {
+		return Record{}, fmt.Errorf("%w: %q", ErrUnknownPlan, in.Plan)
+	}
+	scopes, err := ValidateScopes(in.Scopes)
+	if err != nil {
 		return Record{}, err
 	}
-	rec.MigratedFrom = legacyID
-	return rec, nil
+	legacyIDn, ok := s.LookupIdentity(legacyKey)
+	if !ok || !legacyIDn.Legacy {
+		return Record{}, ErrKeyNotFound
+	}
+	legacyID := HashID(legacyKey)
+	res, err := migrateScript.Run(ctx, s.rdb,
+		[]string{recordKeyByID(legacyID), recordKey(in.Key), indexSetKey, legacyClosedKey},
+		owner, strings.Join(scopes, ","), in.Plan, quota,
+		s.now().UTC().Unix(), HashID(in.Key), legacyID, legacyIDn.Plan,
+		deadline.UTC().Unix()).Int()
+	if err != nil {
+		return Record{}, err
+	}
+	switch res {
+	case 1:
+		return s.getByID(ctx, HashID(in.Key))
+	case 0:
+		return Record{}, ErrKeyExists
+	case -3:
+		return Record{}, ErrLegacyClosed
+	default:
+		return Record{}, ErrKeyNotActive
+	}
 }
 
 // CloseLegacy permanently closes the legacy path: sets the durable flag
@@ -590,10 +689,10 @@ func (s *Store) getByID(ctx context.Context, keyID string) (Record, error) {
 }
 
 func recordFromFields(keyID string, f map[string]string, now time.Time) Record {
+	// Displayed quota is always the enforced plan quota; a stored
+	// quota_per_minute that disagrees is never shown or enforced
+	// (A2-P2-13).
 	quota, _ := ValidPlan(f["plan"])
-	if q, err := strconv.Atoi(f["quota_per_minute"]); err == nil && q > 0 {
-		quota = q
-	}
 	version := 1
 	if f["version"] == "2" {
 		version = 2
@@ -651,9 +750,17 @@ func (s *Store) List(ctx context.Context) ([]Record, error) {
 	sort.Strings(ids)
 	out := make([]Record, 0, len(ids))
 	for _, id := range ids {
+		if !isHashID(id) {
+			// A corrupt index entry is reported, never silently
+			// read as a Redis key or dropped (A2-P2-14).
+			return nil, fmt.Errorf("apikeys: corrupt index entry %q", id)
+		}
 		f, err := s.rdb.HGetAll(ctx, recordKeyByID(id)).Result()
-		if err != nil || len(f) == 0 {
-			continue
+		if err != nil {
+			return nil, err
+		}
+		if len(f) == 0 {
+			return nil, fmt.Errorf("apikeys: index entry %s has no record", id)
 		}
 		out = append(out, recordFromFields(id, f, s.now()))
 	}
@@ -683,6 +790,9 @@ func (s *Store) Audit(ctx context.Context, operator, action, target, result stri
 func (s *Store) AuditEntries(ctx context.Context, count int64) ([]map[string]any, error) {
 	if s.rdb == nil {
 		return nil, ErrRedisUnavailable
+	}
+	if count <= 0 || count > 1000 {
+		count = 1000
 	}
 	msgs, err := s.rdb.XRevRangeN(ctx, auditStreamKey, "+", "-", count).Result()
 	if err != nil {

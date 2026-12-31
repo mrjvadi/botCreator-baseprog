@@ -58,15 +58,15 @@ func TestRateLimitMiddleware(t *testing.T) {
 	}
 }
 
-func TestRateLimitMiddlewareNilRedisFailsOpen(t *testing.T) {
+// A2-P1-03: no Redis client means quota cannot be checked, so the
+// request fails closed instead of passing unlimited.
+func TestRateLimitMiddlewareNilRedisFailsClosed(t *testing.T) {
 	h := withPlan("free")(RateLimitMiddleware(nil, PlanLimits{"free": 1})(okHandler()))
-	for i := range 5 {
-		req := httptest.NewRequest(http.MethodGet, "/v1/currency/keys", nil)
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("request %d: expected 200 (fail-open with nil redis), got %d", i, rec.Code)
-		}
+	req := httptest.NewRequest(http.MethodGet, "/v1/currency/keys", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 (fail-closed with nil redis), got %d", rec.Code)
 	}
 }
 

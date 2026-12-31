@@ -162,17 +162,20 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 					if !ok {
 						return
 					}
-					if req.Key == "" || req.Owner == "" || req.Plan == "" || len(req.Scopes) == 0 {
-						writeJSONError(w, http.StatusBadRequest, "key, owner, plan and scopes are required")
+					if req.Owner == "" || req.Plan == "" || len(req.Scopes) == 0 {
+						writeJSONError(w, http.StatusBadRequest, "owner, plan and scopes are required; key may be empty to generate one")
 						return
 					}
-					rec, err := client.CreateKey(op, role, req)
+					rec, generated, err := client.CreateKey(op, role, req)
 					if err != nil {
 						writeJSONError(w, http.StatusBadGateway, err.Error())
 						return
 					}
-					// Masked record only — the full key value is never echoed.
-					writeJSON(w, map[string]any{"created": true, "key": rec})
+					out := map[string]any{"created": true, "key": rec}
+					if generated != "" {
+						out["generated_key"] = generated // one-time delivery only
+					}
+					writeJSON(w, out)
 					return
 				}
 				if r.Method == http.MethodDelete {
@@ -200,17 +203,22 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 					return
 				}
 				var rec KeyRecord
+				var generated string
 				var err error
 				if action == "rotate" {
-					rec, err = client.RotateKey(op, role, req)
+					rec, generated, err = client.RotateKey(op, role, req)
 				} else {
-					rec, err = client.MigrateKey(op, role, req)
+					rec, generated, err = client.MigrateKey(op, role, req)
 				}
 				if err != nil {
 					writeJSONError(w, http.StatusBadGateway, err.Error())
 					return
 				}
-				writeJSON(w, map[string]any{action + "d": true, "key": rec})
+				out := map[string]any{action + "d": true, "key": rec}
+				if generated != "" {
+					out["generated_key"] = generated
+				}
+				writeJSON(w, out)
 			case "close-legacy":
 				if r.Method != http.MethodPost {
 					writeJSONError(w, http.StatusMethodNotAllowed, "POST only")

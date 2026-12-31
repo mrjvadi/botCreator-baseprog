@@ -11,7 +11,7 @@ app:
 server:
   # پیش‌فرض HTTP_ADDR/ROLE همچنان با env قابل‌override هستن؛ این‌جا فقط
   # مقدار پیش‌فرضِ همون رفتارِ قبلی رو صریح می‌کنه.
-  http_addr: ":8080"
+  http_addr: "127.0.0.1:8080"
   role: all
 
 observability:

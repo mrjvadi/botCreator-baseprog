@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,49 +15,54 @@ import (
 
 	"baseprog/internal/core"
 	"baseprog/internal/platform/apikeys"
-	"baseprog/internal/platform/env"
 	"baseprog/internal/platform/traffic"
 )
 
-// Plan limits live in DefaultPlanLimits (ratelimit.go), derived from
-// apikeys.PlanQuotas — one catalogue for HTTP, NATS and cdn upload.
+// HandlerTimeout bounds one endpoint handler on both transports
+// (A2-P1-15). A handler that ignores its context still cannot hold
+// the request past the server write timeout.
+const HandlerTimeout = 30 * time.Second
 
-// New builds an http.Server exposing every registered endpoint as
-// /{version}/{service}/{endpoint}. Query parameters are folded into the
-// JSON request body so handlers stay transport-agnostic.
-//
-// Every endpoint (except /healthz) requires an X-API-Key: auth, rate
-// limiting, and usage metering are all self-configured here from
-// REDIS_URL/API_KEYS — the same config-ownership convention every
-// service in this repo follows (see internal/services/currency). Keys
-// are Redis-backed and mutable at runtime (create/revoke — see
-// internal/platform/apikeys and cmd/server's admin.keys.* subscriptions),
-// with API_KEYS as a fallback so a key that was only ever set via env
-// keeps working unchanged; auth itself still runs even if Redis is
-// unreachable (falls back to that same static map — access control must
-// never degrade to "let everyone in" just because Redis is down). Rate
-// limiting and metering degrade to no-ops instead, since those aren't a
-// security boundary.
-// NewWithTraffic is New with an explicit traffic recorder (sender wired
-// in cmd/server). New builds a queue-only recorder on its own Redis.
-func New(addr string, reg *core.Registry) *http.Server {
-	return NewWithTraffic(addr, reg, nil)
+// Deps are the shared dependencies injected from main: ONE Redis
+// client, ONE key store and ONE traffic recorder for every transport
+// (A2-P1-03). httpapi never builds a second Redis client or a shadow
+// recorder of its own.
+type Deps struct {
+	Keys     *apikeys.Store
+	Redis    *redis.Client
+	Recorder *traffic.Recorder
 }
 
-func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *http.Server {
-	staticKeys, err := loadStaticKeyStore()
-	if err != nil {
-		// LAW-BASEPROG-AUTH-08: a sample/weak legacy key aborts startup.
-		log.Fatalf("httpapi: %v", err)
+// New builds the HTTP gateway from injected shared dependencies.
+// Every endpoint (except /healthz liveness and /readyz readiness)
+// requires an X-API-Key with scope, shared plan quota and traffic
+// metering. Readiness requires the shared Redis to answer: a process
+// that started while Redis was down reports not-ready and recovers
+// without restart when Redis returns (the client reconnects), while
+// quota and key resolution fail closed in the meantime (QUOTA-02).
+func New(addr string, reg *core.Registry, deps Deps) *http.Server {
+	keys := deps.Keys
+	if keys == nil {
+		keys = apikeys.NewStore(nil, nil) // fail-closed: every key 401
 	}
-	rdb := newRedisClient()
-	keys := apikeys.NewStore(rdb, staticKeys)
-	if rec == nil && rdb != nil {
-		rec = traffic.NewRecorder(traffic.NewRedisStore(rdb))
-	}
+	rdb := deps.Redis
+	rec := deps.Recorder
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if rdb == nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("not ready"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("not ready"))
+			return
+		}
 		w.Write([]byte("ok"))
 	})
 	// Own-usage read contract (LAW-BASEPROG-TRAFFIC-08/09/14): any valid
@@ -64,9 +71,6 @@ func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *htt
 	mux.Handle("GET /v1/traffic/usage", AuthMiddleware(keys)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := identityFromContext(r.Context())
 		if !ok || id.Legacy || traffic.CredentialOwner(id.Owner, false) == traffic.PlatformOwner {
-			// Legacy and reserved-owner (platform/legacy/...) keys
-			// never read usage: platform reports are not a
-			// customer's to read (A2-P1-01, TRAFFIC-08/15).
 			writeError(w, http.StatusForbidden, errors.New("usage reports require a project key"))
 			return
 		}
@@ -93,9 +97,7 @@ func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *htt
 	for _, svc := range reg.Services() {
 		for _, ep := range svc.Endpoints() {
 			if ep.Internal {
-				// NATS-only by design — see core.Endpoint.Internal. An
-				// API-key holder must not be able to reach these at all.
-				continue
+				continue // NATS-only; no HTTP route at all (CORE-02)
 			}
 			pattern := "/" + svc.Version() + "/" + svc.Name() + "/" + ep.Name
 			var h http.Handler = handle(ep.Handler)
@@ -108,48 +110,59 @@ func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *htt
 	}
 	return &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           recoverMiddleware(mux),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       35 * time.Second,
+		WriteTimeout:      40 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
 	}
 }
 
-// newRedisClient reads REDIS_URL and pings it once at startup. A failure
-// here is logged, not fatal — rate limiting/metering just no-op without it
-// (see New's doc comment); nil is a valid, expected return value.
-func newRedisClient() *redis.Client {
-	url := env.String("REDIS_URL", "redis://127.0.0.1:6379/0")
-	opts, err := redis.ParseURL(url)
-	if err != nil {
-		log.Printf("httpapi: invalid REDIS_URL %q: %v — rate limiting/metering disabled", url, err)
-		return nil
-	}
-	rdb := redis.NewClient(opts)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		log.Printf("httpapi: redis unavailable (%v) — rate limiting/metering disabled, auth still enforced", err)
-		return nil
-	}
-	return rdb
+// recoverMiddleware turns a handler panic into a generic 500; the
+// panic value stays in server logs, never in the response (A2-P1-14).
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				log.Printf("http: panic %s %s: %v", r.Method, r.URL.Path, v)
+				writeError(w, http.StatusInternalServerError, errors.New("internal error"))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func handle(h core.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		req, err := buildRequest(r)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err)
+		if r.Method != http.MethodGet && r.Method != http.MethodPost {
+			w.Header().Set("Allow", "GET, POST")
+			writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 			return
 		}
-		res, err := h(r.Context(), req)
+		req, err := buildRequest(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, errors.New("invalid request body"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), HandlerTimeout)
+		defer cancel()
+		res, err := h(ctx, req)
 		if err != nil {
 			status := http.StatusInternalServerError
+			msg := "internal error"
 			switch {
 			case errors.Is(err, core.ErrNotFound):
-				status = http.StatusNotFound
+				status, msg = http.StatusNotFound, "not found"
 			case errors.Is(err, core.ErrBadRequest):
-				status = http.StatusBadRequest
+				status, msg = http.StatusBadRequest, "bad request"
 			}
-			writeError(w, status, err)
+			// Raw internal error text never reaches the customer
+			// (CORE-03, A2-P1-04); it is logged under the same
+			// correlation id the response carries.
+			id := correlationID()
+			log.Printf("http: %s %s error %s: %v", r.Method, r.URL.Path, id, err)
+			writeErrorID(w, status, msg, id)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -158,29 +171,52 @@ func handle(h core.HandlerFunc) http.HandlerFunc {
 }
 
 // buildRequest uses the body when present; otherwise it folds query
-// parameters into a flat JSON object ({"key":"value"}), so GET requests
-// work naturally: /v1/currency/item?key=price_dollar_rl
+// parameters into a flat JSON object. Body and query together, or a
+// multi-valued query key, are rejected instead of silently dropping
+// one side (A2-P2-02).
 func buildRequest(r *http.Request) ([]byte, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 1<<20))
 	if err != nil {
 		return nil, err
 	}
+	q := r.URL.Query()
 	if len(body) > 0 {
+		if len(q) > 0 {
+			return nil, errors.New("body and query must not both be present")
+		}
 		return body, nil
 	}
-	q := r.URL.Query()
 	if len(q) == 0 {
 		return nil, nil
 	}
 	m := make(map[string]string, len(q))
 	for k, v := range q {
+		if len(v) != 1 {
+			return nil, errors.New("multi-valued query parameter")
+		}
 		m[k] = v[0]
 	}
 	return json.Marshal(m)
 }
 
+func correlationID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "unknown"
+	}
+	return hex.EncodeToString(b)
+}
+
+// writeError writes a generic error message. Callers pass only
+// customer-safe messages; raw internal errors go through handle's
+// correlation-id path instead.
 func writeError(w http.ResponseWriter, status int, err error) {
+	writeErrorID(w, status, err.Error(), correlationID())
+}
+
+func writeErrorID(w http.ResponseWriter, status int, msg, id string) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Correlation-Id", id)
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	json.NewEncoder(w).Encode(map[string]string{"error": msg, "correlation_id": id})
 }

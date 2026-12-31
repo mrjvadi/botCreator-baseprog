@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"baseprog/internal/core"
+	"baseprog/internal/platform/apikeys"
 )
 
 type stubService struct{ endpoints []core.Endpoint }
@@ -32,7 +33,11 @@ func TestInternalEndpointsGetNoHTTPRoute(t *testing.T) {
 		{Name: "secret-thing", Handler: stubEndpointHandler, Internal: true},
 	}})
 
-	srv := New(":0", reg)
+	rdb := newTestRedis(t)
+	srv := New(":0", reg, Deps{
+		Keys:  apikeys.NewStore(rdb, map[string]string{"0123456789abcdef0123456789abcdef": "pro"}),
+		Redis: rdb,
+	})
 
 	for path, wantPublic := range map[string]bool{
 		"/v1/stub/public-thing": true,

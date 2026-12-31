@@ -13,7 +13,7 @@ func Defaults() Config {
 	return Config{
 		App: AppConfig{Name: "baseprog", Environment: "development"},
 		Server: ServerConfig{
-			HTTPAddr: ":8080",
+			HTTPAddr: "127.0.0.1:8080", // loopback default (A2-P1-14); wider bind is explicit
 			Role:     RoleAll,
 		},
 		Infrastructure: InfrastructureConfig{

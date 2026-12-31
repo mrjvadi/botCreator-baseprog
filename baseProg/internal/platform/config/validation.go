@@ -2,7 +2,9 @@ package config
 
 import (
 	"log"
+	"net"
 	"net/url"
+	"strings"
 )
 
 // Validate runs structural, type-level checks common to the shape of
@@ -16,30 +18,50 @@ import (
 // validator that every other service pays the complexity cost of, for
 // a message centralized validation can't produce as clearly anyway.
 func Validate(cfg *Config) {
-	mustParseURL("NATS_URL", cfg.Infrastructure.NATS.URL, true)
-	mustParseURL("REDIS_URL", cfg.Infrastructure.Redis.URL, false)
-	mustParseURL("MONGO_URL", cfg.Infrastructure.Mongo.URL, false)
+	mustParseURL("NATS_URL", cfg.Infrastructure.NATS.URL, true, "nats", "tls")
+	mustParseURL("REDIS_URL", cfg.Infrastructure.Redis.URL, false, "redis", "rediss")
+	mustParseURL("MONGO_URL", cfg.Infrastructure.Mongo.URL, false, "mongodb", "mongodb+srv")
 	if cfg.Infrastructure.Elasticsearch.Enabled {
-		mustParseURL("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL, false)
+		mustParseURL("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL, false, "http", "https")
 	}
 }
 
-// mustParseURL only checks the URL is well-formed enough to attempt a
-// connection with — it does not require a scheme currently reachable
-// from this process (NATS/Redis/Mongo are all allowed to be
-// unreachable at startup; connecting is each client constructor's job,
-// see clients.go). optional=true additionally allows an empty value
-// (NATS is optional in this platform; Redis/Mongo/Elasticsearch are not
-// — currency's Redis fatal-ness, for instance, is enforced by currency
-// itself when it receives a nil injected client, not here).
-func mustParseURL(name, raw string, optional bool) {
+// mustParseURL checks scheme and host without ever logging the raw
+// URL, which can carry credentials (A2-P1-04, A2-P1-18). Plaintext
+// schemes are allowed only to loopback or a single-label private
+// network hostname (the compose infra network); a public plaintext
+// infrastructure endpoint is rejected at startup.
+func mustParseURL(name, raw string, optional bool, schemes ...string) {
 	if raw == "" {
 		if optional {
 			return
 		}
 		log.Fatalf("config: %s must not be empty", name)
 	}
-	if _, err := url.Parse(raw); err != nil {
-		log.Fatalf("config: invalid %s %q: %v", name, raw, err)
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		log.Fatalf("config: %s is not a valid URL with a host", name)
 	}
+	ok := false
+	for _, scheme := range schemes {
+		if u.Scheme == scheme {
+			ok = true
+		}
+	}
+	if !ok {
+		log.Fatalf("config: %s scheme %q is not allowed", name, u.Scheme)
+	}
+	plaintext := u.Scheme == "redis" || u.Scheme == "mongodb" ||
+		u.Scheme == "http" || u.Scheme == "nats"
+	if plaintext && !isPrivateHost(u.Hostname()) {
+		log.Fatalf("config: %s uses a plaintext scheme to a non-private host; use TLS", name)
+	}
+}
+
+func isPrivateHost(host string) bool {
+	if host == "localhost" || !strings.Contains(host, ".") {
+		return true // loopback name or single-label private-network host
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
 }
