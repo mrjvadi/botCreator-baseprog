@@ -530,6 +530,11 @@ func personalCooccurrence(text string) bool {
 		"main", "central", "north", "south", "east", "west",
 		"large", "small", "new", "old", "modern", "private",
 		"family", "lives", "living", "resides", "located",
+		"situated", "based", "placed", "positioned",
+		"peak", "volcano", "glacier", "waterfall", "canyon",
+		"plateau", "واقع", "مستقر", "نزدیکی", "قله", "رودخانه",
+		"دریاچه", "تنگه", "آتشفشان", "آبشار", "فلات", "اقیانوس",
+		"بندر", "شبه",
 		"در", "از", "به", "با", "و", "است", "بود", "می", "کند",
 		"میکند", "شهر", "پایتخت", "ایران", "عمومی", "معروف",
 		"بزرگ", "اصلی", "جدید", "قدیمی", "شمال", "جنوب", "شرق", "غرب",
@@ -549,6 +554,45 @@ func personalCooccurrence(text string) bool {
 		}
 		return true
 	}
+	// Round 7 geography distinction, structural first: a proper
+	// name glued to a generic geography noun on either side is a
+	// geography subject, not a person ("mount damavand", "kish
+	// island", "جزیره کیش", "کوه دماوند", "خلیج فارس"). The explicit
+	// known-geography proper-name list in LAW-BASEPROG-NIL-04
+	// round 7 covers the bare name ("damavand is near tehran").
+	knownGeo := map[string]bool{
+		"damavand": true, "kish": true, "caspian": true,
+		"alborz": true, "zagros": true, "karun": true,
+		"دماوند": true, "کیش": true, "خزر": true, "البرز": true,
+		"زاگرس": true, "کارون": true,
+	}
+	geoGeneric := map[string]bool{
+		"mount": true, "mountain": true, "island": true,
+		"islands": true, "sea": true, "ocean": true, "gulf": true,
+		"lake": true, "river": true, "desert": true, "valley": true,
+		"forest": true, "peninsula": true, "strait": true,
+		"bay": true, "channel": true, "harbor": true,
+		"harbour": true, "port": true, "peak": true,
+		"volcano": true, "glacier": true, "waterfall": true,
+		"canyon": true, "plateau": true, "continent": true,
+		"جزیره": true, "کوه": true, "خلیج": true, "دریا": true,
+		"دریاچه": true, "رود": true, "رودخانه": true, "قله": true,
+		"کویر": true, "دشت": true, "جنگل": true, "تنگه": true,
+		"آتشفشان": true, "آبشار": true, "فلات": true,
+		"اقیانوس": true, "بندر": true, "شبه": true,
+	}
+	geoExcluded := func(i int) bool {
+		if knownGeo[fields[i]] {
+			return true
+		}
+		if i > 0 && geoGeneric[fields[i-1]] {
+			return true
+		}
+		if i+1 < len(fields) && geoGeneric[fields[i+1]] {
+			return true
+		}
+		return false
+	}
 	hasPlace := false
 	for _, f := range fields {
 		if place[f] {
@@ -562,7 +606,8 @@ func personalCooccurrence(text string) bool {
 	// Two consecutive name-like tokens next to any place/home/
 	// address indicator: a person name located somewhere.
 	for i := 0; i+1 < len(fields); i++ {
-		if nameLike(fields[i]) && nameLike(fields[i+1]) {
+		if nameLike(fields[i]) && nameLike(fields[i+1]) &&
+			!geoExcluded(i) && !geoExcluded(i+1) {
 			return true
 		}
 	}
@@ -599,7 +644,8 @@ func personalCooccurrence(text string) bool {
 		"خیابان": true, "کوچه": true, "بلوار": true, "میدان": true,
 	}
 	candidate := func(i int) bool {
-		if i < 0 || i >= len(fields) || !nameLike(fields[i]) {
+		if i < 0 || i >= len(fields) || !nameLike(fields[i]) ||
+			geoExcluded(i) {
 			return false
 		}
 		if i+1 < len(fields) && streetNounEn[fields[i+1]] {
@@ -635,9 +681,15 @@ func personalCooccurrence(text string) bool {
 			// Name before near (allowing a copula: "ali is near
 			// valiasr") with located content after it.
 			before := i - 1
-			if before >= 0 && (fields[before] == "is" ||
+			for before >= 0 && (fields[before] == "is" ||
 				fields[before] == "are" || fields[before] == "was" ||
-				fields[before] == "were" || fields[before] == "است") {
+				fields[before] == "were" || fields[before] == "است" ||
+				fields[before] == "located" ||
+				fields[before] == "situated" ||
+				fields[before] == "based" ||
+				fields[before] == "placed" ||
+				fields[before] == "positioned" ||
+				fields[before] == "واقع" || fields[before] == "مستقر") {
 				before--
 			}
 			if candidate(before) && i+1 < len(fields) {
@@ -662,6 +714,62 @@ func personalCooccurrence(text string) bool {
 				return true
 			}
 			if i > 0 && cityPlace[fields[i-1]] {
+				return true
+			}
+		}
+	}
+	// Round 7: a single name located by a verb/preposition phrase,
+	// English and Persian: "ali is located near valiasr", "ali on
+	// baker street", "ali at baker street", "ali is situated on
+	// baker street", "علی در خیابان ولیعصر است", "علی واقع در
+	// ولیعصر", "علی در نزدیکی ولیعصر است". The subject must be a
+	// person candidate (geography subjects above are excluded, so
+	// "mount damavand is located near tehran" and "جزیره کیش واقع
+	// در ایران است" stay shareable) and the phrase must land on a
+	// place: near/close to/next to with content, or on/at/in/در/بر
+	// plus a known place, a street phrase, or نزدیکی.
+	skipLocated := map[string]bool{
+		"is": true, "are": true, "was": true, "were": true,
+		"است": true, "بود": true, "located": true,
+		"situated": true, "based": true, "placed": true,
+		"positioned": true, "واقع": true, "مستقر": true,
+	}
+	for i := range fields {
+		if !candidate(i) {
+			continue
+		}
+		j := i + 1
+		for j < len(fields) && skipLocated[fields[j]] {
+			j++
+		}
+		if j >= len(fields) {
+			continue
+		}
+		if nearTok[fields[j]] && j+1 < len(fields) {
+			return true
+		}
+		if (fields[j] == "close" || fields[j] == "next") &&
+			j+2 < len(fields) && fields[j+1] == "to" {
+			return true
+		}
+		if fields[j] == "on" || fields[j] == "at" ||
+			fields[j] == "in" || fields[j] == "در" ||
+			fields[j] == "بر" {
+			k := j + 1
+			if k >= len(fields) {
+				continue
+			}
+			if (fields[k] == "نزدیکی" || fields[k] == "نزدیک" ||
+				fields[k] == "کنار") && k+1 < len(fields) {
+				return true
+			}
+			if cityPlace[fields[k]] {
+				return true
+			}
+			if k+1 < len(fields) && streetNounEn[fields[k+1]] {
+				return true
+			}
+			if streetNounFa[fields[k]] && k+1 < len(fields) {
 				return true
 			}
 		}

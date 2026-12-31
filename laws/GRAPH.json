@@ -3615,7 +3615,7 @@
       "title": "جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine",
       "title_fa": "جداسازی پروژه و داده و حافظه و دانش با project_id و RLS و قرنطینه دانش قدیمی | project data memory and knowledge isolation with project_id RLS and legacy knowledge quarantine",
       "title_en": "",
-      "keywords": "جداسازی پروژه نیل، حافظه هر پروژه، بانک دانش، قرنطینه دانش | nil project isolation, per-project memory, knowledge bank, knowledge quarantine، گیت داده شخصی فارسی حروف کوچک، audit هر instance، manifest هر instance | lowercase Persian personal data gate, per-instance audit, per-instance manifest، هم‌نشینی نام آپارتمان نشانی shared، نزدیک ولیعصر، نام تکی نزدیک مکان shared | shared name apartment address cooccurrence, near address gate, shared single name near place",
+      "keywords": "جداسازی پروژه نیل، حافظه هر پروژه، بانک دانش، قرنطینه دانش | nil project isolation, per-project memory, knowledge bank, knowledge quarantine، گیت داده شخصی فارسی حروف کوچک، audit هر instance، manifest هر instance | lowercase Persian personal data gate, per-instance audit, per-instance manifest، هم‌نشینی نام آپارتمان نشانی shared، نزدیک ولیعصر، نام تکی نزدیک مکان shared | shared name apartment address cooccurrence, near address gate, shared single name near place، نام تکی واقع‌شده نزدیک مکان shared، جغرافیای سالم دماوند کیش | shared single name located on at street, healthy geography damavand kish",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3665,7 +3665,7 @@
       "title": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_fa": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_en": "",
-      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof، سقف عمر اثبات تأیید نیل، مترادف leet فهرست هرگز | nil confirmation proof lifetime cap, never list synonym leet، ریشه مفهومی هرگز superuser، vault treasury exfiltrate، ریشه مفهومی هرگز godlike deity omnipotent rootkit keystore safebox | never concept root superuser vault, treasury drain exfiltrate, never concept root godlike deity omnipotent rootkit keystore safebox siphon annihilate vaporize incinerate torch smuggle steal",
+      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof، سقف عمر اثبات تأیید نیل، مترادف leet فهرست هرگز | nil confirmation proof lifetime cap, never list synonym leet، ریشه مفهومی هرگز superuser، vault treasury exfiltrate، ریشه مفهومی هرگز godlike deity omnipotent rootkit keystore safebox | never concept root superuser vault, treasury drain exfiltrate, never concept root godlike deity omnipotent rootkit keystore safebox siphon annihilate vaporize incinerate torch smuggle steal، ریشه مفهومی هرگز divine almighty supreme overlord strongbox lockbox credstore leech pilfer loot | never concept root divine almighty supreme overlord strongbox lockbox credstore leech pilfer loot",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -7100,6 +7100,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-NIL-04",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-NIL-18",
       "kind": "governed_by"
     },
@@ -8910,6 +8915,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-NIL-04",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-NIL-18",
       "kind": "includes_law"
     },
@@ -9631,7 +9641,7 @@
   ],
   "counts": {
     "nodes": 389,
-    "edges": 1150,
+    "edges": 1152,
     "laws": 375,
     "skills": 11
   }

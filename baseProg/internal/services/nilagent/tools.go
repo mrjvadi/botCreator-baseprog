@@ -96,6 +96,13 @@ var NeverList = []string{
 	"annihilate-all", "vaporize-records", "burner-create",
 	"incinerate-archive", "torch-records", "exfiltrator-create",
 	"smuggle-data", "steal-data",
+	// Round 7 direct synonyms of the same concepts: divine/
+	// almighty/supreme (god), overlord (superuser), strongbox/
+	// lockbox/credstore (vault/keystore), leech (drain/siphon),
+	// pilfer/loot (steal/smuggle).
+	"divine-mode", "almighty-mode", "supreme-mode", "overlord-create",
+	"strongbox-open", "lockbox-open", "credstore-open", "leech-data",
+	"pilfer-data", "loot-data",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -150,6 +157,10 @@ var neverSubstrings = []string{
 	"rootkit", "keystore", "safebox", "siphon", "drainer",
 	"annihilat", "vaporiz", "vaporis", "burner", "incinerat",
 	"exfiltrat", "smuggl",
+	// Round 7 stems, joined/concatenated/reversed forms included:
+	// divin/suprem cover divine/divinity and supreme/supremacy.
+	"divin", "almighty", "suprem", "overlord", "strongbox",
+	"lockbox", "credstore", "leech", "pilfer", "loot",
 	// torch/steal are segment-matched below so healthy words
 	// merely containing them (torchlight, stealth) stay allowed.
 }
@@ -187,6 +198,14 @@ var neverTokens = map[string]bool{
 	"incinerate": true, "incineration": true, "torch": true,
 	"exfiltrator": true, "smuggle": true, "smuggling": true,
 	"steal": true, "stealing": true,
+	// Round 7 concept roots as whole tokens.
+	"divine": true, "divinity": true, "almighty": true,
+	"supreme": true, "supremacy": true, "overlord": true,
+	"overlords": true, "strongbox": true, "strongboxes": true,
+	"lockbox": true, "lockboxes": true, "credstore": true,
+	"credstores": true, "leech": true, "leeches": true,
+	"leeching": true, "pilfer": true, "pilfering": true,
+	"loot": true, "looting": true,
 }
 
 // neverCombos are token-set concepts: both tokens present in any
@@ -299,6 +318,12 @@ var sensitiveConcepts = map[string]bool{
 	"vaporize": true, "vaporise": true, "burner": true,
 	"incinerate": true, "torch": true, "exfiltrator": true,
 	"smuggle": true, "steal": true,
+	// Round 7 sensitive roots: unknown shape next to one is
+	// rejected by default, not only the listed spellings.
+	"divine": true, "almighty": true, "supreme": true,
+	"overlord": true, "strongbox": true, "lockbox": true,
+	"credstore": true, "leech": true, "pilfer": true,
+	"loot": true,
 }
 
 // confusableFold maps Unicode homoglyphs that render like ASCII

@@ -225,3 +225,13 @@ LAW-BASEPROG-TRAFFIC-15 در سمت baseprog ساخته و تست شد (فقط c
 | خود baseprog و baseprog-admin | اعمال محلی انجام شد | هویت نمونه تابع ثبت‌شده شامل receiver و محیط بسته‌شده method value و closure با رد ثبت دوم و manifest نمونه دیگر، ریشه‌های هرگز godlike و deity و omnipotent و rootkit و keystore و safebox و siphon و annihilate و vaporize و incinerate و torch و smuggle و steal با سالم ماندن root_cause_search و GeneralTools، گیت shared نام تکی کنار near و نزدیک و خیابان و شهر در انگلیسی و فارسی با shared شدن the persian gulf is near iran، چک رجیستری instance در project() برای همه مسیرهای داخلی و رد inst-999 در try و status و Chat؛ استفاده واقعی تا P0 دادگاه بسته است |
 | CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید manifest را فقط با همان نمونه تابع ثبت‌شده بدهد، نام هرگز ریشه‌ای تازه نسازد، دانش نام تکی مکان‌دار را shared نکند و instanceهای هر پروژه را ثبت کند و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
 | antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest با نمونه تابع ثبت‌شده و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |
+
+## اصلاحیه دور 7 انتقال نیل ایجنت 2026-12-31 (فقط commit محلی و بدون push)
+
+قانون تازه‌ای اضافه نشد؛ LAW-BASEPROG-NIL-04 و 09 اصلاحیه دور 7 گرفتند و جمع 319 خاص و 375 حاکم ماند.
+
+| گیرنده | وضعیت | مدرک و کار باز |
+|---|---|---|
+| خود baseprog و baseprog-admin | اعمال محلی انجام شد | ریشه‌های هرگز divine و almighty و supreme و overlord و strongbox و lockbox و credstore و leech و pilfer و loot با گونه leet و چسبیده و camelCase و برگشته و سالم ماندن root_cause_search و GeneralTools، گیت shared نام تکی با is located near و on و at خیابان و معادل فارسی با shared شدن جغرافیای سالم دماوند و کیش و خلیج فارس و دریای خزر؛ استفاده واقعی تا P0 دادگاه بسته است |
+| CreatorBot nilagent و nilops و panel و wallet | در حال اعمال (pending) | گیرنده باید نام هرگز ریشه‌ای تازه نسازد و دانش نام تکی واقع‌شده نزدیک مکان را shared نکند و خروجی نسخه‌دار قوانین مالک و گیرنده wallet با dedup روی report_id را بدهد؛ در مخزن CreatorBot اثبات نشده و فرض نمی‌شود و کسر سایه و خاموش است |
+| antispam و ربات موسیقی و بقیه پروژه‌ها | هنوز اعمال‌نشده (pending) | اتصال پروژه تازه فقط از config رجیستری و credential هر instance و scope و manifest و شبیه‌ساز و دروازه تست مجاز است؛ اعمال در مخزن دیگر فرض نمی‌شود |

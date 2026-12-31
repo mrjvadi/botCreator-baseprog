@@ -3,7 +3,7 @@
 - گره: 389
 - قانون: 375
 - اسکیل: 11
-- یال: 1150
+- یال: 1152
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
