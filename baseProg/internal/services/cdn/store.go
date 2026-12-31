@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"baseprog/internal/platform/diskcap"
 )
 
 var (
@@ -287,11 +289,18 @@ func (s *Store) reserveQuota(owner string, add int64) error {
 		if err != nil {
 			return err
 		}
-		var used int64
+		var used, totalUsed int64
 		for _, m := range files {
+			totalUsed += m.Size
 			if m.EffectiveOwner() == owner {
 				used += m.Size
 			}
+		}
+		// LAW-BASEPROG-DISK-01: the whole cdn store stays under the
+		// 2 GB per-service disk cap; a write crossing it is rejected
+		// before the file becomes visible.
+		if err := diskcap.Check(totalUsed, add); err != nil {
+			return err
 		}
 		s.mu.Lock()
 		if s.gen != gen {

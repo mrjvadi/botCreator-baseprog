@@ -5,6 +5,12 @@ services:
   # mounted read-only; never the identities root or app bundle.
   admin:
     build: .
+    # LAW-BASEPROG-DISK-01: bounded logs under the 2 GB service cap.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     env_file:
       - .env

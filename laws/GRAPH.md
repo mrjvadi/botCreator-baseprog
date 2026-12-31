@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 389
-- قانون: 375
+- گره: 390
+- قانون: 376
 - اسکیل: 11
-- یال: 1154
+- یال: 1157
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
@@ -382,6 +382,7 @@
 - `LAW-BASEPROG-NIL-16` (law) — شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data
 - `LAW-BASEPROG-NIL-17` (law) — عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics
 - `LAW-BASEPROG-NIL-18` (law) — قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted
+- `LAW-BASEPROG-DISK-01` (law) — سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes
 - `usage-contract` (doc) — سند رسمی قرارداد استفاده از baseprog
 - `version-1` (version) — قوانین نسخه 1
 - `pack-board` (skill) — pack-board

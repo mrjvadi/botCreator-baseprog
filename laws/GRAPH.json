@@ -3760,6 +3760,16 @@
       "source": "LAWS.md"
     },
     {
+      "id": "LAW-BASEPROG-DISK-01",
+      "kind": "law",
+      "title": "سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes",
+      "title_fa": "سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes",
+      "title_en": "",
+      "keywords": "سقف دیسک، حد دیسک هر سرویس، مصرف دیسک، هشدار دیسک، نوشتن fail-closed | disk cap, per-service disk limit, disk usage, disk warning, fail-closed write, 2 GB limit",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
       "id": "usage-contract",
       "kind": "doc",
       "title": "سند رسمی قرارداد استفاده از baseprog",
@@ -4545,6 +4555,11 @@
     },
     {
       "from": "LAW-BASEPROG-DICTIONARY-15",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-DISK-01",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -6680,6 +6695,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-DISK-01",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-FORTUNE-01",
       "kind": "governed_by"
     },
@@ -8500,6 +8520,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-DISK-01",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-FORTUNE-01",
       "kind": "includes_law"
     },
@@ -9650,9 +9675,9 @@
     }
   ],
   "counts": {
-    "nodes": 389,
-    "edges": 1154,
-    "laws": 375,
+    "nodes": 390,
+    "edges": 1157,
+    "laws": 376,
     "skills": 11
   }
 }

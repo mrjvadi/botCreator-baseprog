@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"baseprog/internal/platform/diskcap"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -100,6 +102,15 @@ func (s *Store) UpsertAll(ctx context.Context, articles map[string]Article) (map
 		}
 		if len(models) == 0 {
 			continue
+		}
+		// LAW-BASEPROG-DISK-01: reject the batch before writing when
+		// it would cross the 2 GB per-service disk cap.
+		var incoming int64
+		for _, a := range pending {
+			incoming += int64(len(a.Title) + len(a.Summary) + len(a.ContentText) + 1024)
+		}
+		if err := diskcap.CheckMongo(ctx, s.coll.Database(), incoming); err != nil {
+			return changed, fmt.Errorf("news store: %w", err)
 		}
 		if _, err := s.coll.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false)); err != nil {
 			return changed, fmt.Errorf("news store: bulk upsert: %w", err)

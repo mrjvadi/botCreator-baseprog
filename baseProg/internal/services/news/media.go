@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"time"
 
+	"baseprog/internal/platform/diskcap"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -59,6 +61,10 @@ func (s *mediaStore) Save(ctx context.Context, rawURL string) (MediaRef, error) 
 	// Extension comes only from the detected real type, never the URL
 	// (D2-P1-05).
 	ext := imageExtension(img.ContentType)
+	// LAW-BASEPROG-DISK-01: fail-closed before the image write.
+	if err := diskcap.CheckMongo(ctx, s.files.Database(), int64(len(img.Body))); err != nil {
+		return MediaRef{}, fmt.Errorf("news media: %w", err)
+	}
 	opts := options.GridFSUpload().SetMetadata(ref)
 	if err := s.bucket.UploadFromStreamWithID(ctx, digest, digest+ext, bytes.NewReader(img.Body), opts); err != nil {
 		if mongo.IsDuplicateKeyError(err) {

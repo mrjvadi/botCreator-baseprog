@@ -5,7 +5,7 @@
 - مدل: پروژه کامل چندبخشی؛ 14 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده و nil ایجنت مشترک ساخته‌نشده داخل baseprog) و پنل عملیات جدا baseprog-admin
 - زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
 - مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
-- شمار قوانین خاص این رجیستری: 319 قانون؛ 283 approved و 36 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 375 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- شمار قوانین خاص این رجیستری: 320 قانون؛ 284 approved و 36 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 376 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
 - تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
 
 ## ترتیب خواندن
@@ -422,6 +422,8 @@
 - LAW-BASEPROG-NIL-16 — شرایط P0 استفاده واقعی در برابر انتقال محلی با داده جعلی | P0 conditions for real use versus local transfer with fake data — approved
 - LAW-BASEPROG-NIL-17 — عملیات نیل واحد منطقی و چند پروسه اعتماد جدا و برش بدون دو منطق زنده | nil operations as one logical unit with separate trust processes and cutover without two live logics — approved
 - LAW-BASEPROG-NIL-18 — قانون نیل اول در گراف و سند استفاده و انتشار و dissent حذف نمی‌شود | nil law first in graph usage and propagation and dissent is never deleted — approved
+
+- LAW-BASEPROG-DISK-01 — سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes — approved
 
 ## مدخل قوانین
 
@@ -4157,3 +4159,17 @@
 - اشتباه نیازمند اصلاح: انتقال محلی nil با project_id و قرارداد و حسابداری سایه انجام شد ولی خروجی نسخه‌دار قوانین مالک گرفته نشده و زمینه واگذاری امضاشده در گیرنده CreatorBot و گیرنده wallet و بقیه P0 دادگاه باز است و استفاده واقعی بسته است.
 - کلیدواژه: قانون نیل در گراف، انتشار نیل، dissent متخصص | nil law in graph, nil propagation, specialist dissent
 
+
+## بخش DISK
+
+### LAW-BASEPROG-DISK-01 — سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes
+- وضعیت: approved — تاریخ: 2027-01-01؛ دستور مستقیم مالک: «هیچ کس نباید بیشتر از دو گیگ حافظه چیز بکنه. داشته باشه از دیسک مصرف بکنه» و اعمال فوری روی همه سرویس‌ها.
+- دامنه: هر سرویس baseprog و هر سرویس زیرساختی آن (app و mongo و dragonfly و nats و elasticsearch و baseprog-admin) و هر گیرنده‌ای که قانون مصوب baseprog به آن منتشر می‌شود؛ داده، ایندکس، journal و diagnostic، فایل، کش، صف ماندگار، لایه نوشتنی کانتینر و لاگ همان سرویس داخل سقف است.
+- قانون (Rule): No service may use more than 2000000000 bytes (2 GB) of service-owned disk: its data volumes and bind-mounted data, database storage and indexes and journal and diagnostic files, files and caches and durable queues, container writable layer, and its logs. Shared read-only image layers are measured and reported once at host level and are not charged to one service; build cache is host disk, reported separately, and never a reason to exceed a service cap. Every service measures and reports its own disk use in bytes; at 80 percent of the cap (1600000000 bytes) it warns, and a new write that would cross the cap is rejected fail-closed before writing, never written until the disk fills and the service dies. Every disk-writing service carries a bounded retention or TTL and bounded log rotation sized so steady state stays under the cap: currency history keeps the tiered retention of LAW-BASEPROG-CURRENCY-30 (minute 24 hours, hourly 30 days, daily 400 days), news media keeps bounded retention and license-mode storage of LAW-BASEPROG-NEWS-15 and LAW-BASEPROG-NEWS-22 (no full text or image stored without an explicit grant, one text version only), cdn keeps per-owner quota under the service cap, chart cache and telegram and every other writer check the shared disk-cap guard before writing. Cleanup to get under the cap never deletes data without a tested backup first (archive read back and restored into a separate temporary database or container with collection counts proven, then the temporary copy removed), and never deletes data the approved retention and consumer contract still require; if safe cleanup cannot reach the cap, the exact bytes per collection and the owner decision needed are reported instead of an unsafe delete.
+- توضیح (Explanation): The owner cap is immediate and absolute per service; measuring in bytes, warning before the cap, and rejecting the crossing write keeps one growing service from filling the shared disk and taking every other service down with it.
+- جای زندگی: نگهبان مشترک baseProg/internal/platform/diskcap و سیم‌کشی نوشتن cdn و currency و news و chart، سقف لاگ و تنظیم ماندگاری در baseProg/docker-compose.yml و baseProg/docker-compose.server.yml و baseprog-admin/docker-compose.yml، و اندازه‌گیری سرور در گزارش checkpoint 75.
+- چرا و منبع: دستور مستقیم مالک 2027-01-01 و اندازه‌گیری واقعی سرور همان روز: volume مانگوی baseprog برابر 4315596253 بایت و بالای سقف بود.
+- استثنا: ندارد؛ بالا بردن سقف فقط با دستور صریح تازه مالک و اصلاحیه همین قانون است و سکوت یا رشد داده استثنا نیست.
+- تست و مدرک: تست واحد نگهبان سقف (زیر سقف، هشدار 80 درصد، رد نوشتن ردکننده سقف، اندازه‌گیری پوشه) و تست منفی نوشتن cdn بالای سقف و اندازه‌گیری قبل و بعد هر سرویس و volume روی سرور با عدد و backup آزموده پیش از پاک‌سازی؛ skip سبز نیست.
+- اشتباه نیازمند اصلاح: تا اعمال در هر گیرنده و اثبات روی سرور واقعی همان گیرنده، وضعیت انتشار pending صریح است و اعمال در مخزن دیگر فرض نمی‌شود؛ نوشتن‌هایی که هنوز نگهبان مشترک را صدا نمی‌زنند نقص باز صریح‌اند، نه رفتار مجاز.
+- کلیدواژه: سقف دیسک، حد دیسک هر سرویس، مصرف دیسک، هشدار دیسک، نوشتن fail-closed | disk cap, per-service disk limit, disk usage, disk warning, fail-closed write, 2 GB limit

@@ -52,7 +52,9 @@ done
 {
   cat <<'CONF'
 listen: 0.0.0.0:4222
-jetstream { store_dir: /data }
+jetstream { store_dir: /data
+  max_file_store: 256MB
+  max_memory_store: 64MB }
 tls {
   cert_file: /etc/nats/tls/server.pem
   key_file: /etc/nats/tls/server-key.pem

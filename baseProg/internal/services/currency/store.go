@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"baseprog/internal/platform/diskcap"
+
 	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -376,6 +378,12 @@ func (s *Store) recordHistory(ctx context.Context, changed map[string]Quote) {
 	if s.history == nil || len(changed) == 0 {
 		return
 	}
+	// LAW-BASEPROG-DISK-01: history writes fail closed at the cap;
+	// the Redis quote path itself is unaffected.
+	if err := diskcap.CheckMongoCached(ctx, s.history.Database(), int64(len(changed))*512); err != nil {
+		log.Printf("currency store: history write rejected: %v", err)
+		return
+	}
 	models := make([]mongo.WriteModel, 0, len(changed))
 	now := time.Now().UTC()
 	for name, q := range changed {
@@ -426,6 +434,10 @@ func (s *Store) History(ctx context.Context, key string, limit int) ([]historyRe
 // is logged, never returned as an error.
 func (s *Store) RecordSymbolPrice(ctx context.Context, symbol string, price float64) {
 	if s.history == nil {
+		return
+	}
+	if err := diskcap.CheckMongoCached(ctx, s.history.Database(), 512); err != nil {
+		log.Printf("currency store: symbol history write rejected: %v", err)
 		return
 	}
 	if _, err := s.history.BulkWrite(ctx, []mongo.WriteModel{minuteHistoryModel(historyKindSymbol, symbol, price, 0, 0, "", time.Now().UTC())}, options.BulkWrite().SetOrdered(false)); err != nil {
