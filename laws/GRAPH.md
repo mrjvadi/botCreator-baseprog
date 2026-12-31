@@ -1,11 +1,68 @@
 # گراف پروژه
 
-- گره: 304
-- قانون: 292
-- اسکیل: 9
-- یال: 887
+- گره: 362
+- قانون: 348
+- اسکیل: 11
+- یال: 1097
 
 ## گره‌ها
+- `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
+- `LAW-DBSEC-01` (law) — بررسی امنیتی دیتابیس قبل از تحویل — Database security review before delivery
+- `LAW-DBSEC-02` (law) — تزریق SQL و جدایی مستاجر — SQL injection tenant isolation
+- `LAW-DBSEC-03` (law) — کمترین دسترسی و جدا بودن نقش‌ها — Least privilege and separate roles
+- `LAW-DBSEC-04` (law) — secret و رمزنگاری و ماسک داده — Secrets, encryption and data masking
+- `LAW-DBSEC-05` (law) — درستی داده، پول و سهمیه — Data integrity, money and quota
+- `LAW-DBSEC-06` (law) — migration و backup و عملکرد امن — Safe migration, backup and performance
+- `LAW-FILEPKG-01` (law) — استاندارد فایل و package، کل کد در یک فایل نه — File and package standard, not all code in one file
+- `LAW-FILEPKG-02` (law) — کد تکراری ممنوع، بخش مشترک package مشترک — No duplicate code, shared part as a shared package
+- `LAW-FILEPKG-03` (law) — وابستگی یک‌طرفه و مرز روشن package — One-way dependencies and clear package boundaries
+- `LAW-FILEPKG-04` (law) — تست کنار همان بخش و کامنت لازم — Tests beside the part, comments where needed
+- `LAW-GEN-01` (law) — اول قانون، بعد کار — Law first, then work
+- `LAW-GEN-02` (law) — یک قانون مشترک برای همه بخش‌ها — One shared law for all parts
+- `LAW-GEN-03` (law) — بدون گپ — No gap
+- `LAW-GEN-04` (law) — فایل و ماژول مشترک — Shared file and module
+- `LAW-GEN-05` (law) — منشی قبل از دادگاه — Secretaries before the court
+- `LAW-GEN-06` (law) — دادگاه و اعمال همان چرخه — Court and same-cycle application
+- `LAW-GEN-07` (law) — بازرس بعد از هر بخش — Inspector after every part
+- `LAW-GEN-08` (law) — گراف مرکزی — Central graph
+- `LAW-GEN-09` (law) — دامنه هر بخش — Scope of every part
+- `LAW-GEN-10` (law) — مثال قانون نیست — An example is not a law
+- `LAW-GEN-11` (law) — مدرک، نه ادعا — Evidence, not claims
+- `LAW-GEN-12` (law) — امنیت و داده — Security and data
+- `LAW-GEN-13` (law) — نمونه دیگران — Other people's samples
+- `LAW-GEN-14` (law) — گزارش مرحله‌ای — Stage reports
+- `LAW-GEN-15` (law) — قوانین و توضیحات انگلیسی، گزارش به زبان کاربر — Laws and explanations in English, reports in the user language
+- `LAW-GEN-16` (law) — سطح مرکزی دو بخش: قوانین و کد — Central level in two parts: laws and code
+- `LAW-PANELGEN-01` (law) — کامپوننت واقعی، نه لایه نام‌گذاری — Real components, not a naming layer
+- `LAW-PANELGEN-02` (law) — انیمیشن با Motion برای همه — Motion animation for everyone
+- `LAW-PANELGEN-03` (law) — صفحه کامل نه پاپ‌آپ — Full page not popup
+- `LAW-PANELGEN-04` (law) — بدون رفرش و پرش اسکرول — No refresh scroll jump
+- `LAW-PANELGEN-05` (law) — کلیک فضای خالی ناوبری ندارد — Empty-space click does not navigate
+- `LAW-PANELGEN-06` (law) — برچسب کامل و تک‌خطی، بدون بریدگی — Complete single-line labels, no truncation
+- `LAW-PANELGEN-07` (law) — کارت جادار و دکمه هم‌اندازه — Spacious cards and equal buttons
+- `LAW-PANELGEN-08` (law) — منوی کناری دسته‌بندی‌شده درختی — Categorized tree sidebar
+- `LAW-PANELGEN-09` (law) — آیکون و فونت داخلی و پایدار — Internal stable icons and fonts
+- `LAW-PANELGEN-10` (law) — جستجو و فیلتر چسبان و قابل سوایپ — Sticky searchable filter row
+- `LAW-PANELGEN-11` (law) — اکشن ردیف در منوی سه‌نقطه — Row actions in a three-dot menu
+- `LAW-PANELGEN-12` (law) — جدول دسکتاپ واقعی و کارت موبایل — Real desktop table, mobile cards
+- `LAW-PANELGEN-13` (law) — چیدمان واقعی هر اندازه — Real layout for each size
+- `LAW-PANELGEN-14` (law) — راست‌چین و چپ‌چین، رقم انگلیسی، چندزبانه — RTL, LTR, English digits, multilingual
+- `LAW-PANELGEN-15` (law) — توکن معنایی روشن و تیره — Semantic light and dark tokens
+- `LAW-PANELGEN-16` (law) — حالت‌های کامل با راه بازیابی — Complete states with recovery
+- `LAW-PANELGEN-17` (law) — تایید پیامد و دکمه قدیمی — Consequence confirmation and stale actions
+- `LAW-PANELGEN-18` (law) — ماسک داده حساس — Mask sensitive data
+- `LAW-PANELGEN-19` (law) — داده نمایشی وارد حالت عادی نمی‌شود — Demo data never enters normal mode
+- `LAW-PANELGEN-20` (law) — سطح شناور و پاپ‌آپ روی محتوا نمی‌نشیند — Floating surfaces never cover content
+- `LAW-PANELGEN-21` (law) — داشبورد مرکز تصمیم — Dashboard as decision center
+- `LAW-PANELGEN-22` (law) — دامنه جدا، زبان دیداری یکی — Separate domains, one visual language
+- `LAW-PANELGEN-23` (law) — سیستم طراحی مشترک یک بار — Shared design system, built once
+- `LAW-PANELGEN-24` (law) — دسترس‌پذیری، عملکرد و سفر کامل — Accessibility, performance and full journey
+- `LAW-PANELGEN-25` (law) — نشست و امنیت مرورگر پنل — Panel session and browser security
+- `LAW-SEC-01` (law) — هکر دفاعی همیشه حاضر — Always-on defensive hacker
+- `LAW-SEC-02` (law) — تست منفی امنیتی و دروازه P0 — Security negative tests and the P0 gate
+- `LAW-EXTCONN-01` (law) — امنیت اتصال خارجی، هر گونه بدون استثنا — External connection security, every kind without exception
+- `LAW-EXTCONN-02` (law) — وب‌هوک و SSRF و احراز اتصال — Webhook SSRF and connection authentication
+- `LAW-EXTCONN-03` (law) — قطع و خطا و سقف اتصال خارجی — External connection failure and limits
 - `LAW-BASEPROG-CORE-01` (law) — قرارداد سرویس و endpoint یکسان برای هر دو transport
 - `LAW-BASEPROG-CORE-02` (law) — endpoint داخلی فقط NATS است و روی HTTP اصلاً route ندارد
 - `LAW-BASEPROG-CORE-03` (law) — خطای sentinel تنها قرارداد نگاشت وضعیت است
@@ -298,14 +355,15 @@
 - `LAW-BASEPROG-API-14` (law) — ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع
 - `LAW-BASEPROG-API-15` (law) — ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather
 - `LAW-BASEPROG-API-16` (law) — صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره
-- `registry` (registry) — laws
 - `usage-contract` (doc) — سند رسمی قرارداد استفاده از baseprog
 - `version-1` (version) — قوانین نسخه 1
 - `pack-board` (skill) — pack-board
 - `pack-court` (skill) — pack-court
+- `pack-database-security` (skill) — pack-database-security
 - `pack-graph` (skill) — pack-graph
 - `pack-inspector` (skill) — pack-inspector
 - `pack-models` (skill) — pack-models
+- `pack-panel-uiux` (skill) — pack-panel-uiux
 - `pack-project-onboarding` (skill) — pack-project-onboarding
 - `pack-rules` (skill) — pack-rules
 - `pack-secretaries` (skill) — pack-secretaries

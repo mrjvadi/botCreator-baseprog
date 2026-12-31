@@ -6,21 +6,27 @@ Usage: python3 tools/graph_query.py --project <laws-dir> "پرس‌وجو"
 Stdlib only, local only, no network. Prints matching nodes, best first.
 Exit code 1 when nothing matches.
 """
-import argparse, json, sys
+import argparse, json, re, sys
 from pathlib import Path
 
-def score(node, terms):
-    hay_id = node["id"].lower()
-    hay_title = node.get("title", "").lower()
-    hay_kw = node.get("keywords", "").lower()
+def norm(s):
+    return re.sub(r"\s+", " ", s.lower().replace("‌", " ").replace("-", " ")).strip()
+
+
+def score(node, query, terms):
+    hay_title = norm(node.get("title_fa", "") + " " + node.get("title_en", "") +
+                     " " + node.get("title", "") + " " + node["id"])
+    hay_kw = norm(node.get("keywords", ""))
     s = 0
+    if query and query in hay_title:
+        s += 100
+    if query and query in hay_kw:
+        s += 80
     for t in terms:
         if t in hay_title:
-            s += 3
+            s += 10
         if t in hay_kw:
-            s += 2
-        if t in hay_id:
-            s += 1
+            s += 6
     return s
 
 def main():
@@ -29,8 +35,10 @@ def main():
     ap.add_argument("query")
     args = ap.parse_args()
     graph = json.loads((Path(args.project) / "GRAPH.json").read_text(encoding="utf-8"))
-    terms = [t.lower() for t in args.query.split() if t.strip()]
-    ranked = sorted(((score(n, terms), n) for n in graph["nodes"]),
+    query = norm(args.query)
+    terms = [t for t in query.split() if len(t) > 1]
+    ranked = sorted(((score(n, query, terms), n) for n in graph["nodes"]
+                     if n.get("status") != "superseded"),
                     key=lambda x: (-x[0], x[1]["id"]))
     hits = [(s, n) for s, n in ranked if s > 0]
     if not hits:

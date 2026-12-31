@@ -1,0 +1,5 @@
+name: "pack_panel_uiux"
+title: "pack-panel-uiux — قوانین سخت UI/UX پنل"
+description: "ساخت هر پنل وب و موبایل و داشبورد و کنسول مشتری با قوانین سخت UI/UX: کامپوننت واقعی، صفحه کامل، بدون رفرش، برچسب کامل، منوی درختی و سفر کامل."
+category: "Creation"
+include_in_prompt: true

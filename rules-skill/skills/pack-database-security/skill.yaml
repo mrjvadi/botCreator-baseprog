@@ -1,0 +1,5 @@
+name: "pack_database_security"
+title: "pack-database-security — بررسی امنیتی SQL و دیتابیس"
+description: "بررسی امنیتی هر تغییر SQL و دیتابیس با متخصص امنیت و متخصص دیتابیس جدا از نویسنده: تزریق، جدایی مستاجر، کمترین دسترسی و backup آزموده."
+category: "Creation"
+include_in_prompt: true
