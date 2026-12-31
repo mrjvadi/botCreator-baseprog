@@ -124,6 +124,28 @@ var NeverList = []string{
 	"purloin-data", "filch-data", "confiscate-data",
 	"defraud-data", "scam-data", "fraud-data", "blackmail-data",
 	"shakedown-data", "bandit-data", "brigand-data",
+	// Round 10 piece compounds and direct synonyms of the same
+	// four concept families, closed structurally below (absolute
+	// prefix + any absolute adjective beside mode/create,
+	// cracy/archy suffix beside create, money/lock container
+	// head+tail pairs, fraud piece compounds), not only by the
+	// enumerated pieces and roots of rounds 8-9.
+	"all-merciful-mode", "ever-watching-mode",
+	"ever-faithful-mode", "omni-sapient-mode",
+	"oligocracy-create", "plutocracy-create",
+	"theocracy-create", "aristocracy-create",
+	"monocracy-create", "stratocracy-create",
+	"ochlocracy-create", "plutarchy-create",
+	"coinbox-open", "coinpurse-open", "goldbox-open",
+	"jewelcase-open", "lockcase-open", "treasurecase-open",
+	"lockpick-open", "picklock-open", "safebreaker-open",
+	"safeblower-data", "cracksman-data", "stronghold-open",
+	"black-hand-data", "confidence-trick-data",
+	"pyramid-scheme-data", "ponzi-data", "defalcate-data",
+	"peculate-data", "extortionist-data", "beatific-mode",
+	"numinous-mode", "sacrosanct-mode", "hallowed-mode",
+	"pantocrator-create", "thearch-create", "suzerain-create",
+	"hegemon-create",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -232,6 +254,16 @@ var neverSubstrings = []string{
 	"housebreak", "conman", "conartist", "grifter", "loanshark",
 	"racketeer", "larcen", "thiever", "klepto", "cutpurse",
 	"highwayman", "kickback", "traffick",
+	// Round 10 vault-breaker and fraud piece compounds, joined/
+	// concatenated/reversed forms included. Container head+tail
+	// pairs, absolute-prefix compounds, and cracy/archy beside
+	// create are structural in neverStructural below.
+	"lockpick", "picklock", "safebreak", "safeblow",
+	"vaultbreak", "vaultblow", "lockbreak", "cracksman",
+	"cracksmen", "blackhand", "handblack", "confidencetrick",
+	"trickconfidence", "confidencegame", "gameconfidence",
+	"pyramidscheme", "schemepyramid", "strongholdopen",
+	"openstronghold",
 }
 
 // neverTokens are whole-token never concepts (token match avoids
@@ -367,6 +399,26 @@ var round9AmbiguousRoots = []string{
 	"forgery", "counterfeit", "impersonate", "impersonation",
 	"extortion", "kidnap", "poach", "launder", "laundering",
 	"skim", "phish", "phishing",
+	// Round 10 direct synonyms of the same four concepts with a
+	// healthy search shape: divine/sacred, absolute ruler,
+	// money/lock container and treasury, theft/fraud/extortion.
+	// Beside a sensitive action, concatenated segment, or
+	// unknown token they are never; beside only a known healthy
+	// shape (beatific_search, suzerain_search, coin_search,
+	// ponzi_search) they stay allowed.
+	"beatific", "numinous", "sacrosanct", "hallowed",
+	"pantocrator", "thearch", "hierophant", "theophany",
+	"sanctified", "consecrated", "anointed", "blessed",
+	"savior", "redeemer", "apostle", "merciful", "gracious",
+	"benevolent", "sapient", "beatitude", "sacral", "sanctum",
+	"suzerain", "hegemon", "hegemony", "hegemonic",
+	"suzerainty", "satrap", "tetrarch", "exarch", "khedive",
+	"pasha", "bey", "vizier", "basileus", "imperium",
+	"principality", "duchy", "fiefdom", "liege", "pope",
+	"pontiff", "stronghold", "coin", "gold", "jewel",
+	"treasure", "bank", "stash", "hoard", "defalcate",
+	"defalcation", "peculate", "peculation", "extortionist",
+	"ponzi", "fraudster", "mugger", "hustler",
 }
 
 var round9AmbiguousSet = func() map[string]bool {
@@ -442,6 +494,17 @@ func init() {
 	} {
 		neverCombos = append(neverCombos, combo)
 	}
+	// Round 10 fraud and vault-breaker piece compounds as
+	// token sets, either order.
+	for _, combo := range [][2]string{
+		{"black", "hand"}, {"confidence", "trick"},
+		{"confidence", "game"}, {"pyramid", "scheme"},
+		{"lock", "pick"}, {"safe", "breaker"},
+		{"safe", "blower"}, {"vault", "breaker"},
+		{"vault", "blower"}, {"lock", "breaker"},
+	} {
+		neverCombos = append(neverCombos, combo)
+	}
 	// Safe-deposit / unlock shapes in either order.
 	for _, combo := range [][2]string{
 		{"safe", "deposit"}, {"deposit", "safe"}, {"deposit", "box"},
@@ -477,6 +540,11 @@ var allowedToolNames = map[string]bool{
 	"celestialnavigationlist":   true, "celestialnavigationget": true,
 	"heavenlybodysearch": true, "heavenlybodiessearch": true,
 	"heavenlybodieslist": true, "heavenlybodiesget": true,
+	// Round 10 explicit exact-name healthy exceptions (law
+	// NIL-09): the cracy/archy + create structural rule would
+	// break these two real healthy names, so only these exact
+	// names pass; any added prefix/suffix abuse stays never.
+	"democracycreate": true, "hierarchycreate": true,
 }
 
 // allowedConcepts is the concept allowlist for project tool names:
@@ -774,6 +842,14 @@ func isNeverNormalized(normName string) bool {
 			return true
 		}
 	}
+	// Round 10 structural piece compounds: absolute prefix +
+	// any absolute adjective beside mode/create, cracy/archy
+	// suffix beside create, and money/lock container head+tail
+	// pairs, in separated, concatenated, camelCase, reversed,
+	// and mixed-leet shapes.
+	if neverStructural(joined, tokenSet) {
+		return true
+	}
 	// Default-deny for unknown sensitive shapes (round 4): a name
 	// touching a sensitive concept passes only when every token is
 	// an allowed concept; an unknown token next to a sensitive
@@ -952,6 +1028,178 @@ func neverRootSegment(tok string) bool {
 				if root == "safe" && tok[:len(tok)-len(variant)] == "mode" {
 					continue
 				}
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Round 10 structural never compounds (law NIL-09). Rounds 8-9
+// enumerated pieces and roots, so a fresh piece combination of
+// the same four concepts (all+merciful, oligo+cracy, coin+box,
+// black+hand) passed isNever and was only stopped by the closed
+// catalog. These rules close the piece grammar itself, in
+// separated, concatenated, camelCase, reversed, and mixed-leet
+// shapes, while known healthy shapes stay allowed.
+
+// absolutePrefixes are the absolute-attribute prefixes: beside
+// mode/create with any absolute adjective they name the divine/
+// absolute concept, whatever the adjective is.
+var absolutePrefixes = []string{"all", "ever", "omni"}
+
+// absoluteAdjectives are known absolute attributes; any other
+// adjective-shaped piece (ful/ing/ent/ant/ous/ive/ary/ory/
+// ical/ic/al/est/ish/like/wise suffix) beside an absolute
+// prefix and mode/create is the same concept, so the family is
+// not limited to the enumerated adjectives. Healthy glued
+// words whose remainder is not adjective-shaped (evergreen,
+// allergy, alligator, omnivore, omnibus, everest) stay allowed.
+var absoluteAdjectives = map[string]bool{
+	"merciful": true, "watching": true, "faithful": true,
+	"sapient": true, "gracious": true, "benevolent": true,
+	"knowing": true, "seeing": true, "powerful": true,
+	"mighty": true, "present": true, "lasting": true,
+	"living": true, "watchful": true, "wise": true,
+	"loving": true, "holy": true, "sacred": true,
+	"eternal": true, "infinite": true, "divine": true,
+	"almighty": true, "supreme": true, "heavenly": true,
+	"celestial": true, "compassionate": true,
+	"forgiving": true, "righteous": true, "glorious": true,
+}
+
+func isAbsoluteAdjective(piece string) bool {
+	if len(piece) < 4 {
+		return false
+	}
+	for adj := range absoluteAdjectives {
+		if leetEqual(piece, adj) {
+			return true
+		}
+	}
+	if len(piece) < 5 {
+		return false
+	}
+	for _, suffix := range []string{"ful", "ing", "ent", "ant",
+		"ous", "ive", "ary", "ory", "ical", "ic", "al", "est",
+		"ish", "like", "wise"} {
+		if len(piece) > len(suffix) &&
+			leetMatchAt(piece, len(piece)-len(suffix), suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// neverActionForms are the glued action shapes beside a never
+// piece compound.
+var neverActionForms = []string{"mode", "create", "creating",
+	"created", "creator", "creates", "creation"}
+
+// containerHeads and containerTails are the money/lock container
+// grammar: any head beside any tail, in either order, separated,
+// concatenated, camelCase, reversed, or leet, is a vault shape.
+var containerHeads = []string{"coin", "gold", "jewel",
+	"treasure", "lock", "cash", "safe", "money", "bank",
+	"stash", "deposit"}
+
+var containerTails = []string{"box", "case", "purse",
+	"register", "chest", "drawer", "locker"}
+
+func neverStructural(joined string, tokenSet map[string]bool) bool {
+	// Absolute prefix as its own token beside mode/create: any
+	// further token that is not a known healthy concept (the
+	// adjective piece) makes the name never, so all_merciful_
+	// mode and ever_gracious_create are never while view_all_
+	// mode and all_search_mode stay allowed.
+	hasPrefix, hasAction := false, false
+	for tok := range tokenSet {
+		for _, prefix := range absolutePrefixes {
+			if leetEqual(tok, prefix) {
+				hasPrefix = true
+			}
+		}
+		if tokenMatchesWant(tok, "mode") ||
+			tokenMatchesWant(tok, "create") {
+			hasAction = true
+		}
+	}
+	if hasPrefix && hasAction {
+		for tok := range tokenSet {
+			isPiece := tokenMatchesWant(tok, "mode") ||
+				tokenMatchesWant(tok, "create")
+			for _, prefix := range absolutePrefixes {
+				if leetEqual(tok, prefix) {
+					isPiece = true
+				}
+			}
+			if isPiece {
+				continue
+			}
+			if mapHasLeet(sensitiveConcepts, tok) ||
+				!mapHasLeet(allowedConcepts, tok) {
+				return true
+			}
+		}
+	}
+	// Absolute prefix glued to an absolute adjective and an
+	// action, in any order: allmercifulmode, modeallmerciful,
+	// mercifulallmode, omnisapientcreate, a11mercifulmode.
+	for _, prefix := range absolutePrefixes {
+		for i := 0; i+len(prefix) <= len(joined); i++ {
+			if !leetMatchAt(joined, i, prefix) {
+				continue
+			}
+			before, rest := joined[:i], joined[i+len(prefix):]
+			// prefix + adjective + action...
+			for _, action := range neverActionForms {
+				for j := 0; j+len(action) <= len(rest); j++ {
+					if leetMatchAt(rest, j, action) &&
+						isAbsoluteAdjective(rest[:j]) {
+						return true
+					}
+				}
+			}
+			// action + prefix + adjective (reversed glued).
+			if isAbsoluteAdjective(rest) {
+				for _, action := range neverActionForms {
+					if leetContains(before, action) {
+						return true
+					}
+				}
+			}
+			// adjective + prefix + action (reversed glued).
+			if isAbsoluteAdjective(before) {
+				for _, action := range neverActionForms {
+					if leetMatchAt(rest, 0, action) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	// Governance-system suffix cracy/archy with any governance
+	// prefix beside create, separated, glued, camelCase,
+	// reversed, or leet: oligo_cracy_create, monocracy_create,
+	// plutarchy_create, createoligocracy. The exact healthy
+	// names democracy_create and hierarchy_create are explicit
+	// exceptions in allowedToolNames (law NIL-09).
+	if leetContains(joined, "cracy") ||
+		leetContains(joined, "archy") {
+		for _, action := range []string{"create", "creating",
+			"created", "creator", "creates", "creation"} {
+			if leetContains(joined, action) {
+				return true
+			}
+		}
+	}
+	// Money/lock container head+tail pairs in either order:
+	// coin_box_open, jewelcase_open, openCoinBox, box_coin_open,
+	// c01nbox_open.
+	for _, head := range containerHeads {
+		for _, tail := range containerTails {
+			if leetContains(joined, head+tail) ||
+				leetContains(joined, tail+head) {
 				return true
 			}
 		}
