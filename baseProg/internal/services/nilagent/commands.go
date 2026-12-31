@@ -1,10 +1,7 @@
 package nilagent
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -54,58 +51,29 @@ type NilopsRequest struct {
 	Delegation Delegation `json:"delegation"`
 }
 
-// confirmation is a one-time, short-lived token bound to identity,
-// action, canonical arguments, and target.
-type confirmation struct {
-	token     string
-	projectID string
-	actor     string
-	action    string
-	argsHash  string
-	expires   time.Time
-	used      bool
-}
-
-type confirmStore struct {
-	mu    sync.Mutex
-	items map[string]*confirmation
-}
-
-var confirms = &confirmStore{items: map[string]*confirmation{}}
-
-func (c *confirmStore) mint(id Identity, action, args string) string {
-	raw := make([]byte, 16)
-	_, _ = rand.Read(raw)
-	token := hex.EncodeToString(raw)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.items[token] = &confirmation{token: token, projectID: id.ProjectID,
-		actor: actorOf(id), action: action, argsHash: args,
-		expires: time.Now().Add(2 * time.Minute)}
-	return token
-}
-
-func (c *confirmStore) consume(id Identity, token, action, args string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	item, ok := c.items[token]
-	if !ok || item.used || time.Now().After(item.expires) ||
-		item.projectID != id.ProjectID || item.actor != actorOf(id) ||
-		item.action != action || item.argsHash != args {
-		return ErrConfirm
+// commandScope is the explicit scope each catalog command requires; an
+// identity with no scope runs nothing, not even read commands.
+func commandScope(name string) []string {
+	switch name {
+	case "status", "errors", "usage":
+		return []string{ScopeRead, ScopeChat}
+	case "settings.toggle_tool":
+		return []string{ScopeSettings}
+	case "project.suspend":
+		return []string{ScopeAdmin}
 	}
-	item.used = true
 	return nil
 }
 
-// RunCommand executes one catalog command. Change commands need a
-// one-time confirmation; sensitive commands need confirmation from
-// outside the agent (second channel/panel) and never run in a group.
-// Every command and rejection is audited; audit failure refuses.
-func (s *Service) RunCommand(id Identity, name, args, confirmToken string, externalConfirm, inGroup bool) (string, error) {
+// RunCommand executes one catalog command. Change and sensitive
+// commands need a one-time signed confirmation proof minted outside
+// the agent (confirm.go); a bool claim is never accepted and the agent
+// mints nothing itself. Sensitive never runs in a group. Every command
+// and rejection is audited; audit failure before execution refuses.
+func (s *Service) RunCommand(id Identity, name, args, confirmProof string, inGroup bool) (string, error) {
 	audit := func(result, reason string) error {
-		return s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
-			Action: name, Result: result, Reason: reason, Origin: "chat"})
+		return s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: name, Result: result, Reason: reason, Origin: "chat"})
 	}
 	if isNever(name) {
 		_ = audit("rejected", "never-list")
@@ -117,46 +85,54 @@ func (s *Service) RunCommand(id Identity, name, args, confirmToken string, exter
 		return "", wrapSentinel(ErrBadRequest, "command %s not in closed catalog", name)
 	}
 	if _, err := s.project(id); err != nil {
+		_ = audit("rejected", "unregistered-or-suspended-project")
 		return "", err
 	}
-	switch cmd.Risk {
-	case RiskChange:
-		if confirmToken == "" {
-			token := confirms.mint(id, name, args)
-			if err := audit("rejected", "confirmation-required"); err != nil {
-				return "", err
-			}
-			return "confirm:" + token, ErrConfirm
+	scoped := false
+	for _, scope := range commandScope(name) {
+		if id.Has(scope) {
+			scoped = true
 		}
-		if err := confirms.consume(id, confirmToken, name, args); err != nil {
-			_ = audit("rejected", "bad-confirmation")
-			return "", err
-		}
-	case RiskSensitive:
-		if inGroup || !externalConfirm {
-			_ = audit("rejected", "sensitive-needs-external-confirmation")
-			return "", ErrConfirm
-		}
+	}
+	if !scoped {
+		_ = audit("rejected", "scope")
+		return "", ErrForbidden
+	}
+	// Verify (without consuming) before the pre-execution audit so an
+	// audit failure does not burn a valid one-time proof.
+	if err := s.requireConfirm(id, cmd.Risk, name, args, confirmProof, inGroup, false); err != nil {
+		_ = audit("rejected", "confirmation-required-or-invalid")
+		return "", err
+	}
+	if err := audit("started", ""); err != nil {
+		return "", err
+	}
+	if err := s.requireConfirm(id, cmd.Risk, name, args, confirmProof, inGroup, true); err != nil {
+		_ = audit("rejected", "confirmation-replay")
+		return "", err
+	}
+	// Result text is built by code from records, never by the model.
+	var out string
+	switch name {
+	case "status":
+		st, _ := s.Status(Identity{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Scopes: map[string]bool{ScopeRead: true}})
+		out = "status: plan=" + st["plan"].(string) + " shadow=true"
+	case "usage":
+		u := s.quota.Usage(Project{ProjectID: id.ProjectID})
+		out = "usage: tokens=" + itoa(u.TokensUsed) + " traffic=" + itoa(u.TrafficTotal)
+	case "errors":
+		out = "errors: none recorded (simulator)"
+	case "project.suspend":
+		s.SuspendProject(id.ProjectID, true)
+		out = "project suspended"
+	default:
+		out = "done: " + name + " " + strings.TrimSpace(args)
 	}
 	if err := audit("ok", ""); err != nil {
 		return "", err
 	}
-	// Result text is built by code from records, never by the model.
-	switch name {
-	case "status":
-		st, _ := s.Status(Identity{ProjectID: id.ProjectID, Scopes: map[string]bool{ScopeRead: true}})
-		return "status: plan=" + st["plan"].(string) + " shadow=true", nil
-	case "usage":
-		u := s.quota.Usage(Project{ProjectID: id.ProjectID})
-		return "usage: tokens=" + itoa(u.TokensUsed) + " traffic=" + itoa(u.TrafficTotal), nil
-	case "errors":
-		return "errors: none recorded (simulator)", nil
-	case "project.suspend":
-		s.SuspendProject(id.ProjectID, true)
-		return "project suspended", nil
-	default:
-		return "done: " + name + " " + strings.TrimSpace(args), nil
-	}
+	return out, nil
 }
 
 func itoa(n int64) string {

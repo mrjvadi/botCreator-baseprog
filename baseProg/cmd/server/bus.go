@@ -31,6 +31,7 @@ type busWiring struct {
 // an unauthenticated bus connection is never made. With it, every
 // identity must load and connect or startup fails closed.
 func connectBus(natsURL string) *busWiring {
+	loadNilProjectConfigs()
 	dir := os.Getenv("BASEPROG_BUS_IDENTITY_DIR")
 	if dir == "" {
 		log.Printf("nats: BASEPROG_BUS_IDENTITY_DIR unset — bus disabled, HTTP only (no anonymous bus connection)")
@@ -47,7 +48,7 @@ func connectBus(natsURL string) *busWiring {
 	if err != nil {
 		log.Fatalf("nats: %v", err)
 	}
-	if err := reg.Require(busid.Identities...); err != nil {
+	if err := reg.Require(busid.IdentitiesList()...); err != nil {
 		log.Fatalf("nats: %v", err)
 	}
 	identities := busid.AppIdentities
@@ -137,7 +138,7 @@ func (b *busWiring) subscribeFor(service string) func(subject string, handler fu
 	}
 	return func(subject string, handler func(data []byte)) (func(), error) {
 		allowed := false
-		for _, e := range busid.Edges {
+		for _, e := range busid.EdgesList() {
 			if e.Subject != subject {
 				continue
 			}

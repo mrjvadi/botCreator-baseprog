@@ -30,14 +30,25 @@
 //     inspector. See FakeEchoTool for a worked fake example + its test.
 //   - Project-specific tool/command: declare it in that project's
 //     Manifest (tools.go) with schema, risk, confirmation, cost, and
-//     the explicit never list; the owner approves the manifest hash.
-//     It never enters the shared core.
+//     the explicit never list; the owner approves the manifest hash
+//     with a signed external confirmation proof (confirm.go), never a
+//     bool. It never enters the shared core. Change/sensitive tools
+//     and commands on every path (Chat confirm_token, RunCommand,
+//     Telegram) need that one-time outside proof plus their scope.
 //   - New management command: only via the closed CommandCatalog in
 //     commands.go with a risk level and code-built result text; the
 //     never list can never enter the catalog.
-//   - New project: RegisterProject in registry.go (project_id, owner,
-//     scopes, plan, quota), its own credential and bus ACL edges, its
-//     manifest, contract + negative tests in the simulator with fake
-//     data, shadow quota, then staged rollout (read-only owner-only,
-//     then confirmed changes, then other actors).
+//   - New project: add it to the registry config
+//     (BASEPROG_NIL_PROJECTS_FILE, ParseProjectConfigs in registry.go)
+//     with project_id, owner, plan, and explicit scopes; provision its
+//     own credential bundle (busacl -projects) so busid registers its
+//     identity, nil contract edges, and server ACL; then its manifest,
+//     contract + negative tests in the simulator with fake data,
+//     shadow quota, and staged rollout. Admin targets a project only
+//     via the signed nil.admin:<project> scope.
+//   - Seal key and confirmation verifier come only from env/secret
+//     (BASEPROG_NIL_SEAL_KEY, BASEPROG_NIL_CONFIRM_PUBKEY); production
+//     startup fails without them and no default exists in source.
+//     The in-memory store is the explicit local limit; the migration
+//     schema (all tables, forced RLS) is the production contract.
 package nilagent

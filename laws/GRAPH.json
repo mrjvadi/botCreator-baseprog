@@ -3605,7 +3605,7 @@
       "title": "هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL",
       "title_fa": "هویت فقط از credential و envelope امضاشده و یال busid و ACL | identity only from credential with signed envelope busid edges and ACL",
       "title_en": "",
-      "keywords": "هویت credential نیل، envelope امضاشده، یال busid، ACL نیل | nil credential identity, signed envelope, busid edges, nil ACL",
+      "keywords": "هویت credential نیل، envelope امضاشده، یال busid، ACL نیل | nil credential identity, signed envelope, busid edges, nil ACL، رجیستری پروژه نیل، credential هر پروژه، admin پروژه‌محور | nil project registry, per-project credential, project-scoped admin",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3645,7 +3645,7 @@
       "title": "سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id",
       "title_fa": "سهمیه و سقف هزینه هر پروژه و رزرو و تسویه و ترافیک و کسر یک جا با report_id | per-project quota and cost cap with reserve settle traffic and single deduction by report_id",
       "title_en": "",
-      "keywords": "سهمیه نیل، سقف هزینه، رزرو و تسویه، کسر یک جا، موجودی مشترک | nil quota, cost cap, reserve and settle, single deduction, shared balance, report_id",
+      "keywords": "سهمیه نیل، سقف هزینه، رزرو و تسویه، کسر یک جا، موجودی مشترک | nil quota, cost cap, reserve and settle, single deduction, shared balance, report_id، idempotency اتمیک نیل، cap تسویه، ترافیک منفی | nil atomic idempotency, settle cap, negative traffic",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3665,7 +3665,7 @@
       "title": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_fa": "کاتالوگ بسته دستور و سطح ریسک و فهرست هرگز و تأیید حساس و audit هر دستور | closed command catalog risk levels never list sensitive confirmation and audit of every command",
       "title_en": "",
-      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit",
+      "keywords": "کاتالوگ دستور نیل، فهرست هرگز، تأیید حساس، audit دستور | nil command catalog, never list, sensitive confirmation, command audit، تأیید بیرونی ابزار نیل، نرمال‌سازی فهرست هرگز، اثبات امضاشده تأیید | nil tool external confirmation, never list normalization, signed confirmation proof",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -7090,6 +7090,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-NIL-02",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-NIL-18",
       "kind": "governed_by"
     },
@@ -8890,6 +8895,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-NIL-02",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-NIL-18",
       "kind": "includes_law"
     },
@@ -9611,7 +9621,7 @@
   ],
   "counts": {
     "nodes": 389,
-    "edges": 1146,
+    "edges": 1148,
     "laws": 375,
     "skills": 11
   }

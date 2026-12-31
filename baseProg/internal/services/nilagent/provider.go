@@ -16,13 +16,14 @@ import (
 // the consumer: only HasKey is visible, and the key appears in no
 // response, error, log, audit, model context, tool, or output file.
 type Provider struct {
-	ProjectID string `json:"project_id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"` // chat|image|speech|transcribe|vision
-	BaseURL   string `json:"base_url"`
-	Model     string `json:"model"`
-	HasKey    bool   `json:"has_key"`
-	sealedKey string
+	ProjectID  string `json:"project_id"`
+	InstanceID string `json:"instance_id,omitempty"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"` // chat|image|speech|transcribe|vision
+	BaseURL    string `json:"base_url"`
+	Model      string `json:"model"`
+	HasKey     bool   `json:"has_key"`
+	sealedKey  string
 }
 
 // ModelClient is the provider client boundary. The real client holds
@@ -71,17 +72,30 @@ type providerStore struct {
 	breaker   map[string]time.Time // provider quota breaker until
 }
 
+// newProviderStore takes the seal key only from env/secret outside the
+// repo (wiring reads BASEPROG_NIL_SEAL_KEY). There is no default seal
+// key in source: without a valid 32-byte key, sealing a provider key
+// is refused, and production startup fails in the wiring.
 func newProviderStore(sealKey []byte) *providerStore {
 	if len(sealKey) != 32 {
-		// Local fake-data default so the simulator runs; production
-		// must inject the real seal key or startup fails there.
-		sealKey = make([]byte, 32)
-		copy(sealKey, []byte("local-fake-seal-key-not-real!!"))
+		sealKey = nil
 	}
 	return &providerStore{sealKey: sealKey, providers: map[string]*Provider{}, breaker: map[string]time.Time{}}
 }
 
+// ParseSealKey decodes a base64 32-byte seal key from env/secret.
+func ParseSealKey(raw string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+	if err != nil || len(b) != 32 {
+		return nil, wrapSentinel(ErrBadRequest, "seal key must be base64 32 bytes")
+	}
+	return b, nil
+}
+
 func (p *providerStore) seal(label, plaintext string) (string, error) {
+	if len(p.sealKey) != 32 {
+		return "", ErrSealKey
+	}
 	block, err := aes.NewCipher(p.sealKey)
 	if err != nil {
 		return "", err
@@ -107,12 +121,16 @@ func (p *providerStore) PutProvider(id Identity, prov Provider, apiKey string) (
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	k := key(id.ProjectID, prov.Name)
+	k := key(id.ProjectID, id.InstanceID, prov.Name)
 	if cur, ok := p.providers[k]; ok && cur.HasKey && apiKey == "" &&
 		(cur.BaseURL != prov.BaseURL || cur.Kind != prov.Kind) {
 		return Provider{}, wrapSentinel(ErrBadRequest, "changing provider url/kind requires re-entering the key")
 	}
 	prov.ProjectID = id.ProjectID
+	prov.InstanceID = id.InstanceID
+	// has_key is server-derived only; a client-sent value is ignored.
+	prov.HasKey = false
+	prov.sealedKey = ""
 	if apiKey != "" {
 		sealed, err := p.seal("nil/provider/"+id.ProjectID+"/"+prov.Kind, apiKey)
 		if err != nil {
@@ -121,21 +139,26 @@ func (p *providerStore) PutProvider(id Identity, prov Provider, apiKey string) (
 		prov.sealedKey = sealed
 		prov.HasKey = true
 	} else if cur, ok := p.providers[k]; ok {
-		prov.sealedKey, prov.HasKey = cur.sealedKey, cur.HasKey
+		prov.sealedKey = cur.sealedKey
 	}
 	cp := prov
 	p.providers[k] = &cp
 	return publicProvider(cp), nil
 }
 
-func publicProvider(p Provider) Provider { p.sealedKey = ""; return p }
+// publicProvider derives has_key only from the real sealed record.
+func publicProvider(p Provider) Provider {
+	p.HasKey = p.sealedKey != ""
+	p.sealedKey = ""
+	return p
+}
 
 func (p *providerStore) ListProviders(id Identity) []Provider {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []Provider
 	for _, prov := range p.providers {
-		if prov.ProjectID == id.ProjectID {
+		if prov.ProjectID == id.ProjectID && prov.InstanceID == id.InstanceID {
 			out = append(out, publicProvider(*prov))
 		}
 	}

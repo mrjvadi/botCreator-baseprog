@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Identity names. Services connect as themselves; platform is the
@@ -50,6 +51,9 @@ func IdentityBundle(name string) ([]string, bool) {
 	case CreatorBot:
 		return []string{CreatorBot}, true
 	default:
+		if isConsumerProject(name) {
+			return []string{name}, true
+		}
 		return nil, false
 	}
 }
@@ -60,7 +64,139 @@ func KnownIdentity(id string) bool {
 			return true
 		}
 	}
-	return false
+	return isConsumerProject(id)
+}
+
+// Consumer project registry (LAW-BASEPROG-NIL-03 round 2): a second or
+// later consumer project is registered from real config with its own
+// credential and explicit nil scopes, never by code change and never
+// by sharing the creatorbot identity. Registration adds the identity,
+// its nil contract edges (only the subjects its scopes allow), its
+// server ACL, and its own credential bundle. The credential seed is
+// held by that project; the public key enters the bus registry and
+// ServerConfig refuses to render without it.
+var (
+	dynMu       sync.RWMutex
+	dynProjects = map[string][]string{} // project id -> nil scopes
+)
+
+// nilSubjectScopes maps each nil contract subject to its scope.
+var nilSubjectScopes = map[string]string{
+	"svc.v1.nil.chat":         "nil.chat",
+	"svc.v1.nil.status":       "nil.read",
+	"svc.v1.nil.usage":        "nil.read",
+	"svc.v1.nil.policy.get":   "nil.read",
+	"svc.v1.nil.policy.put":   "nil.policy",
+	"svc.v1.nil.settings.get": "nil.read",
+	"svc.v1.nil.settings.put": "nil.settings",
+}
+
+func validProjectID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// RegisterConsumerProject registers one config consumer project.
+// Re-registering with the same scopes is idempotent; different scopes
+// or a reserved/service identity is rejected.
+func RegisterConsumerProject(id string, scopes []string) error {
+	if !validProjectID(id) {
+		return fmt.Errorf("busid: invalid consumer project id %q", id)
+	}
+	for _, known := range Identities {
+		if id == known {
+			return fmt.Errorf("busid: consumer project %s collides with a built-in identity", id)
+		}
+	}
+	if len(scopes) == 0 {
+		return fmt.Errorf("busid: consumer project %s needs explicit scopes", id)
+	}
+	allowed := map[string]bool{"nil.chat": true, "nil.read": true,
+		"nil.policy": true, "nil.settings": true, "nil.crm": true}
+	clean := []string{}
+	seen := map[string]bool{}
+	for _, sc := range scopes {
+		if !allowed[sc] {
+			return fmt.Errorf("busid: consumer project %s scope %s is not a consumer scope", id, sc)
+		}
+		if !seen[sc] {
+			seen[sc] = true
+			clean = append(clean, sc)
+		}
+	}
+	sort.Strings(clean)
+	dynMu.Lock()
+	defer dynMu.Unlock()
+	if existing, ok := dynProjects[id]; ok {
+		if strings.Join(existing, ",") != strings.Join(clean, ",") {
+			return fmt.Errorf("busid: consumer project %s already registered with different scopes", id)
+		}
+		return nil
+	}
+	dynProjects[id] = clean
+	return nil
+}
+
+// ConsumerProjectScopes returns the registered scopes of a project.
+func ConsumerProjectScopes(id string) ([]string, bool) {
+	dynMu.RLock()
+	defer dynMu.RUnlock()
+	scopes, ok := dynProjects[id]
+	return append([]string(nil), scopes...), ok
+}
+
+// IdentitiesList is every identity that may hold a credential: the
+// built-in set plus registered consumer projects.
+func IdentitiesList() []string {
+	dynMu.RLock()
+	defer dynMu.RUnlock()
+	out := append([]string(nil), Identities...)
+	for id := range dynProjects {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func isConsumerProject(id string) bool {
+	dynMu.RLock()
+	defer dynMu.RUnlock()
+	_, ok := dynProjects[id]
+	return ok
+}
+
+// EdgesList is the full edge map including registered consumer
+// projects: each may request only the nil contract subjects its
+// registered scopes allow, never nil admin or internal surfaces.
+func EdgesList() []Edge {
+	out := append([]Edge(nil), Edges...)
+	dynMu.RLock()
+	defer dynMu.RUnlock()
+	ids := make([]string, 0, len(dynProjects))
+	for id := range dynProjects {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		scopeSet := map[string]bool{}
+		for _, sc := range dynProjects[id] {
+			scopeSet[sc] = true
+		}
+		for subject, scope := range nilSubjectScopes {
+			if scopeSet[scope] {
+				out = append(out, req(id, "nil", subject, "medium",
+					"body<=1MiB, own credential + registered scope + quota + traffic attribution"))
+			}
+		}
+	}
+	return out
 }
 
 // Agents maps each service to its agent sub-identities. An agent
@@ -267,7 +403,7 @@ func buildEdges() []Edge {
 // CanRequest reports whether identity may request subject on a
 // registered edge (used by receivers after envelope verification).
 func CanRequest(identity, subject string) bool {
-	for _, e := range Edges {
+	for _, e := range EdgesList() {
 		if e.Action == ActionRequest && e.From == identity && e.Subject == subject {
 			return true
 		}
@@ -277,7 +413,7 @@ func CanRequest(identity, subject string) bool {
 
 // CanPublish reports whether identity may publish subject.
 func CanPublish(identity, subject string) bool {
-	for _, e := range Edges {
+	for _, e := range EdgesList() {
 		if e.From == identity && e.Subject == subject {
 			return true
 		}
@@ -288,7 +424,7 @@ func CanPublish(identity, subject string) bool {
 // PublishersOf returns the identities allowed to publish subject.
 func PublishersOf(subject string) []string {
 	var out []string
-	for _, e := range Edges {
+	for _, e := range EdgesList() {
 		if e.Subject == subject {
 			out = append(out, e.From)
 		}
@@ -315,7 +451,7 @@ func ACL() map[string]Permissions {
 		}
 		m[id][subject] = true
 	}
-	for _, e := range Edges {
+	for _, e := range EdgesList() {
 		add(pub, e.From, e.Subject)
 		if e.Action == ActionRequest {
 			add(sub, e.From, "_INBOX.>")
@@ -342,7 +478,7 @@ func ACL() map[string]Permissions {
 		}
 	}
 	out := map[string]Permissions{}
-	for _, id := range Identities {
+	for _, id := range IdentitiesList() {
 		out[id] = Permissions{
 			Publish:   sortedKeys(pub[id]),
 			Subscribe: sortedKeys(sub[id]),
@@ -366,7 +502,7 @@ func sortedKeys(m map[string]bool) []string {
 // TLS listener settings are the operator's server file around this
 // block (see deploy docs); this block is the identity boundary.
 func ServerConfig(reg *Registry) (string, error) {
-	if err := reg.Require(Identities...); err != nil {
+	if err := reg.Require(IdentitiesList()...); err != nil {
 		return "", err
 	}
 	acl := ACL()
@@ -374,7 +510,7 @@ func ServerConfig(reg *Registry) (string, error) {
 	b.WriteString("# Generated from the busid edge registry (LAW-BASEPROG-INTERNAL-12).\n")
 	b.WriteString("# Do not edit by hand: regenerate with cmd/busacl. Public keys only.\n")
 	b.WriteString("authorization {\n  users = [\n")
-	for _, id := range Identities {
+	for _, id := range IdentitiesList() {
 		p := acl[id]
 		fmt.Fprintf(&b, "    # identity: %s\n    { nkey: %s, permissions: {\n", id, reg.Keys[id])
 		fmt.Fprintf(&b, "      publish: { allow: [%s] }\n", quoteList(p.Publish))

@@ -19,6 +19,7 @@ var (
 	ErrConfirm      = errors.New("nil: confirmation required or invalid")
 	ErrAudit        = errors.New("nil: audit unavailable; action refused")
 	ErrVersion      = errors.New("nil: version conflict")
+	ErrSealKey      = errors.New("nil: seal key unavailable; provider key refused")
 )
 
 // Scopes carried by a project credential. Identity (project_id and
@@ -29,6 +30,7 @@ const (
 	ScopePolicy   = "nil.policy"
 	ScopeSettings = "nil.settings"
 	ScopeAdmin    = "nil.admin"
+	ScopeCRM      = "nil.crm"
 )
 
 // Identity is the authenticated caller, built from the credential /

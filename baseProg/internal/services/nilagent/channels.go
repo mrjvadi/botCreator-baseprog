@@ -2,6 +2,8 @@ package nilagent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"sync"
 	"time"
@@ -20,19 +22,35 @@ type TelegramChannel struct {
 type TelegramSimulator struct {
 	mu       sync.Mutex
 	channels map[string]*TelegramChannel
-	Sent     []string // "project: text" records for tests
+	tokenOf  map[string]string // project+instance -> token hash
+	ownerOf  map[string]string // token hash -> project+instance
+	Sent     []string          // "project: text" records for tests
 	svc      *Service
 }
 
 func NewTelegramSimulator(svc *Service) *TelegramSimulator {
-	return &TelegramSimulator{channels: map[string]*TelegramChannel{}, svc: svc}
+	return &TelegramSimulator{channels: map[string]*TelegramChannel{}, tokenOf: map[string]string{}, ownerOf: map[string]string{}, svc: svc}
 }
 
-// RegisterBot binds a project's own bot token (sealed write-only).
+// RegisterBot binds a project own bot token (sealed write-only). One
+// token belongs to exactly one project+instance: registering the same
+// token for another project is rejected.
 func (t *TelegramSimulator) RegisterBot(id Identity, token string) error {
 	if token == "" {
 		return ErrBadRequest
 	}
+	if _, err := t.svc.project(id); err != nil {
+		return err
+	}
+	sum := sha256.Sum256([]byte(token))
+	hash := hex.EncodeToString(sum[:])
+	ownerKey := key(id.ProjectID, id.InstanceID)
+	t.mu.Lock()
+	if owner, taken := t.ownerOf[hash]; taken && owner != ownerKey {
+		t.mu.Unlock()
+		return wrapSentinel(ErrForbidden, "bot token already belongs to another project")
+	}
+	t.mu.Unlock()
 	if _, err := t.svc.providers.PutProvider(id, Provider{
 		Name: "telegram-bot", Kind: "telegram", BaseURL: "simulator://telegram",
 	}, token); err != nil {
@@ -40,31 +58,43 @@ func (t *TelegramSimulator) RegisterBot(id Identity, token string) error {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.channels[id.ProjectID] = &TelegramChannel{ProjectID: id.ProjectID, hasToken: true}
+	if old := t.tokenOf[ownerKey]; old != "" && old != hash {
+		delete(t.ownerOf, old)
+	}
+	t.tokenOf[ownerKey] = hash
+	t.ownerOf[hash] = ownerKey
+	t.channels[ownerKey] = &TelegramChannel{ProjectID: id.ProjectID, hasToken: true}
 	return nil
 }
 
 // HandleMessage simulates one incoming Telegram message with project
-// context in the header, untruncated text, English digits. A written
-// command without an explicit project never executes.
-func (t *TelegramSimulator) HandleMessage(ctx context.Context, id Identity, text string, inGroup bool) (string, error) {
+// context in the header, untruncated text, English digits. The
+// idempotency key comes from the Telegram message id, never the text:
+// a repeated text with a new message id executes, and a redelivery of
+// the same message id does not execute or count twice. A written
+// command without an explicit project never executes, and change or
+// sensitive commands need the external confirmation proof here too.
+func (t *TelegramSimulator) HandleMessage(ctx context.Context, id Identity, messageID, text, confirmProof string, inGroup bool) (string, error) {
+	if messageID == "" {
+		return "", wrapSentinel(ErrBadRequest, "telegram message id required")
+	}
 	t.mu.Lock()
-	_, ok := t.channels[id.ProjectID]
+	_, ok := t.channels[key(id.ProjectID, id.InstanceID)]
 	t.mu.Unlock()
 	if !ok {
 		return "", ErrForbidden
 	}
 	if strings.HasPrefix(text, "/cmd ") {
 		name := strings.TrimSpace(strings.TrimPrefix(text, "/cmd "))
-		out, err := t.svc.RunCommand(id, name, "", "", false, inGroup)
+		out, err := t.svc.RunCommand(id, name, "", confirmProof, inGroup)
 		if err != nil {
 			return "", err
 		}
 		return "[" + id.ProjectID + "] " + out, nil
 	}
 	reply, err := t.svc.Chat(ctx, id, ChatRequest{
-		RequestID: "tg-sim", Text: text,
-		IdempotencyKey: "tg-" + id.ProjectID + "-" + text,
+		RequestID: "tg-" + messageID, Text: text,
+		IdempotencyKey: "tg-" + messageID,
 	})
 	if err != nil {
 		return "", err
@@ -122,6 +152,7 @@ func (s *Service) RegisterMonitor(src MonitorSource) {
 // until bus identity and isolation are proven (later stage).
 type CRMRecord struct {
 	ProjectID  string
+	InstanceID string
 	CustomerID string
 	Kind       string // lead|ticket|subscription-followup
 	Text       string
@@ -134,8 +165,28 @@ type crmStore struct {
 
 func newCRMStore() *crmStore { return &crmStore{} }
 
+// crmIdentity enforces the CRM gate: a registered project identity
+// with the explicit CRM or admin scope. An unregistered or scopeless
+// identity neither writes nor reads CRM.
+func (s *Service) crmIdentity(id Identity) error {
+	if !id.Has(ScopeCRM) && !id.Has(ScopeAdmin) {
+		return ErrForbidden
+	}
+	_, err := s.project(id)
+	return err
+}
+
 func (s *Service) CRMAdd(id Identity, rec CRMRecord) error {
+	if err := s.crmIdentity(id); err != nil {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: "crm.write", Result: "rejected",
+			Reason: "unregistered-or-no-scope", Origin: "admin"})
+		return err
+	}
 	if rec.ProjectID != "" && rec.ProjectID != id.ProjectID {
+		return ErrBodyIdentity
+	}
+	if rec.InstanceID != "" && rec.InstanceID != id.InstanceID {
 		return ErrBodyIdentity
 	}
 	if rec.CustomerID == "" || rec.Kind == "" {
@@ -146,22 +197,36 @@ func (s *Service) CRMAdd(id Identity, rec CRMRecord) error {
 		return ErrNeverList
 	}
 	rec.ProjectID = id.ProjectID
-	if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
-		Action: "crm." + rec.Kind, Target: rec.CustomerID, Result: "ok", Origin: "admin"}); err != nil {
+	rec.InstanceID = id.InstanceID
+	if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+		Actor: actorOf(id), Action: "crm." + rec.Kind, Target: rec.CustomerID,
+		Result: "started", Origin: "admin"}); err != nil {
 		return err
 	}
 	s.crm.mu.Lock()
-	defer s.crm.mu.Unlock()
 	s.crm.records = append(s.crm.records, rec)
+	s.crm.mu.Unlock()
+	if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+		Actor: actorOf(id), Action: "crm." + rec.Kind, Target: rec.CustomerID,
+		Result: "ok", Origin: "admin"}); err != nil {
+		s.crm.mu.Lock()
+		s.crm.records = s.crm.records[:len(s.crm.records)-1]
+		s.crm.mu.Unlock()
+		return err
+	}
 	return nil
 }
 
 func (s *Service) CRMList(id Identity, customerID string) []CRMRecord {
+	if err := s.crmIdentity(id); err != nil {
+		return nil
+	}
 	s.crm.mu.Lock()
 	defer s.crm.mu.Unlock()
 	var out []CRMRecord
 	for _, rec := range s.crm.records {
-		if rec.ProjectID == id.ProjectID && (customerID == "" || rec.CustomerID == customerID) {
+		if rec.ProjectID == id.ProjectID && rec.InstanceID == id.InstanceID &&
+			(customerID == "" || rec.CustomerID == customerID) {
 			out = append(out, rec)
 		}
 	}

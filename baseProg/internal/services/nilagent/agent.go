@@ -21,9 +21,14 @@ type ChatRequest struct {
 	RequestID      string
 	IdempotencyKey string
 	Text           string
-	ToolName       string            // optional explicit tool (simulator/catalog path)
+	ToolName       string // optional explicit tool (simulator/catalog path)
 	ToolArgs       map[string]string
 	DownloadBytes  int64 // external download leg, counted once
+	// ConfirmProof is the one-time signed external confirmation for a
+	// change/sensitive tool; without it such a tool never runs on the
+	// Chat path either. InGroup blocks sensitive tools.
+	ConfirmProof string
+	InGroup      bool
 }
 
 // ChatReply carries text, tools used, model tokens, per-leg bytes, and
@@ -39,13 +44,28 @@ type ChatReply struct {
 	Shadow       bool             `json:"shadow"`
 }
 
-// Chat runs one question: scope check, audit-before, atomic quota
-// reservation, bounded run loop, settle with actuals and traffic legs,
-// shadow outbox report. Idempotent: a retry with the same key returns
-// the previous reply and never counts usage twice.
+// idemCall is one atomic idempotency claim: the first caller executes,
+// concurrent callers with the same key wait and receive the same
+// result. Exactly one execution and one usage report per key.
+type idemCall struct {
+	done  chan struct{}
+	reply ChatReply
+	err   error
+}
+
+// Chat runs one question: scope check, atomic idempotency claim,
+// never-list and external-confirmation gate for change/sensitive
+// tools, audit-before, atomic quota reservation, bounded run loop,
+// settle with actuals capped at the plan cap, shadow outbox report,
+// and audit-after with the real result, cost, and traffic. A retry
+// with the same key returns the previous reply and never counts usage
+// twice, including under concurrency.
 func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatReply, error) {
 	if !id.Has(ScopeChat) {
 		return ChatReply{}, ErrForbidden
+	}
+	if req.DownloadBytes < 0 {
+		return ChatReply{}, wrapSentinel(ErrBadRequest, "negative download_bytes")
 	}
 	project, err := s.project(id)
 	if err != nil {
@@ -54,26 +74,48 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 	if strings.TrimSpace(req.Text) == "" && req.ToolName == "" {
 		return ChatReply{}, ErrBadRequest
 	}
-	if req.IdempotencyKey != "" {
+	if req.IdempotencyKey == "" {
+		return s.chatOnce(ctx, id, project, req)
+	}
+	k := key(id.ProjectID, id.InstanceID, req.IdempotencyKey)
+	s.mu.Lock()
+	if call, ok := s.idem[k]; ok {
+		s.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.reply, call.err
+		case <-ctx.Done():
+			return ChatReply{}, ctx.Err()
+		}
+	}
+	call := &idemCall{done: make(chan struct{})}
+	s.idem[k] = call
+	s.mu.Unlock()
+	call.reply, call.err = s.chatOnce(ctx, id, project, req)
+	close(call.done)
+	if call.err != nil {
+		// Followers already waiting received this error; a later retry
+		// may claim the key again instead of being stuck on a failure.
 		s.mu.Lock()
-		if prev, ok := s.idem[key(id.ProjectID, req.IdempotencyKey)]; ok {
-			s.mu.Unlock()
-			return prev, nil
+		if s.idem[k] == call {
+			delete(s.idem, k)
 		}
 		s.mu.Unlock()
 	}
-	// Audit before execution: what is not recorded does not happen.
-	if err := s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
-		Action: "chat", Result: "ok", Origin: "bus"}); err != nil {
-		return ChatReply{}, err
-	}
+	return call.reply, call.err
+}
 
+func (s *Service) chatOnce(ctx context.Context, id Identity, project Project, req ChatRequest) (ChatReply, error) {
+	audit := func(action, result, reason string, cost, traffic int64) error {
+		return s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: action, Result: result, Reason: reason,
+			CostTokens: cost, Traffic: traffic, Origin: "bus"})
+	}
 	estTokens := int64(len(req.Text)/4 + 100)
 	var tool *Tool
 	if req.ToolName != "" {
 		if isNever(req.ToolName) {
-			_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, Actor: actorOf(id),
-				Action: req.ToolName, Result: "rejected", Reason: "never-list", Origin: "bus"})
+			_ = audit(req.ToolName, "rejected", "never-list", 0, 0)
 			return ChatReply{}, ErrNeverList
 		}
 		t, ok := s.findTool(id, req.ToolName)
@@ -83,15 +125,35 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 		if err := validateArgs(t, req.ToolArgs); err != nil {
 			return ChatReply{}, err
 		}
+		// External confirmation gate on the Chat path: a change or
+		// sensitive tool (general or manifest) never runs without a
+		// valid one-time signed proof from outside the agent.
+		if err := s.requireConfirm(id, t.Risk, "tool:"+t.Name,
+			CanonicalToolArgs(req.ToolArgs), req.ConfirmProof, req.InGroup, false); err != nil {
+			_ = audit("tool:"+t.Name, "rejected", "confirmation-required-or-invalid", 0, 0)
+			return ChatReply{}, err
+		}
 		tool = &t
 		estTokens += costClassTokens[t.CostClass]
 	}
 	if estTokens > MaxRunTokens {
 		return ChatReply{}, ErrQuota
 	}
+	// Audit before execution: what is not recorded does not happen.
+	if err := audit("chat", "started", "", 0, 0); err != nil {
+		return ChatReply{}, err
+	}
+	if tool != nil {
+		if err := s.requireConfirm(id, tool.Risk, "tool:"+tool.Name,
+			CanonicalToolArgs(req.ToolArgs), req.ConfirmProof, req.InGroup, true); err != nil {
+			_ = audit("tool:"+tool.Name, "rejected", "confirmation-replay", 0, 0)
+			return ChatReply{}, err
+		}
+	}
 	estTraffic := req.DownloadBytes + int64(len(req.Text)) + 1024
 	resID, err := s.quota.Reserve(project, estTokens, costMicroUSD(estTokens), estTraffic)
 	if err != nil {
+		_ = audit("chat", "rejected", "quota", 0, 0)
 		return ChatReply{}, err
 	}
 
@@ -104,6 +166,7 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 		out, runErr := tool.Run(ctx, req.ToolArgs)
 		if runErr != nil {
 			s.quota.Release(resID)
+			_ = audit("chat", "failed", "tool-error", 0, 0)
 			return ChatReply{}, runErr
 		}
 		if len(out) > tool.MaxOutput {
@@ -114,7 +177,7 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 	}
 
 	// Scope-filtered knowledge/memory enters the prompt only after the
-	// project filter (store.ListRecords), never before it.
+	// project+instance filter (store.ListRecords), never before it.
 	_ = s.store.ListRecords(id, "knowledge")
 
 	toolNames := []string{}
@@ -128,26 +191,35 @@ func (s *Service) Chat(ctx context.Context, id Identity, req ChatRequest) (ChatR
 	reply, err := s.model.Chat(ctx, SamplePrompt, userText, toolNames)
 	if err != nil {
 		s.quota.Release(resID)
+		_ = audit("chat", "failed", "model-error", 0, 0)
 		return ChatReply{}, err
 	}
 	actualTokens := reply.InputTokens + reply.OutputTokens
+	if actualTokens < 0 {
+		s.quota.Release(resID)
+		_ = audit("chat", "failed", "negative-model-tokens", 0, 0)
+		return ChatReply{}, wrapSentinel(ErrBadRequest, "model reported negative tokens")
+	}
 	legs := map[string]int64{
 		"download": req.DownloadBytes,
 		"deliver":  int64(len(reply.Text)),
 	}
 	rep, err := s.quota.Settle(resID, actualTokens, costMicroUSD(actualTokens), legs)
 	if err != nil {
+		_ = audit("chat", "failed", "settle-error", 0, 0)
 		return ChatReply{}, err
+	}
+	if rep.Capped {
+		_ = audit("quota.settle", "rejected", "capped-at-plan-cap", rep.Tokens, rep.TrafficBytes)
 	}
 	out := ChatReply{
 		RequestID: req.RequestID, Text: reply.Text, ToolsUsed: toolsUsed,
 		InputTokens: reply.InputTokens, OutputTokens: reply.OutputTokens,
 		TrafficByLeg: legs, UsageID: rep.ReportID, Shadow: true,
 	}
-	if req.IdempotencyKey != "" {
-		s.mu.Lock()
-		s.idem[key(id.ProjectID, req.IdempotencyKey)] = out
-		s.mu.Unlock()
+	// Audit after execution with the real result, cost, and traffic.
+	if err := audit("chat", "ok", "", rep.Tokens, rep.TrafficBytes); err != nil {
+		return ChatReply{}, err
 	}
 	return out, nil
 }

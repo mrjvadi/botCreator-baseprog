@@ -3,6 +3,7 @@ package nilagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -20,6 +21,30 @@ const (
 	SubjectNilopsRun     = "svc.v1.nilops.run"
 	SubjectNilopsConfirm = "svc.v1.nilops.confirm"
 )
+
+// ErrorCode maps a sentinel to the safe contract error code returned
+// on the bus, so callers can distinguish confirmation, quota, and
+// never-list rejections without internal text leaking.
+func ErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrConfirm):
+		return "confirmation_required"
+	case errors.Is(err, ErrNeverList):
+		return "never_list"
+	case errors.Is(err, ErrQuota), errors.Is(err, ErrUnknownPlan):
+		return "quota_exceeded"
+	case errors.Is(err, ErrForbidden), errors.Is(err, ErrBodyIdentity):
+		return "forbidden"
+	case errors.Is(err, ErrNotFound):
+		return "not_found"
+	case errors.Is(err, ErrVersion):
+		return "version_conflict"
+	case errors.Is(err, ErrAudit):
+		return "audit_unavailable"
+	default:
+		return "bad_request"
+	}
+}
 
 var ContractSubjects = []string{
 	SubjectChat, SubjectStatus, SubjectUsage,
@@ -74,6 +99,12 @@ func (s *Service) HandleBus(ctx context.Context, id Identity, subject string, bo
 			Action: subject, Result: "rejected", Reason: "scope", Origin: "bus"})
 		return nil, ErrForbidden
 	}
+	if _, err := s.project(id); err != nil {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: subject, Result: "rejected",
+			Reason: "unregistered-or-suspended-project", Origin: "bus"})
+		return nil, err
+	}
 	effectful := subject == SubjectChat || strings.HasSuffix(subject, ".put")
 	if effectful {
 		if err := rejectBodyIdentity(body); err != nil {
@@ -92,12 +123,15 @@ func (s *Service) HandleBus(ctx context.Context, id Identity, subject string, bo
 			ToolName       string            `json:"tool"`
 			ToolArgs       map[string]string `json:"tool_args"`
 			DownloadBytes  int64             `json:"download_bytes"`
+			ConfirmProof   string            `json:"confirm_token"`
+			InGroup        bool              `json:"in_group"`
 		}
 		if err := json.Unmarshal(body, &raw); err != nil {
 			return nil, ErrBadRequest
 		}
 		req = ChatRequest{RequestID: raw.RequestID, IdempotencyKey: raw.IdempotencyKey,
-			Text: raw.Text, ToolName: raw.ToolName, ToolArgs: raw.ToolArgs, DownloadBytes: raw.DownloadBytes}
+			Text: raw.Text, ToolName: raw.ToolName, ToolArgs: raw.ToolArgs, DownloadBytes: raw.DownloadBytes,
+			ConfirmProof: raw.ConfirmProof, InGroup: raw.InGroup}
 		if req.RequestID == "" {
 			return nil, wrapSentinel(ErrBadRequest, "request_id required")
 		}

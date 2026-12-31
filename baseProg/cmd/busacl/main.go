@@ -55,14 +55,50 @@ func main() {
 	}
 }
 
+// loadProjects registers consumer projects from the same registry
+// config the server reads (BASEPROG_NIL_PROJECTS_FILE shape), so each
+// project gets its own credential bundle and server ACL edges.
+func loadProjects(path string) ([]string, error) {
+	if path == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cfgs []struct {
+		ProjectID string   `json:"project_id"`
+		Scopes    []string `json:"scopes"`
+	}
+	if err := json.Unmarshal(raw, &cfgs); err != nil {
+		return nil, fmt.Errorf("project registry config invalid")
+	}
+	var ids []string
+	for _, c := range cfgs {
+		if c.ProjectID == busid.CreatorBot {
+			continue
+		}
+		if err := busid.RegisterConsumerProject(c.ProjectID, c.Scopes); err != nil {
+			return nil, err
+		}
+		ids = append(ids, c.ProjectID)
+	}
+	return ids, nil
+}
+
 func keygen(args []string) error {
 	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	dir := fs.String("dir", "", "identity root directory")
+	projects := fs.String("projects", "", "consumer project registry config file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *dir == "" {
 		return fmt.Errorf("-dir is required")
+	}
+	projectIDs, err := loadProjects(*projects)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
 		return err
@@ -70,7 +106,7 @@ func keygen(args []string) error {
 	if err := os.Chmod(*dir, 0o700); err != nil {
 		return err
 	}
-	bundles := []string{"app", busid.AdminPanel, busid.CreatorBot}
+	bundles := append([]string{"app", busid.AdminPanel, busid.CreatorBot}, projectIDs...)
 	bundleDir := map[string]string{}
 	for _, bundle := range bundles {
 		path := filepath.Join(*dir, bundle)
@@ -89,11 +125,14 @@ func keygen(args []string) error {
 		case busid.CreatorBot:
 			return busid.CreatorBot
 		default:
+			if _, isProject := busid.ConsumerProjectScopes(id); isProject {
+				return id // own bundle per consumer project
+			}
 			return "app"
 		}
 	}
 	reg := busid.Registry{Keys: map[string]string{}}
-	for _, id := range busid.Identities {
+	for _, id := range busid.IdentitiesList() {
 		bundle := bundleOf(id)
 		path := filepath.Join(bundleDir[bundle], id+".seed")
 		flatPath := filepath.Join(*dir, id+".seed")
@@ -167,7 +206,7 @@ func keygen(args []string) error {
 	if err := reg.Validate(); err != nil {
 		return err
 	}
-	if err := reg.Require(busid.Identities...); err != nil {
+	if err := reg.Require(busid.IdentitiesList()...); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(reg, "", "  ")
@@ -184,7 +223,7 @@ func keygen(args []string) error {
 			return err
 		}
 	}
-	fmt.Printf("registry.json written for %d identities (public keys only) in app, admin-panel, and creatorbot bundles\n", len(reg.Keys))
+	fmt.Printf("registry.json written for %d identities (public keys only) in %d bundles\n", len(reg.Keys), len(bundles))
 	return nil
 }
 
@@ -212,7 +251,11 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 func config(args []string) error {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 	path := fs.String("registry", "", "registry.json path")
+	projects := fs.String("projects", "", "consumer project registry config file")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if _, err := loadProjects(*projects); err != nil {
 		return err
 	}
 	if *path == "" {
@@ -231,7 +274,7 @@ func config(args []string) error {
 }
 
 func edges() {
-	edges := append([]busid.Edge(nil), busid.Edges...)
+	edges := busid.EdgesList()
 	sort.Slice(edges, func(i, j int) bool {
 		if edges[i].From != edges[j].From {
 			return edges[i].From < edges[j].From

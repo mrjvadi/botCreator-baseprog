@@ -9,16 +9,28 @@ import (
 	"time"
 )
 
+var testConfirmer *ExternalConfirmer
+
 func setup(t *testing.T) (*Service, Identity, Identity) {
 	t.Helper()
-	svc := New(&FakeModel{}, nil)
+	seal := make([]byte, 32)
+	for i := range seal {
+		seal[i] = byte(i + 1)
+	}
+	svc := New(&FakeModel{}, seal)
+	confirmer, pub, err := NewExternalConfirmer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testConfirmer = confirmer
+	svc.SetConfirmationVerifier(pub)
 	if _, err := svc.RegisterProject("proj-a", "owner-a", "pro"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.RegisterProject("proj-b", "owner-b", "free"); err != nil {
 		t.Fatal(err)
 	}
-	all := map[string]bool{ScopeChat: true, ScopeRead: true, ScopePolicy: true, ScopeSettings: true, ScopeAdmin: true}
+	all := map[string]bool{ScopeChat: true, ScopeRead: true, ScopePolicy: true, ScopeSettings: true, ScopeAdmin: true, ScopeCRM: true}
 	return svc, Identity{ProjectID: "proj-a", Scopes: all}, Identity{ProjectID: "proj-b", Scopes: all}
 }
 
@@ -45,8 +57,13 @@ func TestTwoProjectIsolationMemoryKnowledgeCRM(t *testing.T) {
 	svc, a, b := setup(t)
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "memory", ID: "m1", Text: "secret-a"})
 	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k1", Text: "private-a"})
-	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k2", Text: "shared", Shared: true})
-	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k3", Text: "legacy", Shared: true, Quarantine: true})
+	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k2", Text: "shared public note"})
+	if err := svc.PromoteShared(a, "k2",
+		testConfirmer.Mint(a, "knowledge.share", "k2"),
+		testConfirmer.Mint(a, "knowledge.share.consent", "k2")); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.store.PutRecord(a, Record{ProjectID: "proj-a", Kind: "knowledge", ID: "k3", Text: "legacy", Quarantine: true})
 	if got := svc.store.ListRecords(b, "memory"); len(got) != 0 {
 		t.Fatalf("project B saw A memory: %v", got)
 	}
@@ -178,7 +195,7 @@ func TestSealedProviderKeyWriteOnly(t *testing.T) {
 func TestNeverListCatalogAndConfirmation(t *testing.T) {
 	svc, a, _ := setup(t)
 	for _, name := range []string{"refund", "deploy", "grant-scope", "money"} {
-		if _, err := svc.RunCommand(a, name, "", "", true, false); !errors.Is(err, ErrNeverList) {
+		if _, err := svc.RunCommand(a, name, "", "", false); !errors.Is(err, ErrNeverList) {
 			t.Fatalf("never-list %s: %v", name, err)
 		}
 		if _, err := svc.Chat(context.Background(), a, ChatRequest{RequestID: "r", ToolName: name}); !errors.Is(err, ErrNeverList) {
@@ -187,26 +204,26 @@ func TestNeverListCatalogAndConfirmation(t *testing.T) {
 	}
 	if _, err := svc.PutManifest(a, Manifest{Tools: []Tool{
 		{Name: "refund", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10},
-	}}, true); !errors.Is(err, ErrNeverList) {
+	}}, ""); !errors.Is(err, ErrNeverList) {
 		t.Fatalf("manifest never-list: %v", err)
 	}
-	// Change command: confirmation mint + one-time consume + replay fails.
-	out, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", "", false, false)
-	if !errors.Is(err, ErrConfirm) || !strings.HasPrefix(out, "confirm:") {
-		t.Fatalf("change needs confirmation: %q %v", out, err)
+	// Change command: external signed proof, one-time, replay fails.
+	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", "", false); !errors.Is(err, ErrConfirm) {
+		t.Fatalf("change without external proof: %v", err)
 	}
-	token := strings.TrimPrefix(out, "confirm:")
-	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", token, false, false); err != nil {
+	proof := testConfirmer.Mint(a, "settings.toggle_tool", "fake_echo")
+	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", proof, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", token, false, false); !errors.Is(err, ErrConfirm) {
+	if _, err := svc.RunCommand(a, "settings.toggle_tool", "fake_echo", proof, false); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("confirmation replay must fail: %v", err)
 	}
-	// Sensitive: external confirmation only, never in group.
-	if _, err := svc.RunCommand(a, "project.suspend", "", "", false, false); !errors.Is(err, ErrConfirm) {
-		t.Fatalf("sensitive without external confirm: %v", err)
+	// Sensitive: external proof only, never in group, scope required.
+	if _, err := svc.RunCommand(a, "project.suspend", "", "", false); !errors.Is(err, ErrConfirm) {
+		t.Fatalf("sensitive without external proof: %v", err)
 	}
-	if _, err := svc.RunCommand(a, "project.suspend", "", "", true, true); !errors.Is(err, ErrConfirm) {
+	sproof := testConfirmer.Mint(a, "project.suspend", "")
+	if _, err := svc.RunCommand(a, "project.suspend", "", sproof, true); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("sensitive in group: %v", err)
 	}
 	// Audit recorded commands and rejections.
@@ -239,7 +256,12 @@ func TestFakeToolExampleAndManifestTool(t *testing.T) {
 		Schema: map[string]string{}, CostClass: CostFree, Risk: RiskRead,
 		Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { return "ok", nil }}
-	m, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, true)
+	unapproved, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
+	if err != nil || unapproved.Hash == "" || unapproved.Approved {
+		t.Fatalf("manifest without proof must stay unapproved: %v %+v", err, unapproved)
+	}
+	m, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}},
+		testConfirmer.Mint(a, "manifest.approve", unapproved.Hash))
 	if err != nil || m.Hash == "" || !m.Approved {
 		t.Fatalf("manifest: %v %+v", err, m)
 	}
@@ -257,14 +279,14 @@ func TestTelegramSimulatorAndMonitoringShadow(t *testing.T) {
 	if err := sim.RegisterBot(a, "fake-bot-token-a"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := sim.HandleMessage(context.Background(), a, "salam", false)
+	out, err := sim.HandleMessage(context.Background(), a, "1", "salam", "", false)
 	if err != nil || !strings.HasPrefix(out, "[proj-a]") {
 		t.Fatalf("telegram simulator: %q %v", out, err)
 	}
-	if _, err := sim.HandleMessage(context.Background(), b, "salam", false); !errors.Is(err, ErrForbidden) {
+	if _, err := sim.HandleMessage(context.Background(), b, "1", "salam", "", false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("project without own bot token must be refused: %v", err)
 	}
-	if _, err := sim.HandleMessage(context.Background(), a, "/cmd refund", false); !errors.Is(err, ErrNeverList) {
+	if _, err := sim.HandleMessage(context.Background(), a, "2", "/cmd refund", "", false); !errors.Is(err, ErrNeverList) {
 		t.Fatalf("telegram never-list command: %v", err)
 	}
 	rep, err := svc.DailyShadowReport(a)

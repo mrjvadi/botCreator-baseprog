@@ -83,7 +83,14 @@ func (s *Service) EnqueueJob(id Identity, job Job) (Job, bool, error) {
 	if job.ID == "" || job.Kind == "" {
 		return Job{}, false, ErrBadRequest
 	}
+	if !id.Has(ScopeChat) && !id.Has(ScopeAdmin) {
+		return Job{}, false, ErrForbidden
+	}
+	if _, err := s.project(id); err != nil {
+		return Job{}, false, err
+	}
 	job.ProjectID = id.ProjectID
+	job.InstanceID = id.InstanceID
 	out, created := s.queue.Enqueue(job)
 	return out, created, nil
 }

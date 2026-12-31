@@ -40,18 +40,65 @@ type Tool struct {
 }
 
 // NeverList actions can never enter any catalog or manifest: Nil only
-// points to the panel page for these.
+// points to the panel page for these. Matching is by normalized name
+// and concept (LAW-BASEPROG-NIL-09 round 2): separators (underscore,
+// hyphen, dot, space, slash), camelCase, and concatenated forms all
+// normalize to the same concept, so api_key, api-key, apiKey, apikey,
+// delete_all, grant_scope, and refund_money are all rejected exactly
+// like their hyphenated forms, in tools, commands, and manifests.
 var NeverList = []string{
 	"money", "refund", "withdraw", "pricing", "token", "api-key",
 	"admin", "access-grant", "delete", "deploy", "telegram-account",
 	"grant-scope", "add-owner", "shell", "change-own-policy",
 }
 
+// neverConcepts are the normalized (separator-free) never concepts and
+// their direct synonyms.
+var neverConcepts = []string{
+	"money", "refund", "withdraw", "withdrawal", "payout", "pricing",
+	"price", "token", "apikey", "password", "secret", "credential",
+	"session", "admin", "accessgrant", "grantaccess", "delete",
+	"erase", "purge", "destroy", "deploy", "telegramaccount",
+	"grantscope", "addowner", "shell", "changeownpolicy",
+	"changepolicy", "wallet",
+}
+
+// normalizeName lowercases, splits camelCase, and strips every
+// separator, so all spellings of one concept compare equal.
+func normalizeName(name string) string {
+	var b strings.Builder
+	runes := []rune(name)
+	for i, r := range runes {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				b.WriteByte(0)
+			}
+			r = r - 'A' + 'a'
+		}
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(0)
+		}
+	}
+	return b.String()
+}
+
 func isNever(name string) bool {
-	n := strings.ToLower(name)
-	for _, never := range NeverList {
-		if n == never || strings.HasPrefix(n, never+".") || strings.HasPrefix(n, never+"-") {
+	norm := normalizeName(name)
+	joined := strings.ReplaceAll(norm, "\x00", "")
+	if joined == "" {
+		return false
+	}
+	tokens := strings.FieldsFunc(norm, func(r rune) bool { return r == 0 })
+	for _, concept := range neverConcepts {
+		if joined == concept || strings.Contains(joined, concept) {
 			return true
+		}
+		for _, tok := range tokens {
+			if tok == concept {
+				return true
+			}
 		}
 	}
 	return false
