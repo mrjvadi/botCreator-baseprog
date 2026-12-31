@@ -228,11 +228,19 @@ func (s *Store) identityFromFields(keyID string, f map[string]string) (Identity,
 		return Identity{}, false
 	}
 	if f["version"] == "2" {
-		scopes := splitScopes(f["scopes"])
-		if len(scopes) == 0 {
+		// A hand-written record gets the same validation as CreateV2:
+		// a reserved/malformed owner (e.g. the platform traffic
+		// bucket), a revoked status, or a wildcard/internal scope
+		// never resolves to an identity (A2-P1-01, A2-P1-11).
+		owner, err := ValidateOwner(f["owner"])
+		if err != nil || f["enabled"] != "1" || f["status"] != "active" {
 			return Identity{}, false
 		}
-		return Identity{KeyID: keyID, Owner: f["owner"], Scopes: scopes,
+		scopes, err := ValidateScopes(splitScopes(f["scopes"]))
+		if err != nil {
+			return Identity{}, false
+		}
+		return Identity{KeyID: keyID, Owner: owner, Scopes: scopes,
 			Plan: f["plan"], Quota: quota}, true
 	}
 	// Legacy version 1 record: works only inside its migration window.
@@ -333,9 +341,16 @@ func (s *Store) CreateV2(ctx context.Context, in CreateInput) (Record, error) {
 	if s.rdb == nil {
 		return Record{}, ErrRedisUnavailable
 	}
-	if in.Key == "" || strings.TrimSpace(in.Owner) == "" {
-		return Record{}, errors.New("apikeys: key and owner are required")
+	if in.Key == "" {
+		return Record{}, errors.New("apikeys: key is required")
 	}
+	// Reserved bucket owners (platform, legacy, ...) can never be
+	// claimed by a customer credential (A2-P1-01, TRAFFIC-15).
+	owner, err := ValidateOwner(in.Owner)
+	if err != nil {
+		return Record{}, err
+	}
+	in.Owner = owner
 	quota, ok := ValidPlan(in.Plan)
 	if !ok {
 		return Record{}, fmt.Errorf("%w: %q", ErrUnknownPlan, in.Plan)

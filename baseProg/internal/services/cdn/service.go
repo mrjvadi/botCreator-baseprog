@@ -161,7 +161,7 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	owner, keyID := traffic.OwnerFromContext(ctx)
 	// Fail-closed reservation gate when enforcement is on (TRAFFIC-12);
 	// shadow mode is a no-op until CreatorBot implements reserve.
-	reservation, err := s.traffic.ReserveBefore(ctx, owner, s.maxFetchBytes)
+	binding, reservation, err := s.traffic.ReserveBefore(ctx, owner, s.maxFetchBytes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: traffic: %v", core.ErrBadRequest, err)
 	}
@@ -170,7 +170,7 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	// private/reserved targets, credentials, non-standard ports, and
 	// re-validates redirects; limit enforces the size cap.
 	release := func() {
-		if rerr := s.traffic.ReleaseReservation(ctx, reservation); rerr != nil {
+		if rerr := s.traffic.ReleaseReservation(ctx, binding, reservation); rerr != nil {
 			log.Printf("traffic: release cdn/fetch-external reservation: %v", rerr)
 		}
 	}
@@ -200,8 +200,14 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	// response to the project (TRAFFIC-03). Payload only, no headers.
 	var reportID string
 	if s.traffic != nil {
+		var reservationIDs []string
+		if reservation != "" {
+			reservationIDs = []string{reservation}
+		}
 		rep, rerr := s.traffic.Record(ctx, traffic.Operation{
-			Owner: owner, KeyID: keyID, Service: "cdn", Endpoint: "fetch-external",
+			ReportID: binding.ReportID, OperationID: binding.OperationID,
+			ReservationIDs: reservationIDs,
+			Owner:          owner, KeyID: keyID, Service: "cdn", Endpoint: "fetch-external",
 			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
 		})
 		reportID = rep.ReportID
@@ -213,7 +219,7 @@ func (s *Service) fetchExternal(ctx context.Context, req []byte) ([]byte, error)
 	// Settle the external-download leg (the delivery leg is settled
 	// by the transport credit). Failure is logged and recorded on
 	// the report, never ignored.
-	if serr := s.traffic.SettleReservation(ctx, reservation, int64(len(data))); serr != nil {
+	if serr := s.traffic.SettleReservation(ctx, binding, reservation, int64(len(data))); serr != nil {
 		log.Printf("traffic: settle cdn/fetch-external: %v", serr)
 		if s.traffic != nil {
 			_ = s.traffic.NoteSettleError(ctx, reportID, serr)

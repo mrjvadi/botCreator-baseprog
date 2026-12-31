@@ -4,7 +4,7 @@
 // requesting project's balance owner (CreatorBot) under a unique
 // report_id so a retry can never deduct twice.
 //
-// LAW-BASEPROG-TRAFFIC-01..14. Direction is from baseprog's point of
+// LAW-BASEPROG-TRAFFIC-01..15. Direction is from baseprog's point of
 // view: download = bytes into baseprog, upload = bytes out of baseprog.
 // Protocol overhead (headers, TLS, TCP/IP, NATS framing, multipart
 // framing) is never counted — only payload bytes actually moved,
@@ -13,6 +13,22 @@
 // only the delivery leg. baseprog keeps no balance of its own and
 // deducts nothing: the single deduction happens in CreatorBot's shared
 // account balance, keyed by report_id (source=baseprog).
+//
+// Reservation/report binding (LAW-BASEPROG-TRAFFIC-15, A2-P0-02): one
+// operation_id is minted BEFORE the first reservation and is also the
+// report_id of the operation's single report. Every reserve, settle and
+// release carries that binding plus the credential owner; the report
+// carries the binding and every reservation_id it settles. Deduction
+// happens ONLY on the report (deduped by report_id at the receiver);
+// settle/release only reconcile the hold and can never deduct, so the
+// two paths can never charge twice. Repeating any of reserve-settle,
+// release or report delivery has no second effect. In enforce mode a
+// project report without reservation_ids is rejected before it is
+// recorded or sent, and a reservation that never gets a report is
+// freed by settle/release (or receiver-side expiry) with no deduction.
+// Shadow mode (enforce off) records and queues only: nothing is sent
+// for deduction and no customer balance is touched until the
+// CreatorBot receiver is built and proven (laws/PROPAGATION.md).
 package traffic
 
 import (
@@ -24,6 +40,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"baseprog/internal/platform/apikeys"
 )
 
 // Leg names one measured transfer leg. Each leg is counted exactly once,
@@ -68,18 +86,26 @@ const PlatformOwner = "platform"
 // ReportID is globally unique; resending the same report (same ID, same
 // bytes) must return the previous result with no second deduction.
 type Report struct {
-	ReportID      string     `json:"report_id"`
-	Source        string     `json:"source"` // always "baseprog"
-	Owner         string     `json:"owner"`  // project/account from credential
-	KeyID         string     `json:"key_id,omitempty"`
-	Service       string     `json:"service"`
-	Endpoint      string     `json:"endpoint"`
-	Legs          []LegBytes `json:"legs"`
-	DownloadBytes int64      `json:"download_bytes"`
-	UploadBytes   int64      `json:"upload_bytes"`
-	RequestCount  int64      `json:"request_count"`
-	Result        string     `json:"result"` // complete|partial|rejected
-	OccurredAt    time.Time  `json:"occurred_at"`
+	ReportID string `json:"report_id"`
+	// OperationID is the reservation/report binding minted before the
+	// first reservation; it always equals ReportID (TRAFFIC-15).
+	OperationID string `json:"operation_id"`
+	// ReservationIDs lists every reservation chunk this report
+	// settles. Empty only for platform traffic and shadow reports
+	// recorded before enforcement; an enforce-mode project report
+	// without it is rejected (report without reservation).
+	ReservationIDs []string   `json:"reservation_ids,omitempty"`
+	Source         string     `json:"source"` // always "baseprog"
+	Owner          string     `json:"owner"`  // project/account from credential
+	KeyID          string     `json:"key_id,omitempty"`
+	Service        string     `json:"service"`
+	Endpoint       string     `json:"endpoint"`
+	Legs           []LegBytes `json:"legs"`
+	DownloadBytes  int64      `json:"download_bytes"`
+	UploadBytes    int64      `json:"upload_bytes"`
+	RequestCount   int64      `json:"request_count"`
+	Result         string     `json:"result"` // complete|partial|rejected
+	OccurredAt     time.Time  `json:"occurred_at"`
 	// Outbox state (baseprog side only; still sent so a receiver can log it).
 	Status      string    `json:"status"` // pending|acked
 	Attempts    int       `json:"attempts"`
@@ -96,7 +122,11 @@ func (r Report) TotalBytes() int64 { return r.DownloadBytes + r.UploadBytes }
 // deducted; "duplicate" means the same report_id was already applied and
 // nothing was deducted again. Both are success for the outbox.
 type Ack struct {
-	ReportID      string `json:"report_id"`
+	ReportID string `json:"report_id"`
+	// OperationID must echo the report's binding exactly; an ack with
+	// an empty or foreign report_id/operation_id is never accepted.
+	OperationID   string `json:"operation_id"`
+	Owner         string `json:"owner,omitempty"`
 	Status        string `json:"status"` // applied|duplicate
 	DeductedBytes int64  `json:"deducted_bytes"`
 	BalanceBytes  int64  `json:"balance_bytes,omitempty"`
@@ -105,15 +135,20 @@ type Ack struct {
 
 // Operation is one measured traffic-bearing operation at a real call site.
 type Operation struct {
-	ReportID     string // optional; generated when empty. Same ID = same report.
-	Owner        string // from credential identity only
-	KeyID        string
-	Service      string
-	Endpoint     string
-	Legs         []LegBytes
-	RequestCount int64
-	Result       string
-	OccurredAt   time.Time
+	ReportID string // optional; generated when empty. Same ID = same report.
+	// OperationID is the binding minted before reserving; when set it
+	// must equal ReportID (set both from Credit.Binding/ReserveBefore).
+	OperationID string
+	// ReservationIDs are the reservation chunks bound to this report.
+	ReservationIDs []string
+	Owner          string // from credential identity only
+	KeyID          string
+	Service        string
+	Endpoint       string
+	Legs           []LegBytes
+	RequestCount   int64
+	Result         string
+	OccurredAt     time.Time
 }
 
 var (
@@ -121,7 +156,71 @@ var (
 	ErrInsufficient       = errors.New("traffic: insufficient balance")
 	ErrReserveUnavailable = errors.New("traffic: reserve unavailable")
 	ErrReportConflict     = errors.New("traffic: report_id already exists with different content")
+	// ErrBindingMismatch: operation_id/report_id/owner do not match
+	// the binding a reservation or ack claims to settle.
+	ErrBindingMismatch = errors.New("traffic: reservation/report binding mismatch")
+	// ErrReportWithoutReservation: enforce-mode project report with
+	// no reservation_ids — rejected, never recorded or sent.
+	ErrReportWithoutReservation = errors.New("traffic: enforce report without reservation")
+	// ErrReservationWithoutReport: settle/release of a project
+	// reservation with no binding to reconcile it against.
+	ErrReservationWithoutReport = errors.New("traffic: reservation without report binding")
+	ErrReservedOwner            = errors.New("traffic: reserved owner bucket")
+	ErrCreditOverflow           = errors.New("traffic: marked bytes exceed reserved credit")
+	ErrInvalidReserveSize       = errors.New("traffic: invalid reserve size")
 )
+
+// Binding ties one operation's reservations, settle/release and its
+// single report together (TRAFFIC-15). OperationID == ReportID by
+// construction: the ID is minted before the first reservation, so a
+// reservation can never exist without knowing its report, and the
+// report can never be a second, unrelated charge. Owner always comes
+// from the credential identity, never from a request body.
+type Binding struct {
+	OperationID string
+	ReportID    string
+	Owner       string
+}
+
+// NewBinding mints a fresh binding for owner.
+func NewBinding(owner string) Binding {
+	id := NewReportID()
+	return Binding{OperationID: id, ReportID: id, Owner: strings.TrimSpace(owner)}
+}
+
+// Validate checks the binding is complete and self-consistent.
+func (b Binding) Validate() error {
+	if b.OperationID == "" || b.ReportID == "" || b.OperationID != b.ReportID {
+		return fmt.Errorf("%w: operation_id=%q report_id=%q", ErrBindingMismatch, b.OperationID, b.ReportID)
+	}
+	if strings.TrimSpace(b.Owner) == "" {
+		return ErrNoOwner
+	}
+	if b.Owner != PlatformOwner {
+		if _, err := apikeys.ValidateOwner(b.Owner); err != nil {
+			return fmt.Errorf("%w: %v", ErrReservedOwner, err)
+		}
+	}
+	return nil
+}
+
+// IsReservedOwner reports whether owner is an internal bucket name a
+// customer credential may never claim (platform, legacy, ...).
+func IsReservedOwner(owner string) bool { return apikeys.IsReservedOwner(owner) }
+
+// CredentialOwner maps a credential identity to its traffic owner: a
+// validated project owner, or the platform bucket for legacy keys and
+// any reserved/malformed owner claim. Identity comes from the
+// credential only; a body claim never reaches here.
+func CredentialOwner(owner string, legacy bool) string {
+	if legacy {
+		return PlatformOwner
+	}
+	if v, err := apikeys.ValidateOwner(owner); err == nil {
+		return v
+	}
+	return PlatformOwner
+}
 
 // NewReportID mints a unique report id.
 func NewReportID() string {
@@ -139,21 +238,52 @@ func (op Operation) toReport(now time.Time) (Report, error) {
 	if owner == "" {
 		return Report{}, ErrNoOwner
 	}
-	rep := Report{
-		ReportID:     op.ReportID,
-		Source:       "baseprog",
-		Owner:        owner,
-		KeyID:        op.KeyID,
-		Service:      op.Service,
-		Endpoint:     op.Endpoint,
-		RequestCount: op.RequestCount,
-		Result:       op.Result,
-		OccurredAt:   op.OccurredAt,
-		Status:       "pending",
-		UpdatedAt:    now,
+	if owner != PlatformOwner {
+		if _, err := apikeys.ValidateOwner(owner); err != nil {
+			return Report{}, fmt.Errorf("%w: %v", ErrReservedOwner, err)
+		}
 	}
-	if rep.ReportID == "" {
-		rep.ReportID = NewReportID()
+	// Binding: operation_id and report_id are the same ID, minted
+	// before reserving. A mismatched pair is a foreign binding and
+	// is rejected, never silently re-keyed (TRAFFIC-15).
+	reportID := strings.TrimSpace(op.ReportID)
+	operationID := strings.TrimSpace(op.OperationID)
+	if reportID != "" && operationID != "" && reportID != operationID {
+		return Report{}, fmt.Errorf("%w: operation_id=%q report_id=%q",
+			ErrBindingMismatch, operationID, reportID)
+	}
+	if reportID == "" {
+		reportID = operationID
+	}
+	if reportID == "" {
+		reportID = NewReportID()
+	}
+	var reservationIDs []string
+	seen := map[string]bool{}
+	for _, id := range op.ReservationIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return Report{}, fmt.Errorf("%w: empty reservation_id", ErrBindingMismatch)
+		}
+		if !seen[id] {
+			seen[id] = true
+			reservationIDs = append(reservationIDs, id)
+		}
+	}
+	rep := Report{
+		ReportID:       reportID,
+		OperationID:    reportID,
+		ReservationIDs: reservationIDs,
+		Source:         "baseprog",
+		Owner:          owner,
+		KeyID:          op.KeyID,
+		Service:        op.Service,
+		Endpoint:       op.Endpoint,
+		RequestCount:   op.RequestCount,
+		Result:         op.Result,
+		OccurredAt:     op.OccurredAt,
+		Status:         "pending",
+		UpdatedAt:      now,
 	}
 	if rep.Result == "" {
 		rep.Result = "complete"
@@ -189,11 +319,22 @@ func (op Operation) toReport(now time.Time) (Report, error) {
 func sameContent(a, b Report) bool {
 	if a.Owner != b.Owner || a.Service != b.Service || a.Endpoint != b.Endpoint ||
 		a.DownloadBytes != b.DownloadBytes || a.UploadBytes != b.UploadBytes ||
-		a.RequestCount != b.RequestCount || len(a.Legs) != len(b.Legs) {
+		a.RequestCount != b.RequestCount || len(a.Legs) != len(b.Legs) ||
+		len(a.ReservationIDs) != len(b.ReservationIDs) {
+		return false
+	}
+	// OperationID may be empty on reports stored before TRAFFIC-15;
+	// when both sides carry it, it must match.
+	if a.OperationID != "" && b.OperationID != "" && a.OperationID != b.OperationID {
 		return false
 	}
 	for i := range a.Legs {
 		if a.Legs[i] != b.Legs[i] {
+			return false
+		}
+	}
+	for i := range a.ReservationIDs {
+		if a.ReservationIDs[i] != b.ReservationIDs[i] {
 			return false
 		}
 	}
@@ -223,13 +364,15 @@ type SenderFunc func(ctx context.Context, rep Report) (Ack, error)
 
 func (f SenderFunc) Send(ctx context.Context, rep Report) (Ack, error) { return f(ctx, rep) }
 
-// Reserver is the CreatorBot-side reservation contract (TRAFFIC-12):
-// reserve before consuming, settle actual bytes, release the unused part.
+// Reserver is the CreatorBot-side reservation contract (TRAFFIC-12/15):
+// reserve before consuming under the operation binding, settle actual
+// bytes, release the unused part. Settle/release only reconcile the
+// hold — they never deduct; deduction happens only on the report.
 // Insufficient balance or an unavailable reserver fails closed.
 type Reserver interface {
-	Reserve(ctx context.Context, owner string, bytes int64) (reservationID string, err error)
-	Settle(ctx context.Context, reservationID string, actualBytes int64) error
-	Release(ctx context.Context, reservationID string) error
+	Reserve(ctx context.Context, b Binding, bytes int64) (reservationID string, err error)
+	Settle(ctx context.Context, b Binding, reservationID string, actualBytes int64) error
+	Release(ctx context.Context, b Binding, reservationID string) error
 }
 
 // Recorder records operations into the outbox and delivers them.
@@ -246,10 +389,12 @@ type Option func(*Recorder)
 func WithSender(s Sender) Option      { return func(r *Recorder) { r.sender = s } }
 func WithReserver(rv Reserver) Option { return func(r *Recorder) { r.reserver = rv } }
 
-// WithEnforce turns on the fail-closed reservation gate. Until CreatorBot
-// implements reserve/settle, enforcement stays off and measurement is
-// shadow-only: reports are recorded and queued, nothing is deducted from
-// a customer account (TRAFFIC-12).
+// WithEnforce turns on the fail-closed reservation gate AND report
+// delivery for deduction. Until the CreatorBot receiver (reserve,
+// report dedup on report_id, traffic_ledger) is built and proven,
+// enforcement stays off: shadow mode records and queues reports only,
+// sends nothing for deduction, and touches no customer balance
+// (TRAFFIC-12/15, laws/PROPAGATION.md pending).
 func WithEnforce(on bool) Option { return func(r *Recorder) { r.enforce = on } }
 
 func NewRecorder(store Store, opts ...Option) *Recorder {
@@ -263,12 +408,15 @@ func NewRecorder(store Store, opts ...Option) *Recorder {
 // Enforcing reports whether the reservation gate is on.
 func (r *Recorder) Enforcing() bool { return r != nil && r.enforce }
 
-// Record persists the report in the outbox first, then attempts one
-// delivery. Platform traffic is recorded for audit but never sent for
-// deduction. Re-recording the same report_id returns the stored report:
-// if already acked, the previous ack result is returned and nothing is
-// resent or re-deducted; if pending, delivery is retried with the same ID.
-// A delivery failure is not an error of Record — the report stays queued.
+// Record persists the report in the outbox first, then (enforce mode
+// only) attempts one delivery. Platform traffic is recorded for audit
+// but never sent for deduction; shadow traffic is queued, never sent.
+// In enforce mode a project report without reservation_ids is
+// rejected before recording (report without reservation, TRAFFIC-15).
+// Re-recording the same report_id returns the stored report: if
+// already acked, nothing is resent or re-deducted; if pending,
+// delivery is retried with the same ID and binding. A delivery
+// failure is not an error of Record — the report stays queued.
 func (r *Recorder) Record(ctx context.Context, op Operation) (Report, error) {
 	if r == nil || r.store == nil {
 		return Report{}, errors.New("traffic: recorder not configured")
@@ -277,6 +425,10 @@ func (r *Recorder) Record(ctx context.Context, op Operation) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if r.enforce && rep.Owner != PlatformOwner && len(rep.ReservationIDs) == 0 {
+		return Report{}, fmt.Errorf("%w: report_id=%s owner=%s",
+			ErrReportWithoutReservation, rep.ReportID, rep.Owner)
+	}
 	stored, created, err := r.store.Create(ctx, rep)
 	if err != nil {
 		return Report{}, err
@@ -284,7 +436,7 @@ func (r *Recorder) Record(ctx context.Context, op Operation) (Report, error) {
 	if !created && !sameContent(stored, rep) {
 		return stored, ErrReportConflict
 	}
-	if stored.Status == "acked" || stored.Owner == PlatformOwner {
+	if stored.Status == "acked" || stored.Owner == PlatformOwner || !r.enforce {
 		return stored, nil
 	}
 	return r.deliver(ctx, stored), nil
@@ -292,8 +444,17 @@ func (r *Recorder) Record(ctx context.Context, op Operation) (Report, error) {
 
 // deliver attempts one send and persists the outcome. It never loses the
 // report: failure only updates attempts/last_error, status stays pending.
+// Only called in enforce mode for project reports.
 func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
-	if r.sender == nil {
+	if r.sender == nil || !r.enforce {
+		return rep
+	}
+	if len(rep.ReservationIDs) == 0 {
+		// A queued shadow report from before enforcement has no
+		// reservation to reconcile against: it stays pending for
+		// reconciliation, it is never sent as a bare deduction.
+		rep.LastError = ErrReportWithoutReservation.Error()
+		_ = r.store.Update(ctx, rep)
 		return rep
 	}
 	rep.Attempts++
@@ -304,8 +465,12 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 		_ = r.store.Update(ctx, rep)
 		return rep
 	}
-	if ack.ReportID != "" && ack.ReportID != rep.ReportID {
-		rep.LastError = "ack report_id mismatch"
+	// The ack must echo the exact binding: empty or foreign
+	// report_id/operation_id/owner is never accepted (A2-P0-02).
+	if ack.ReportID != rep.ReportID || ack.OperationID != rep.OperationID ||
+		(ack.Owner != "" && ack.Owner != rep.Owner) {
+		rep.LastError = fmt.Sprintf("ack binding mismatch: report_id=%q operation_id=%q owner=%q",
+			ack.ReportID, ack.OperationID, ack.Owner)
 		_ = r.store.Update(ctx, rep)
 		return rep
 	}
@@ -327,11 +492,15 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 	return rep
 }
 
-// FlushPending retries queued reports (same report_ids) after a
-// disconnect or restart. Returns how many were acked in this pass.
+// FlushPending retries queued reports (same report_ids and bindings)
+// after a disconnect or restart. Shadow mode sends nothing. Returns
+// how many were acked in this pass.
 func (r *Recorder) FlushPending(ctx context.Context, limit int) (int, error) {
 	if r == nil || r.store == nil {
 		return 0, errors.New("traffic: recorder not configured")
+	}
+	if !r.enforce {
+		return 0, nil
 	}
 	pending, err := r.store.Pending(ctx, limit)
 	if err != nil {
@@ -352,63 +521,138 @@ func (r *Recorder) FlushPending(ctx context.Context, limit int) (int, error) {
 // Usage returns only the given owner's reports (TRAFFIC-08): a project
 // can never read another project's consumption through this path, and no
 // body/query filter can widen it — owner comes from the credential.
+// Reserved bucket owners (platform, legacy, ...) are refused here too,
+// so a forged credential owner can never read platform usage.
 func (r *Recorder) Usage(ctx context.Context, owner string, limit int) ([]Report, error) {
-	if strings.TrimSpace(owner) == "" {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
 		return nil, ErrNoOwner
+	}
+	if _, err := apikeys.ValidateOwner(owner); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrReservedOwner, err)
 	}
 	return r.store.ListByOwner(ctx, owner, limit)
 }
 
-// ReserveBefore is the fail-closed gate for a traffic-bearing operation
-// of known size (TRAFFIC-12). In shadow mode it is a no-op. When
-// enforcing, a missing/unavailable reserver or insufficient balance
-// rejects the operation before any download or upload starts.
-func (r *Recorder) ReserveBefore(ctx context.Context, owner string, bytes int64) (string, error) {
-	if r == nil || !r.enforce {
-		return "", nil
+// MaxReserveBytes caps one reservation chunk (A2-P1-17).
+const MaxReserveBytes = 1 << 40
+
+func validReserveSize(bytes int64) error {
+	if bytes <= 0 || bytes > MaxReserveBytes {
+		return fmt.Errorf("%w: %d", ErrInvalidReserveSize, bytes)
 	}
+	return nil
+}
+
+// ReserveBefore is the fail-closed gate for a traffic-bearing operation
+// of known size (TRAFFIC-12). It mints the operation binding BEFORE
+// reserving and returns it with the reservation_id, so the caller
+// records the report under the same binding (TRAFFIC-15). In shadow
+// mode and for the platform bucket it reserves nothing and returns
+// the binding with an empty reservation_id. When enforcing, a
+// missing/unavailable reserver or insufficient balance rejects the
+// operation before any download or upload starts.
+func (r *Recorder) ReserveBefore(ctx context.Context, owner string, bytes int64) (Binding, string, error) {
+	if strings.TrimSpace(owner) == "" {
+		return Binding{}, "", ErrNoOwner
+	}
+	b := NewBinding(CredentialOwner(owner, false))
 	if owner == PlatformOwner {
+		b.Owner = PlatformOwner
+	}
+	if r == nil || !r.enforce || b.Owner == PlatformOwner {
 		// Platform/background/legacy traffic is never charged and
 		// never blocked by the gate (TRAFFIC-04/14): it runs in
 		// enforce mode too, it is just not sent for deduction.
-		return "", nil
+		return b, "", nil
 	}
-	if strings.TrimSpace(owner) == "" {
-		return "", ErrNoOwner
+	if err := b.Validate(); err != nil {
+		return b, "", err
+	}
+	if err := validReserveSize(bytes); err != nil {
+		return b, "", err
+	}
+	if r.reserver == nil {
+		return b, "", ErrReserveUnavailable
+	}
+	id, err := r.reserver.Reserve(ctx, b, bytes)
+	if err != nil {
+		if errors.Is(err, ErrInsufficient) {
+			return b, "", ErrInsufficient
+		}
+		return b, "", fmt.Errorf("%w: %v", ErrReserveUnavailable, err)
+	}
+	if strings.TrimSpace(id) == "" {
+		return b, "", fmt.Errorf("%w: empty reservation_id", ErrReserveUnavailable)
+	}
+	return b, id, nil
+}
+
+// reserveChunk reserves one more chunk under an existing binding.
+func (r *Recorder) reserveChunk(ctx context.Context, b Binding, bytes int64) (string, error) {
+	if err := b.Validate(); err != nil {
+		return "", err
+	}
+	if err := validReserveSize(bytes); err != nil {
+		return "", err
 	}
 	if r.reserver == nil {
 		return "", ErrReserveUnavailable
 	}
-	id, err := r.reserver.Reserve(ctx, owner, bytes)
+	id, err := r.reserver.Reserve(ctx, b, bytes)
 	if err != nil {
 		if errors.Is(err, ErrInsufficient) {
 			return "", ErrInsufficient
 		}
 		return "", fmt.Errorf("%w: %v", ErrReserveUnavailable, err)
 	}
+	if strings.TrimSpace(id) == "" {
+		return "", fmt.Errorf("%w: empty reservation_id", ErrReserveUnavailable)
+	}
 	return id, nil
 }
 
-// SettleReservation settles actual bytes and releases the unused part.
-func (r *Recorder) SettleReservation(ctx context.Context, reservationID string, actualBytes int64) error {
-	if r == nil || !r.enforce || reservationID == "" {
+// SettleReservation reconciles a reservation hold with actual bytes
+// and releases the unused part. It never deducts: the single
+// deduction is the bound report (TRAFFIC-15). Shadow/platform is a
+// no-op; an enforce project settle without binding or reservation_id
+// is rejected (reservation without report).
+func (r *Recorder) SettleReservation(ctx context.Context, b Binding, reservationID string, actualBytes int64) error {
+	if r == nil || !r.enforce || b.Owner == PlatformOwner {
 		return nil
+	}
+	if err := b.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrReservationWithoutReport, err)
+	}
+	if strings.TrimSpace(reservationID) == "" {
+		return ErrReservationWithoutReport
+	}
+	if actualBytes < 0 {
+		return fmt.Errorf("%w: actual=%d", ErrInvalidReserveSize, actualBytes)
 	}
 	if r.reserver == nil {
 		return ErrReserveUnavailable
 	}
-	return r.reserver.Settle(ctx, reservationID, actualBytes)
+	return r.reserver.Settle(ctx, b, reservationID, actualBytes)
 }
 
-// ReleaseReservation frees a reservation whose operation never ran.
-func (r *Recorder) ReleaseReservation(ctx context.Context, reservationID string) error {
-	if r == nil || !r.enforce || reservationID == "" {
+// ReleaseReservation frees a reservation whose operation never ran or
+// never produced a report. It never deducts. Same binding rules as
+// SettleReservation.
+func (r *Recorder) ReleaseReservation(ctx context.Context, b Binding, reservationID string) error {
+	if r == nil || !r.enforce || b.Owner == PlatformOwner {
 		return nil
+	}
+	if err := b.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrReservationWithoutReport, err)
+	}
+	if strings.TrimSpace(reservationID) == "" {
+		return ErrReservationWithoutReport
 	}
 	if r.reserver == nil {
 		return ErrReserveUnavailable
 	}
-	return r.reserver.Release(ctx, reservationID)
+	return r.reserver.Release(ctx, b, reservationID)
 }
 
 // NoteSettleError records a settle/release failure on the stored report
@@ -439,37 +683,84 @@ type creditPart struct {
 	id       string
 	reserved int64
 	used     int64
+	done     bool // settled or released successfully; never resent
 }
 
 // Credit is chunked reservation credit for one operation whose exact
 // size is not known up front (public HTTP/NATS legs, file serve).
-// Shadow mode and the platform bucket are unlimited and reserve
-// nothing; enforce mode reserves before any byte moves.
+// The operation binding is minted before the first chunk, every chunk
+// reserves under it, and the caller records the single report under
+// the same binding with ReservationIDs() (TRAFFIC-15). Shadow mode
+// and the platform bucket are unlimited and reserve nothing; enforce
+// mode reserves before any byte moves.
 type Credit struct {
 	rec       *Recorder
-	owner     string
+	binding   Binding
 	unlimited bool
 	mu        sync.Mutex
 	parts     []creditPart
 	spent     int64
+	overflow  int64 // marked beyond reserved credit (Ensure bypassed)
+	closed    bool  // settle/release started: no new chunks
 }
 
-// NewCredit reserves the initial chunk (at least ChunkBytes, or the
-// known size when larger) before the operation starts. Insufficient
-// balance or an unavailable reserver rejects the operation here.
+// Binding returns the operation binding minted before reserving.
+func (c *Credit) Binding() Binding {
+	if c == nil {
+		return Binding{}
+	}
+	return c.binding
+}
+
+// OperationID is the binding ID; record the report with it as both
+// report_id and operation_id.
+func (c *Credit) OperationID() string {
+	if c == nil {
+		return ""
+	}
+	return c.binding.OperationID
+}
+
+// ReservationIDs lists every chunk reservation bound to the report.
+func (c *Credit) ReservationIDs() []string {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var ids []string
+	for _, p := range c.parts {
+		if p.id != "" {
+			ids = append(ids, p.id)
+		}
+	}
+	return ids
+}
+
+// NewCredit mints the binding and reserves the initial chunk (at
+// least ChunkBytes, or the known size when larger) before the
+// operation starts. Insufficient balance or an unavailable reserver
+// rejects the operation here.
 func (r *Recorder) NewCredit(ctx context.Context, owner string, initial int64) (*Credit, error) {
-	c := &Credit{rec: r, owner: owner}
-	if r == nil || !r.enforce || owner == PlatformOwner {
+	if strings.TrimSpace(owner) == "" {
+		return nil, ErrNoOwner
+	}
+	b := NewBinding(CredentialOwner(owner, false))
+	if owner == PlatformOwner {
+		b.Owner = PlatformOwner
+	}
+	c := &Credit{rec: r, binding: b}
+	if r == nil || !r.enforce || b.Owner == PlatformOwner {
 		c.unlimited = true
 		return c, nil
 	}
-	if strings.TrimSpace(owner) == "" {
-		return nil, ErrNoOwner
+	if err := b.Validate(); err != nil {
+		return nil, err
 	}
 	if initial < ChunkBytes {
 		initial = ChunkBytes
 	}
-	id, err := r.ReserveBefore(ctx, owner, initial)
+	id, err := r.reserveChunk(ctx, b, initial)
 	if err != nil {
 		return nil, err
 	}
@@ -486,30 +777,42 @@ func (c *Credit) remainingLocked() int64 {
 }
 
 // Ensure guarantees at least n bytes of reserved credit are available
-// before those bytes move, reserving a fresh chunk when needed.
+// before those bytes move, reserving a fresh chunk under the same
+// binding when needed. The lock is not held across the reserve round
+// trip (A2-P1-17); concurrent growers re-check after reserving.
 func (c *Credit) Ensure(ctx context.Context, n int64) error {
 	if c == nil || c.unlimited || n <= 0 {
 		return nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.remainingLocked() >= n {
-		return nil
+	for {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return fmt.Errorf("%w: credit already settled/released", ErrBindingMismatch)
+		}
+		remaining := c.remainingLocked()
+		c.mu.Unlock()
+		if remaining >= n {
+			return nil
+		}
+		need := n - remaining
+		if need < ChunkBytes {
+			need = ChunkBytes
+		}
+		id, err := c.rec.reserveChunk(ctx, c.binding, need)
+		if err != nil {
+			return err
+		}
+		c.mu.Lock()
+		c.parts = append(c.parts, creditPart{id: id, reserved: need})
+		c.mu.Unlock()
 	}
-	need := n - c.remainingLocked()
-	if need < ChunkBytes {
-		need = ChunkBytes
-	}
-	id, err := c.rec.ReserveBefore(ctx, c.owner, need)
-	if err != nil {
-		return err
-	}
-	c.parts = append(c.parts, creditPart{id: id, reserved: need})
-	return nil
 }
 
 // Mark records n bytes actually moved against the reserved credit.
-// Call Ensure first so delivery never exceeds reserved credit.
+// Call Ensure first so delivery never exceeds reserved credit; bytes
+// marked beyond the reservation are tracked as overflow and Settle
+// reports them instead of silently under-settling (A2-P1-17).
 func (c *Credit) Mark(n int64) {
 	if c == nil || n <= 0 {
 		return
@@ -532,6 +835,9 @@ func (c *Credit) Mark(n int64) {
 		c.parts[i].used += take
 		n -= take
 	}
+	if n > 0 && !c.unlimited {
+		c.overflow += n
+	}
 }
 
 // Consume is Ensure+Mark for a leg whose size is already known.
@@ -553,44 +859,68 @@ func (c *Credit) Spent() int64 {
 	return c.spent
 }
 
-// Settle settles every reservation chunk with its actual used bytes
-// (unused parts are released by settle; untouched chunks are
-// released). Every failure is joined and returned, never ignored.
+// Overflow is bytes marked beyond reserved credit.
+func (c *Credit) Overflow() int64 {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.overflow
+}
+
+// Settle reconciles every reservation chunk with its actual used
+// bytes (unused parts are released by settle; untouched chunks are
+// released). It never deducts — the bound report does. Idempotent:
+// a chunk settled/released successfully is never resent, so repeating
+// Settle (or Settle after Release) creates no second effect; only
+// failed chunks are retried. Every failure is joined and returned.
 func (c *Credit) Settle(ctx context.Context) error {
+	return c.finish(ctx, true)
+}
+
+// Release frees every chunk (operation never ran / error path / no
+// report will follow). Idempotent like Settle; never deducts.
+func (c *Credit) Release(ctx context.Context) error {
+	return c.finish(ctx, false)
+}
+
+func (c *Credit) finish(ctx context.Context, settle bool) error {
 	if c == nil || c.unlimited {
 		return nil
 	}
 	c.mu.Lock()
-	parts := append([]creditPart(nil), c.parts...)
+	c.closed = true
+	type work struct {
+		idx  int
+		part creditPart
+	}
+	var todo []work
+	for i, p := range c.parts {
+		if !p.done {
+			todo = append(todo, work{i, p})
+		}
+	}
+	overflow := c.overflow
 	c.mu.Unlock()
 	var errs []error
-	for _, p := range parts {
+	if settle && overflow > 0 {
+		errs = append(errs, fmt.Errorf("%w: %d bytes", ErrCreditOverflow, overflow))
+	}
+	for _, w := range todo {
 		var err error
-		if p.used == 0 {
-			err = c.rec.ReleaseReservation(ctx, p.id)
+		if settle && w.part.used > 0 {
+			err = c.rec.SettleReservation(ctx, c.binding, w.part.id, w.part.used)
 		} else {
-			err = c.rec.SettleReservation(ctx, p.id, p.used)
+			err = c.rec.ReleaseReservation(ctx, c.binding, w.part.id)
 		}
 		if err != nil {
 			errs = append(errs, err)
+			continue
 		}
-	}
-	return errors.Join(errs...)
-}
-
-// Release frees every chunk (operation never ran / error path).
-func (c *Credit) Release(ctx context.Context) error {
-	if c == nil || c.unlimited {
-		return nil
-	}
-	c.mu.Lock()
-	parts := append([]creditPart(nil), c.parts...)
-	c.mu.Unlock()
-	var errs []error
-	for _, p := range parts {
-		if err := c.rec.ReleaseReservation(ctx, p.id); err != nil {
-			errs = append(errs, err)
-		}
+		c.mu.Lock()
+		c.parts[w.idx].done = true
+		c.mu.Unlock()
 	}
 	return errors.Join(errs...)
 }
@@ -614,9 +944,14 @@ func WithOwner(ctx context.Context, owner, keyID string) context.Context {
 
 // OwnerFromContext returns the credential owner, or PlatformOwner when
 // the chain has no initiating project (background/internal traffic).
+// A reserved/malformed owner in context is never trusted as a project:
+// internal-chain consumption is attributed once to the initiating
+// project from its credential, or to the platform bucket (TRAFFIC-04).
 func OwnerFromContext(ctx context.Context) (owner, keyID string) {
 	if v, ok := ctx.Value(ctxKeyOwner{}).(ownerInfo); ok && v.Owner != "" {
-		return v.Owner, v.KeyID
+		if valid, err := apikeys.ValidateOwner(v.Owner); err == nil {
+			return valid, v.KeyID
+		}
 	}
 	return PlatformOwner, ""
 }

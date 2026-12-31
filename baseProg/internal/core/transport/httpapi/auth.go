@@ -94,8 +94,10 @@ func authMiddleware(store KeyStore, service, endpoint string) func(http.Handler)
 			// Traffic attribution comes from the credential only
 			// (LAW-BASEPROG-TRAFFIC-04); legacy keys have no project
 			// owner and fall into the platform bucket.
-			if !id.Legacy && id.Owner != "" {
-				ctx = traffic.WithOwner(ctx, id.Owner, id.KeyID)
+			if !id.Legacy {
+				if owner := traffic.CredentialOwner(id.Owner, false); owner != traffic.PlatformOwner {
+					ctx = traffic.WithOwner(ctx, owner, id.KeyID)
+				}
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

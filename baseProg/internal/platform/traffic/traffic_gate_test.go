@@ -28,7 +28,7 @@ func newBalanceReserver(balance int64) *balanceReserver {
 	return &balanceReserver{balance: balance, holds: map[string]int64{}}
 }
 
-func (f *balanceReserver) Reserve(_ context.Context, _ string, bytes int64) (string, error) {
+func (f *balanceReserver) Reserve(_ context.Context, _ Binding, bytes int64) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reserves++
@@ -42,7 +42,7 @@ func (f *balanceReserver) Reserve(_ context.Context, _ string, bytes int64) (str
 	return id, nil
 }
 
-func (f *balanceReserver) Settle(_ context.Context, id string, actual int64) error {
+func (f *balanceReserver) Settle(_ context.Context, _ Binding, id string, actual int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.settleErr != nil {
@@ -58,7 +58,7 @@ func (f *balanceReserver) Settle(_ context.Context, id string, actual int64) err
 	return nil
 }
 
-func (f *balanceReserver) Release(_ context.Context, id string) error {
+func (f *balanceReserver) Release(_ context.Context, _ Binding, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	hold, ok := f.holds[id]
@@ -76,7 +76,7 @@ func (f *balanceReserver) Release(_ context.Context, id string) error {
 func TestPlatformBucketNotBlockedInEnforce(t *testing.T) {
 	fr := newBalanceReserver(0) // no balance at all
 	rec := NewRecorder(NewMemoryStore(), WithEnforce(true), WithReserver(fr))
-	if id, err := rec.ReserveBefore(context.Background(), PlatformOwner, 1<<20); err != nil || id != "" {
+	if _, id, err := rec.ReserveBefore(context.Background(), PlatformOwner, 1<<20); err != nil || id != "" {
 		t.Fatalf("platform reserve = %q %v, want pass", id, err)
 	}
 	credit, err := rec.NewCredit(context.Background(), PlatformOwner, 1<<20)
@@ -158,11 +158,13 @@ func TestAckMismatchStaysPending(t *testing.T) {
 		sender := SenderFunc(func(_ context.Context, rep Report) (Ack, error) {
 			a := ack
 			a.ReportID = rep.ReportID
+			a.OperationID = rep.OperationID
 			return a, nil
 		})
-		rec := NewRecorder(store, WithSender(sender))
+		rec := NewRecorder(store, WithSender(sender), WithEnforce(true))
 		rep, err := rec.Record(context.Background(), Operation{
-			Owner: "proj-a", Service: "news", Endpoint: "latest",
+			ReservationIDs: []string{"rsv-1"},
+			Owner:          "proj-a", Service: "news", Endpoint: "latest",
 			Legs: []LegBytes{{Leg: LegDelivery, Bytes: 500}},
 		})
 		if err != nil {
@@ -179,11 +181,12 @@ func TestAckMismatchStaysPending(t *testing.T) {
 	// Exact deduction acks (applied and duplicate alike).
 	for _, status := range []string{"applied", "duplicate"} {
 		sender := SenderFunc(func(_ context.Context, rep Report) (Ack, error) {
-			return Ack{ReportID: rep.ReportID, Status: status, DeductedBytes: rep.TotalBytes()}, nil
+			return Ack{ReportID: rep.ReportID, OperationID: rep.OperationID, Status: status, DeductedBytes: rep.TotalBytes()}, nil
 		})
-		rec := NewRecorder(NewMemoryStore(), WithSender(sender))
+		rec := NewRecorder(NewMemoryStore(), WithSender(sender), WithEnforce(true))
 		rep, err := rec.Record(context.Background(), Operation{
-			Owner: "proj-a", Service: "news", Endpoint: "latest",
+			ReservationIDs: []string{"rsv-1"},
+			Owner:          "proj-a", Service: "news", Endpoint: "latest",
 			Legs: []LegBytes{{Leg: LegDelivery, Bytes: 500}},
 		})
 		if err != nil || rep.Status != "acked" {

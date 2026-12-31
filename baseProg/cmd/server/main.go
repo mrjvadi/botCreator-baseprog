@@ -84,14 +84,17 @@ func main() {
 		}
 	}
 
-	// Traffic usage reports (LAW-BASEPROG-TRAFFIC-14): durable Redis
-	// outbox, delivered to CreatorBot over traffic.v1.usage.report with a
-	// unique report_id per report; retries reuse the same ID so the
-	// shared-balance deduction happens exactly once. Until the CreatorBot
-	// receiver exists (pending in laws/PROPAGATION.md) reports stay
-	// queued and measurement is shadow-only; enforcement
-	// (BASEPROG_TRAFFIC_ENFORCE=1, fail-closed reserve) must only be
-	// turned on once CreatorBot implements reserve/settle.
+	// Traffic usage reports (LAW-BASEPROG-TRAFFIC-14/15): durable
+	// Redis outbox; one operation_id minted before reserving is also
+	// the report_id, every reserve/settle/release and the report
+	// carry that binding, deduction happens only on the report
+	// (deduped by report_id), settle/release only reconcile the
+	// hold. Until the CreatorBot receiver exists (pending in
+	// laws/PROPAGATION.md) enforcement stays off: shadow mode
+	// records and queues only, sends nothing for deduction, and
+	// touches no customer balance. BASEPROG_TRAFFIC_ENFORCE=1 must
+	// only be turned on once CreatorBot implements reserve, report
+	// dedup on report_id and traffic_ledger and it is proven.
 	var trafficRec *traffic.Recorder
 	if redisClient != nil {
 		opts := []traffic.Option{traffic.WithEnforce(os.Getenv("BASEPROG_TRAFFIC_ENFORCE") == "1")}

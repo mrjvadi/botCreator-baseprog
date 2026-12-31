@@ -38,16 +38,17 @@ func (f *fakeBalance) Send(_ context.Context, rep Report) (Ack, error) {
 	}
 	f.deducts++
 	f.balance[rep.Owner] -= rep.TotalBytes()
-	ack := Ack{ReportID: rep.ReportID, Status: "applied", DeductedBytes: rep.TotalBytes(), BalanceBytes: f.balance[rep.Owner]}
+	ack := Ack{ReportID: rep.ReportID, OperationID: rep.OperationID, Owner: rep.Owner, Status: "applied", DeductedBytes: rep.TotalBytes(), BalanceBytes: f.balance[rep.Owner]}
 	f.seen[rep.ReportID] = ack
 	return ack, nil
 }
 
 func TestReportSentAndAckedWithLegSeparation(t *testing.T) {
 	bal := newFakeBalance()
-	rec := NewRecorder(NewMemoryStore(), WithSender(bal))
+	rec := NewRecorder(NewMemoryStore(), WithSender(bal), WithEnforce(true))
 	rep, err := rec.Record(context.Background(), Operation{
-		Owner: "proj-a", Service: "cdn", Endpoint: "fetch-external",
+		ReservationIDs: []string{"rsv-1"},
+		Owner:          "proj-a", Service: "cdn", Endpoint: "fetch-external",
 		Legs: []LegBytes{
 			{Leg: LegExternalDownload, Bytes: 1000}, // source -> baseprog
 			{Leg: LegDelivery, Bytes: 1000},         // baseprog -> project
@@ -70,9 +71,10 @@ func TestReportSentAndAckedWithLegSeparation(t *testing.T) {
 
 func TestDuplicateReportDeductsOnceAndReturnsPrevious(t *testing.T) {
 	bal := newFakeBalance()
-	rec := NewRecorder(NewMemoryStore(), WithSender(bal))
+	rec := NewRecorder(NewMemoryStore(), WithSender(bal), WithEnforce(true))
 	op := Operation{
-		ReportID: "bptr_fixed1", Owner: "proj-a", Service: "news", Endpoint: "latest",
+		ReportID: "bptr_fixed1", ReservationIDs: []string{"rsv-1"},
+		Owner: "proj-a", Service: "news", Endpoint: "latest",
 		Legs: []LegBytes{{Leg: LegDelivery, Bytes: 500}},
 	}
 	first, err := rec.Record(context.Background(), op)
@@ -103,9 +105,10 @@ func TestDisconnectQueuesAndRetryUsesSameReportID(t *testing.T) {
 	bal := newFakeBalance()
 	bal.down = true
 	store := NewMemoryStore()
-	rec := NewRecorder(store, WithSender(bal))
+	rec := NewRecorder(store, WithSender(bal), WithEnforce(true))
 	rep, err := rec.Record(context.Background(), Operation{
-		Owner: "proj-a", Service: "cdn", Endpoint: "upload",
+		ReservationIDs: []string{"rsv-1"},
+		Owner:          "proj-a", Service: "cdn", Endpoint: "upload",
 		Legs: []LegBytes{{Leg: LegRequest, Bytes: 2048}},
 	})
 	if err != nil {
@@ -193,7 +196,7 @@ type fakeReserver struct {
 	released     bool
 }
 
-func (f *fakeReserver) Reserve(_ context.Context, _ string, _ int64) (string, error) {
+func (f *fakeReserver) Reserve(_ context.Context, _ Binding, _ int64) (string, error) {
 	if f.down {
 		return "", errors.New("no route")
 	}
@@ -202,44 +205,47 @@ func (f *fakeReserver) Reserve(_ context.Context, _ string, _ int64) (string, er
 	}
 	return "rsv-1", nil
 }
-func (f *fakeReserver) Settle(_ context.Context, _ string, actual int64) error {
+func (f *fakeReserver) Settle(_ context.Context, _ Binding, _ string, actual int64) error {
 	f.settled = actual
 	return nil
 }
-func (f *fakeReserver) Release(_ context.Context, _ string) error { f.released = true; return nil }
+func (f *fakeReserver) Release(_ context.Context, _ Binding, _ string) error {
+	f.released = true
+	return nil
+}
 
 func TestReserveFailClosed(t *testing.T) {
 	ctx := context.Background()
 	// Shadow mode: no gate (deduction not turned on yet, TRAFFIC-12).
 	shadow := NewRecorder(NewMemoryStore())
-	if id, err := shadow.ReserveBefore(ctx, "proj-a", 100); err != nil || id != "" {
+	if _, id, err := shadow.ReserveBefore(ctx, "proj-a", 100); err != nil || id != "" {
 		t.Fatalf("shadow reserve = %q %v", id, err)
 	}
 	// Enforcing without a reserver: fail closed.
 	enforced := NewRecorder(NewMemoryStore(), WithEnforce(true))
-	if _, err := enforced.ReserveBefore(ctx, "proj-a", 100); !errors.Is(err, ErrReserveUnavailable) {
+	if _, _, err := enforced.ReserveBefore(ctx, "proj-a", 100); !errors.Is(err, ErrReserveUnavailable) {
 		t.Fatalf("no-reserver err = %v", err)
 	}
 	// Insufficient balance: rejected before consuming.
 	fr := &fakeReserver{insufficient: true}
 	enforced = NewRecorder(NewMemoryStore(), WithEnforce(true), WithReserver(fr))
-	if _, err := enforced.ReserveBefore(ctx, "proj-a", 100); !errors.Is(err, ErrInsufficient) {
+	if _, _, err := enforced.ReserveBefore(ctx, "proj-a", 100); !errors.Is(err, ErrInsufficient) {
 		t.Fatalf("insufficient err = %v", err)
 	}
 	// Reserver down: fail closed, not unlimited.
 	fr = &fakeReserver{down: true}
 	enforced = NewRecorder(NewMemoryStore(), WithEnforce(true), WithReserver(fr))
-	if _, err := enforced.ReserveBefore(ctx, "proj-a", 100); !errors.Is(err, ErrReserveUnavailable) {
+	if _, _, err := enforced.ReserveBefore(ctx, "proj-a", 100); !errors.Is(err, ErrReserveUnavailable) {
 		t.Fatalf("down err = %v", err)
 	}
 	// Happy path: reserve, settle actual.
 	fr = &fakeReserver{}
 	enforced = NewRecorder(NewMemoryStore(), WithEnforce(true), WithReserver(fr))
-	id, err := enforced.ReserveBefore(ctx, "proj-a", 1000)
-	if err != nil || id != "rsv-1" {
-		t.Fatalf("reserve = %q %v", id, err)
+	binding, id, err := enforced.ReserveBefore(ctx, "proj-a", 1000)
+	if err != nil || id != "rsv-1" || binding.OperationID == "" || binding.OperationID != binding.ReportID {
+		t.Fatalf("reserve = %+v %q %v", binding, id, err)
 	}
-	if err := enforced.SettleReservation(ctx, id, 640); err != nil || fr.settled != 640 {
+	if err := enforced.SettleReservation(ctx, binding, id, 640); err != nil || fr.settled != 640 {
 		t.Fatalf("settle err=%v settled=%d", err, fr.settled)
 	}
 }
@@ -254,9 +260,10 @@ func TestRedisOutboxDurableAndIdempotent(t *testing.T) {
 	store := NewRedisStore(rdb)
 	bal := newFakeBalance()
 	bal.down = true
-	rec := NewRecorder(store, WithSender(bal))
+	rec := NewRecorder(store, WithSender(bal), WithEnforce(true))
 	op := Operation{
-		ReportID: "bptr_redis1", Owner: "proj-a", Service: "cdn", Endpoint: "serve",
+		ReportID: "bptr_redis1", ReservationIDs: []string{"rsv-1"},
+		Owner: "proj-a", Service: "cdn", Endpoint: "serve",
 		Legs: []LegBytes{{Leg: LegDelivery, Bytes: 4096}},
 	}
 	rep, err := rec.Record(context.Background(), op)
@@ -269,7 +276,7 @@ func TestRedisOutboxDurableAndIdempotent(t *testing.T) {
 	// New recorder over the same Redis (restart): report still queued,
 	// duplicate create returns stored, flush acks with same ID.
 	bal.down = false
-	rec2 := NewRecorder(NewRedisStore(rdb), WithSender(bal))
+	rec2 := NewRecorder(NewRedisStore(rdb), WithSender(bal), WithEnforce(true))
 	dup, err := rec2.Record(context.Background(), op)
 	if err != nil {
 		t.Fatal(err)

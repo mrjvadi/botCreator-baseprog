@@ -78,7 +78,9 @@ func TestRawUploadServeTraffic(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &up); err != nil {
 		t.Fatal(err)
 	}
-	reports, _ := rec.Usage(context.Background(), traffic.PlatformOwner, 10)
+	// Platform bucket is not readable through customer Usage
+	// (TRAFFIC-15); read the store directly.
+	reports, _ := tstore.ListByOwner(context.Background(), traffic.PlatformOwner, 10)
 	if len(reports) != 1 || reports[0].DownloadBytes != 500 {
 		t.Fatalf("upload report (payload only, no multipart framing): %+v", reports)
 	}
@@ -94,7 +96,7 @@ func TestRawUploadServeTraffic(t *testing.T) {
 	if srr.Body.Len() != 100 {
 		t.Fatalf("range body=%d", srr.Body.Len())
 	}
-	reports, _ = rec.Usage(context.Background(), traffic.PlatformOwner, 10)
+	reports, _ = tstore.ListByOwner(context.Background(), traffic.PlatformOwner, 10)
 	found := false
 	for _, rep := range reports {
 		if rep.Endpoint == "serve" {

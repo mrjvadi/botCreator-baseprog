@@ -133,9 +133,11 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 	}
 	ctx := context.Background()
 	owner, keyID := traffic.PlatformOwner, id.KeyID
-	if !id.Legacy && id.Owner != "" {
-		owner = id.Owner
-		ctx = traffic.WithOwner(ctx, owner, keyID)
+	if !id.Legacy {
+		owner = traffic.CredentialOwner(id.Owner, false)
+		if owner != traffic.PlatformOwner {
+			ctx = traffic.WithOwner(ctx, owner, keyID)
+		}
 	}
 	// Fail-closed chunk credit (TRAFFIC-12/14): public project
 	// requests reserve before the handler runs; insufficient balance
@@ -157,7 +159,9 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 			return
 		}
 		rep, rerr := rec.Record(ctx, traffic.Operation{
-			Owner: owner, KeyID: keyID, Service: service, Endpoint: ep.Name,
+			ReportID: credit.OperationID(), OperationID: credit.OperationID(),
+			ReservationIDs: credit.ReservationIDs(),
+			Owner:          owner, KeyID: keyID, Service: service, Endpoint: ep.Name,
 			Legs: []traffic.LegBytes{
 				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
 				{Leg: traffic.LegDelivery, Bytes: int64(len(res))},

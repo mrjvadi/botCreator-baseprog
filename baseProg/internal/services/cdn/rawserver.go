@@ -89,8 +89,11 @@ type uploadResponse struct {
 
 func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploadBytes int64, rec *traffic.Recorder) {
 	owner, keyID := traffic.PlatformOwner, ""
-	if id, ok := httpapi.IdentityFromContext(r.Context()); ok && !id.Legacy && id.Owner != "" {
-		owner, keyID = id.Owner, id.KeyID
+	if id, ok := httpapi.IdentityFromContext(r.Context()); ok && !id.Legacy {
+		owner = traffic.CredentialOwner(id.Owner, false)
+		if owner != traffic.PlatformOwner {
+			keyID = id.KeyID
+		}
 	}
 	// Fail-closed reservation when enforcement is on (TRAFFIC-12):
 	// known Content-Length reserves before the body is consumed.
@@ -99,7 +102,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 		reserveBytes = maxUploadBytes
 	}
 	reserveBytes += traffic.ChunkBytes // delivery leg (JSON reply) too
-	reservation, err := rec.ReserveBefore(r.Context(), owner, reserveBytes)
+	binding, reservation, err := rec.ReserveBefore(r.Context(), owner, reserveBytes)
 	if err != nil {
 		writeJSONError(w, http.StatusPaymentRequired, "insufficient traffic balance")
 		return
@@ -107,7 +110,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	// Every error path after reserving releases the reservation
 	// (TRAFFIC-12); a release failure is logged, never ignored.
 	release := func() {
-		if rerr := rec.ReleaseReservation(r.Context(), reservation); rerr != nil {
+		if rerr := rec.ReleaseReservation(r.Context(), binding, reservation); rerr != nil {
 			log.Printf("traffic: release cdn/upload reservation: %v", rerr)
 		}
 	}
@@ -160,8 +163,14 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	// the JSON reply is the delivery/upload leg (TRAFFIC-02/06).
 	var reportID string
 	if rec != nil {
+		var reservationIDs []string
+		if reservation != "" {
+			reservationIDs = []string{reservation}
+		}
 		rep, rerr := rec.Record(r.Context(), traffic.Operation{
-			Owner: owner, KeyID: keyID, Service: "cdn", Endpoint: "upload",
+			ReportID: binding.ReportID, OperationID: binding.OperationID,
+			ReservationIDs: reservationIDs,
+			Owner:          owner, KeyID: keyID, Service: "cdn", Endpoint: "upload",
 			Legs: []traffic.LegBytes{
 				{Leg: traffic.LegRequest, Bytes: int64(len(data))},
 				{Leg: traffic.LegDelivery, Bytes: int64(len(resp))},
@@ -174,7 +183,7 @@ func handleUpload(w http.ResponseWriter, r *http.Request, store *Store, maxUploa
 	}
 	// Settle ALL legs (file payload + delivery reply); a settle
 	// failure is logged and recorded on the report, never ignored.
-	if serr := rec.SettleReservation(r.Context(), reservation, int64(len(data))+int64(len(resp))); serr != nil {
+	if serr := rec.SettleReservation(r.Context(), binding, reservation, int64(len(data))+int64(len(resp))); serr != nil {
 		log.Printf("traffic: settle cdn/upload: %v", serr)
 		if rec != nil {
 			_ = rec.NoteSettleError(r.Context(), reportID, serr)
@@ -277,10 +286,9 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store, rec *traf
 	// can cache this response forever without ever needing to revalidate.
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("ETag", `"`+meta.ID+`"`)
-	owner := meta.Owner
-	if owner == "" {
-		owner = traffic.PlatformOwner
-	}
+	// File owner was stamped from the uploader credential; a
+	// reserved/malformed stored owner is the platform bucket.
+	owner := traffic.CredentialOwner(meta.Owner, false)
 	// Fail-closed reservation gate (TRAFFIC-12/14): in enforce mode
 	// the file owner reserves the known delivery size (Range length
 	// or file size) BEFORE any byte is served; insufficient balance
@@ -311,7 +319,9 @@ func handleServe(w http.ResponseWriter, r *http.Request, store *Store, rec *traf
 			result = "partial"
 		}
 		rep, rerr := rec.Record(r.Context(), traffic.Operation{
-			Owner: owner, Service: "cdn", Endpoint: "serve",
+			ReportID: credit.OperationID(), OperationID: credit.OperationID(),
+			ReservationIDs: credit.ReservationIDs(),
+			Owner:          owner, Service: "cdn", Endpoint: "serve",
 			Legs:   []traffic.LegBytes{{Leg: traffic.LegDelivery, Bytes: cw.n}},
 			Result: result,
 		})

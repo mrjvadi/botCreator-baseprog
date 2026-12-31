@@ -318,6 +318,7 @@
 - `LAW-BASEPROG-TRAFFIC-12` (law) — موجودی ناکافی fail-closed است: رزرو پیش از مصرف و قطع در سقف
 - `LAW-BASEPROG-TRAFFIC-13` (law) — قانون ترافیک در نسخه جاری قرارداد استفاده و تابع انتشار است
 - `LAW-BASEPROG-TRAFFIC-14` (law) — قرارداد ارسال گزارش مصرف دانلود و آپلود به پروژه درخواست‌کننده
+- `LAW-BASEPROG-TRAFFIC-15` (law) — پیوند reservation و report و کسر یک‌باره
 - `LAW-BASEPROG-STT-01` (law) — تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است
 - `LAW-BASEPROG-STT-02` (law) — موتور پیش‌فرض فارسی TinyASR مدل fa است؛ faster-whisper-small پیش‌فرض فارسی نیست
 - `LAW-BASEPROG-STT-03` (law) — مجوز GPL بایندینگ پایتون: فقط سرویس مرکزی، هرگز کانتینر مشتری
@@ -363,7 +364,6 @@
 - `LAW-BASEPROG-ADMIN-19` (law) — نشست امن و دامنه پنل عملیات سطح بالاتر
 - `LAW-BASEPROG-NEWS-22` (law) — ماتریس اجرای مجوز بازنشر خبر
 - `LAW-BASEPROG-CURRENCY-32` (law) — تازه‌سازی ظاهری گیت پول را دور نمی‌زند
-- `LAW-BASEPROG-TRAFFIC-15` (law) — پیوند reservation و report و کسر یک‌باره
 - `usage-contract` (doc) — سند رسمی قرارداد استفاده از baseprog
 - `version-1` (version) — قوانین نسخه 1
 - `pack-board` (skill) — pack-board

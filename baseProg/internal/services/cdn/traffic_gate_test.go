@@ -34,7 +34,7 @@ type gateReserver struct {
 func newGateReserver(balance int64) *gateReserver {
 	return &gateReserver{balance: balance, holds: map[string]int64{}}
 }
-func (f *gateReserver) Reserve(_ context.Context, _ string, b int64) (string, error) {
+func (f *gateReserver) Reserve(_ context.Context, _ traffic.Binding, b int64) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reserves++
@@ -47,7 +47,7 @@ func (f *gateReserver) Reserve(_ context.Context, _ string, b int64) (string, er
 	f.holds[id] = b
 	return id, nil
 }
-func (f *gateReserver) Settle(_ context.Context, id string, actual int64) error {
+func (f *gateReserver) Settle(_ context.Context, _ traffic.Binding, id string, actual int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.settleErr != nil {
@@ -62,7 +62,7 @@ func (f *gateReserver) Settle(_ context.Context, id string, actual int64) error 
 	f.settled += actual
 	return nil
 }
-func (f *gateReserver) Release(_ context.Context, id string) error {
+func (f *gateReserver) Release(_ context.Context, _ traffic.Binding, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	hold, ok := f.holds[id]

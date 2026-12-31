@@ -3120,6 +3120,16 @@
       "source": "LAWS.md"
     },
     {
+      "id": "LAW-BASEPROG-TRAFFIC-15",
+      "kind": "law",
+      "title": "پیوند reservation و report و کسر یک‌باره",
+      "title_fa": "پیوند reservation و report و کسر یک‌باره",
+      "title_en": "",
+      "keywords": "پیوند رزرو و گزارش ترافیک، کسر یک‌باره، رزرو و گزارش | reservation report binding, single deduction, hold only settle",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
       "id": "LAW-BASEPROG-STT-01",
       "kind": "law",
       "title": "تبدیل صدا به متن (speech to text) با TinyASR، سرویس مرکزی سیزدهم baseprog است",
@@ -3566,16 +3576,6 @@
       "title_fa": "تازه‌سازی ظاهری گیت پول را دور نمی‌زند",
       "title_en": "",
       "keywords": "تازه‌سازی ظاهری، گیت پول نرخ | apparent freshness, money rate gate",
-      "status": "approved",
-      "source": "LAWS.md"
-    },
-    {
-      "id": "LAW-BASEPROG-TRAFFIC-15",
-      "kind": "law",
-      "title": "پیوند reservation و report و کسر یک‌باره",
-      "title_fa": "پیوند reservation و report و کسر یک‌باره",
-      "title_en": "",
-      "keywords": "پیوند رزرو و گزارش ترافیک، کسر یک‌باره | reservation report binding, single deduction",
       "status": "approved",
       "source": "LAWS.md"
     },

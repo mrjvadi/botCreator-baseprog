@@ -63,7 +63,10 @@ func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *htt
 	// filter in query or body is ignored — it can never widen the result.
 	mux.Handle("GET /v1/traffic/usage", AuthMiddleware(keys)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := identityFromContext(r.Context())
-		if !ok || id.Legacy || id.Owner == "" {
+		if !ok || id.Legacy || traffic.CredentialOwner(id.Owner, false) == traffic.PlatformOwner {
+			// Legacy and reserved-owner (platform/legacy/...) keys
+			// never read usage: platform reports are not a
+			// customer's to read (A2-P1-01, TRAFFIC-08/15).
 			writeError(w, http.StatusForbidden, errors.New("usage reports require a project key"))
 			return
 		}

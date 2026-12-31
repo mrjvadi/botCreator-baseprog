@@ -89,8 +89,14 @@ func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, hasID := identityFromContext(r.Context())
 			owner, keyID := traffic.PlatformOwner, ""
-			if hasID && !id.Legacy && id.Owner != "" {
-				owner, keyID = id.Owner, id.KeyID
+			if hasID && !id.Legacy {
+				// Credential owner only; a reserved/malformed owner
+				// claim falls into the platform bucket, never a
+				// project (TRAFFIC-04/15).
+				owner = traffic.CredentialOwner(id.Owner, false)
+				if owner != traffic.PlatformOwner {
+					keyID = id.KeyID
+				}
 			} else if hasID {
 				keyID = id.KeyID // legacy key: platform bucket, never charged, never blocked
 			}
@@ -141,7 +147,9 @@ func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.
 				result = "partial"
 			}
 			rep, rerr := rec.Record(r.Context(), traffic.Operation{
-				Owner: owner, KeyID: keyID, Service: svc, Endpoint: ep,
+				ReportID: credit.OperationID(), OperationID: credit.OperationID(),
+				ReservationIDs: credit.ReservationIDs(),
+				Owner:          owner, KeyID: keyID, Service: svc, Endpoint: ep,
 				Legs: []traffic.LegBytes{
 					{Leg: traffic.LegRequest, Bytes: down},
 					{Leg: traffic.LegDelivery, Bytes: out.n},
