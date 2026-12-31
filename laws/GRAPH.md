@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 362
-- قانون: 348
+- گره: 369
+- قانون: 355
 - اسکیل: 11
-- یال: 1097
+- یال: 1118
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
@@ -355,6 +355,13 @@
 - `LAW-BASEPROG-API-14` (law) — ارتقای news: جست‌وجو و دسته‌بندی و خلاصه و ترجمه با تیتر و پیوند منبع
 - `LAW-BASEPROG-API-15` (law) — ارتقای weather: هشدار و پیش‌بینی کوتاه و محیط داخل همان weather
 - `LAW-BASEPROG-API-16` (law) — صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره
+- `LAW-BASEPROG-USE-12` (law) — تقدم قانون عمومی و گذار زبان قانون
+- `LAW-BASEPROG-USE-13` (law) — رجیستری اتصال خارجی و استثنای امضای قالب‌دار
+- `LAW-BASEPROG-INTERNAL-11` (law) — معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL
+- `LAW-BASEPROG-ADMIN-19` (law) — نشست امن و دامنه پنل عملیات سطح بالاتر
+- `LAW-BASEPROG-NEWS-22` (law) — ماتریس اجرای مجوز بازنشر خبر
+- `LAW-BASEPROG-CURRENCY-32` (law) — تازه‌سازی ظاهری گیت پول را دور نمی‌زند
+- `LAW-BASEPROG-TRAFFIC-15` (law) — پیوند reservation و report و کسر یک‌باره
 - `usage-contract` (doc) — سند رسمی قرارداد استفاده از baseprog
 - `version-1` (version) — قوانین نسخه 1
 - `pack-board` (skill) — pack-board

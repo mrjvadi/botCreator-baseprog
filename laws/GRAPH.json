@@ -3490,6 +3490,76 @@
       "source": "LAWS.md"
     },
     {
+      "id": "LAW-BASEPROG-USE-12",
+      "kind": "law",
+      "title": "تقدم قانون عمومی و گذار زبان قانون",
+      "title_fa": "تقدم قانون عمومی و گذار زبان قانون",
+      "title_en": "",
+      "keywords": "تقدم قانون عمومی، گذار زبان قانون | general law precedence, law language transition",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-USE-13",
+      "kind": "law",
+      "title": "رجیستری اتصال خارجی و استثنای امضای قالب‌دار",
+      "title_fa": "رجیستری اتصال خارجی و استثنای امضای قالب‌دار",
+      "title_en": "",
+      "keywords": "رجیستری اتصال خارجی، استثنای امضا | external connection registry, signature exception",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-INTERNAL-11",
+      "kind": "law",
+      "title": "معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL",
+      "title_fa": "معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL",
+      "title_en": "",
+      "keywords": "معادل جدایی مستاجر، نقش دیتابیس | tenant isolation equivalent, database roles",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-ADMIN-19",
+      "kind": "law",
+      "title": "نشست امن و دامنه پنل عملیات سطح بالاتر",
+      "title_fa": "نشست امن و دامنه پنل عملیات سطح بالاتر",
+      "title_en": "",
+      "keywords": "نشست امن پنل، دامنه پنل عملیات | secure panel session, operations panel domain",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-NEWS-22",
+      "kind": "law",
+      "title": "ماتریس اجرای مجوز بازنشر خبر",
+      "title_fa": "ماتریس اجرای مجوز بازنشر خبر",
+      "title_en": "",
+      "keywords": "مجوز بازنشر خبر، ماتریس مجوز | news republication license, license matrix",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-CURRENCY-32",
+      "kind": "law",
+      "title": "تازه‌سازی ظاهری گیت پول را دور نمی‌زند",
+      "title_fa": "تازه‌سازی ظاهری گیت پول را دور نمی‌زند",
+      "title_en": "",
+      "keywords": "تازه‌سازی ظاهری، گیت پول نرخ | apparent freshness, money rate gate",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-TRAFFIC-15",
+      "kind": "law",
+      "title": "پیوند reservation و report و کسر یک‌باره",
+      "title_fa": "پیوند reservation و report و کسر یک‌باره",
+      "title_en": "",
+      "keywords": "پیوند رزرو و گزارش ترافیک، کسر یک‌باره | reservation report binding, single deduction",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
       "id": "usage-contract",
       "kind": "doc",
       "title": "سند رسمی قرارداد استفاده از baseprog",
@@ -3695,6 +3765,11 @@
     },
     {
       "from": "LAW-BASEPROG-ADMIN-18",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-ADMIN-19",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -4164,6 +4239,11 @@
       "kind": "registered_in"
     },
     {
+      "from": "LAW-BASEPROG-CURRENCY-32",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
       "from": "LAW-BASEPROG-DEPLOY-01",
       "to": "registry",
       "kind": "registered_in"
@@ -4375,6 +4455,11 @@
     },
     {
       "from": "LAW-BASEPROG-INTERNAL-10",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-INTERNAL-11",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -4654,6 +4739,11 @@
       "kind": "registered_in"
     },
     {
+      "from": "LAW-BASEPROG-NEWS-22",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
       "from": "LAW-BASEPROG-QUOTA-01",
       "to": "registry",
       "kind": "registered_in"
@@ -4894,6 +4984,11 @@
       "kind": "registered_in"
     },
     {
+      "from": "LAW-BASEPROG-TRAFFIC-15",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
       "from": "LAW-BASEPROG-TRANSLATION-01",
       "to": "registry",
       "kind": "registered_in"
@@ -5015,6 +5110,16 @@
     },
     {
       "from": "LAW-BASEPROG-USE-11",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-USE-12",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-USE-13",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -5695,6 +5800,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-ADMIN-19",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-AGENT-01",
       "kind": "governed_by"
     },
@@ -6160,6 +6270,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-CURRENCY-32",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-DEPLOY-01",
       "kind": "governed_by"
     },
@@ -6371,6 +6486,11 @@
     {
       "from": "usage-contract",
       "to": "LAW-BASEPROG-INTERNAL-10",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
+      "to": "LAW-BASEPROG-INTERNAL-11",
       "kind": "governed_by"
     },
     {
@@ -6650,6 +6770,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-NEWS-22",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-QUOTA-01",
       "kind": "governed_by"
     },
@@ -6890,6 +7015,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-TRAFFIC-15",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-TRANSLATION-01",
       "kind": "governed_by"
     },
@@ -7011,6 +7141,16 @@
     {
       "from": "usage-contract",
       "to": "LAW-BASEPROG-USE-11",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
+      "to": "LAW-BASEPROG-USE-12",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
+      "to": "LAW-BASEPROG-USE-13",
       "kind": "governed_by"
     },
     {
@@ -7440,6 +7580,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-ADMIN-19",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-AGENT-01",
       "kind": "includes_law"
     },
@@ -7905,6 +8050,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-CURRENCY-32",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-DEPLOY-01",
       "kind": "includes_law"
     },
@@ -8116,6 +8266,11 @@
     {
       "from": "version-1",
       "to": "LAW-BASEPROG-INTERNAL-10",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
+      "to": "LAW-BASEPROG-INTERNAL-11",
       "kind": "includes_law"
     },
     {
@@ -8395,6 +8550,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-NEWS-22",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-QUOTA-01",
       "kind": "includes_law"
     },
@@ -8635,6 +8795,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-TRAFFIC-15",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-TRANSLATION-01",
       "kind": "includes_law"
     },
@@ -8756,6 +8921,16 @@
     {
       "from": "version-1",
       "to": "LAW-BASEPROG-USE-11",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
+      "to": "LAW-BASEPROG-USE-12",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
+      "to": "LAW-BASEPROG-USE-13",
       "kind": "includes_law"
     },
     {
@@ -9095,9 +9270,9 @@
     }
   ],
   "counts": {
-    "nodes": 362,
-    "edges": 1097,
-    "laws": 348,
+    "nodes": 369,
+    "edges": 1118,
+    "laws": 355,
     "skills": 11
   }
 }
