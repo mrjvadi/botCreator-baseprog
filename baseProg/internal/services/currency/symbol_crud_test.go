@@ -100,6 +100,7 @@ func TestSymbolUpdateChangesLiveAndPersisted(t *testing.T) {
 	svc := testServiceWithCatalog(t, testBTCRecord())
 	updated := testBTCRecord()
 	updated.Aggregate = "max"
+	updated.Version = 1 // seeded by Create at version 1; the panel carries the version it read
 	body := catalogWriteJSON(t, updated)
 
 	if _, err := svc.symbolUpdate(context.Background(), body); err != nil {

@@ -152,6 +152,7 @@ func New(cfg Config) *Service {
 		log.Printf("currency: catalog unavailable (%v); /symbol and /symbols will report no symbols until this is fixed", err)
 	} else {
 		log.Printf("currency: loaded %d symbols from Redis catalog", len(records))
+		catalog.backfillRawKeyClaims(context.Background(), records)
 		records = seedCatalogIfEmpty(context.Background(), catalog, cfg.SymbolsConfigPath, records)
 		records = ensureGramSymbol(catalog, records)
 	}
@@ -470,28 +471,32 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 // (used by /latest's bulk, best-effort conversion, where one stale rate
 // among ~1000 keys shouldn't fail the whole response).
 func (s *Service) convertQuote(ctx context.Context, q Quote, currency string, strict bool) (Quote, error) {
+	target := s.resolveTargetCurrency(currency, "")
+	// An invalid target is an explicit error on every surface, even
+	// when the quote's own unit is unknown: validate the target
+	// before the unknown-unit unconverted return, never after it
+	// (B2-P1-02 round 2, LAW-BASEPROG-CURRENCY-08).
+	if err := s.converter().validateTargetCurrency(target); err != nil {
+		return Quote{}, err
+	}
 	if q.Currency == "" {
 		return q, nil
 	}
-	target := s.resolveTargetCurrency(currency, "")
 	if target == strings.ToUpper(q.Currency) {
 		return q, nil
 	}
-	converted, err := s.converter().convert(ctx, q.Price, q.Currency, target)
+	// Every monetary field converts by the same factor, derived
+	// directly from the conversion rates — never converted/price,
+	// which zeroed high/low/change for a zero price (B2-P1-02).
+	// change_pct is unitless and unchanged.
+	factor, err := s.converter().conversionFactor(ctx, q.Currency, target)
 	if err != nil {
 		if strict {
 			return Quote{}, err
 		}
 		return q, nil
 	}
-	// Every monetary field converts by the same factor (B2-P1-02):
-	// relabeling currency while high/low/change stay in the old unit
-	// is a wrong-unit response. change_pct is unitless.
-	factor := 0.0
-	if q.Price != 0 {
-		factor = converted / q.Price
-	}
-	q.Price = converted
+	q.Price *= factor
 	q.High *= factor
 	q.Low *= factor
 	q.Change *= factor

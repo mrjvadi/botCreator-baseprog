@@ -37,3 +37,29 @@ func TestWave1CurrencyConfigGuards(t *testing.T) {
 		t.Fatalf("health_stale_multiplier = %d, want 7 from yaml", cc.HealthStaleMultiplier)
 	}
 }
+
+// B2-P1-14 round 2: a second yaml document in the strict currency
+// file is an explicit error (loadYAMLStrict makes it fatal), never
+// silently unread. B2-P1-12 scheme part: currency source URLs are
+// scheme-validated (plaintext only to private hosts) — checked via
+// the same mustParseURL predicate Validate uses, without the fatal.
+func TestRound2StrictYAMLSecondDocument(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "currency.yaml")
+	if err := os.WriteFile(path, []byte("health_stale_multiplier: 7\n---\nhealth_stale_multiplier: 9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var cc CurrencyConfig
+	if err := decodeYAMLStrict(path, &cc); err == nil {
+		t.Fatal("second yaml document must be an explicit error")
+	}
+	if err := os.WriteFile(path, []byte("health_stale_multiplier: 7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := decodeYAMLStrict(path, &cc); err != nil || cc.HealthStaleMultiplier != 7 {
+		t.Fatalf("single document = %+v err=%v, want multiplier 7", cc, err)
+	}
+	// Defaults pass scheme validation for every currency source.
+	cfg := Defaults()
+	Validate(&cfg)
+}

@@ -2,6 +2,8 @@ package config
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -53,19 +55,37 @@ func loadYAML(path string, dst any) {
 }
 
 // loadYAMLStrict is loadYAML for the currency service file: a
-// malformed file or an unknown/typo'd field is a fatal, explicit
-// startup error, never silently ignored defaults (B2-P1-14). A
-// missing file still keeps defaults.
+// malformed file, an unknown/typo'd field, or a second yaml
+// document after the first is a fatal, explicit startup error,
+// never silently ignored defaults or a silently unread document
+// (B2-P1-14). A missing file still keeps defaults.
 func loadYAMLStrict(path string, dst any) {
+	if err := decodeYAMLStrict(path, dst); err != nil {
+		log.Fatalf("config: %s: %v", path, err)
+	}
+}
+
+// decodeYAMLStrict is loadYAMLStrict's testable core: nil for a
+// missing file (defaults stay), an explicit error for a malformed
+// file, an unknown field, or a second yaml document.
+func decodeYAMLStrict(path string, dst any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return nil
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(dst); err != nil {
-		log.Fatalf("config: %s: %v", path, err)
+		return err
 	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("second yaml document is not allowed")
+		}
+		return err
+	}
+	return nil
 }
 
 func loadServiceYAML(cfg *Config) {

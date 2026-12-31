@@ -225,7 +225,11 @@ func (h *healthTracker) deriveStatus(providerID string, snap healthSnapshot) str
 
 	age := time.Since(snap.LastActivity)
 	if age < -prioritySourceMaxAge {
-		return "degraded" // future activity is not proof of health
+		// Activity more than 5 minutes in the future is degraded:
+		// it is not proof of health. Activity up to 5 minutes in
+		// the future (e.g. +1 minute of clock skew) is within
+		// tolerance and may still be healthy below (B2-P2-01).
+		return "degraded"
 	}
 	switch {
 	case age <= interval*time.Duration(staleMul):

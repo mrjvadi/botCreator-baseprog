@@ -58,6 +58,7 @@ func TestSymbolStoreUpdateOverwritesButKeepsCreatedAt(t *testing.T) {
 
 	updated := testRecord("bitcoin")
 	updated.Aggregate = "max"
+	updated.Version = original.Version // version is mandatory for a versioned record (B2-P1-05 round 2)
 	if err := s.Update(ctx, updated); err != nil {
 		t.Fatalf("Update: %v", err)
 	}

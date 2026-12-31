@@ -1235,7 +1235,7 @@
       "title": "شکل نماد کانونیک و ترتیب منابع",
       "title_fa": "شکل نماد کانونیک و ترتیب منابع",
       "title_en": "",
-      "keywords": "اسلاگ، ترتیب اولویت، اعتبارسنجی نماد | slug, source order, symbol validation",
+      "keywords": "اسلاگ، ترتیب اولویت، اعتبارسنجی نماد، ادعای اتمیک کلید خام، نسخه اجباری | slug, source order, symbol validation, atomic raw key claim, mandatory version",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1275,7 +1275,7 @@
       "title": "واحد نامعلوم حدس زده نمی‌شود",
       "title_fa": "واحد نامعلوم حدس زده نمی‌شود",
       "title_en": "",
-      "keywords": "حدس نزدن واحد، کشور به واحد | never guess unit, unknown currency, country currency",
+      "keywords": "حدس نزدن واحد، کشور به واحد، مقصد نامعتبر، ضریب تبدیل از نرخ | never guess unit, unknown currency, country currency, invalid target currency, conversion factor from rates",
       "status": "approved",
       "source": "LAWS.md"
     },

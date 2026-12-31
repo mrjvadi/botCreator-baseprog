@@ -25,6 +25,22 @@ func Validate(cfg *Config) {
 	if err := validateRuntimeDBUser("MONGO_URL", cfg.Infrastructure.Mongo.URL); err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	// Currency source destinations (B2-P1-12 scheme part): https/wss
+	// only, plaintext http/ws only to a private or loopback host
+	// (mustParseURL enforces that). Empty stays allowed here; the
+	// provider registry decides which sources actually run. The
+	// coinmarketcap cost/quota cap remains open for the next cycle.
+	cur := cfg.Services.Currency
+	mustParseURL("TGJU_URL", cur.TGJUURL, true, "https", "http")
+	mustParseURL("BITPIN_API_URL", cur.BitpinAPIURL, true, "https", "http")
+	mustParseURL("ALANCHAND_GOLD_URL", cur.AlanchandGoldURL, true, "https", "http")
+	mustParseURL("COINMARKETCAP_URL", cur.CoinMarketCapURL, true, "https", "http")
+	mustParseURL("BIQUOTE_HUB_URL", cur.BiquoteHubURL, true, "https", "http")
+	mustParseURL("WALLEX_WS_URL", cur.WallexWSURL, true, "wss", "ws")
+	mustParseURL("TABDEAL_WS_URL", cur.TabdealWSURL, true, "wss", "ws")
+	mustParseURL("BINANCE_WS_URL", cur.BinanceWSURL, true, "wss", "ws")
+	mustParseURL("KRAKEN_WS_URL", cur.KrakenWSURL, true, "wss", "ws")
+	mustParseURL("NOBITEX_WS_URL", cur.NobitexWSURL, true, "wss", "ws")
 	if cfg.Infrastructure.Elasticsearch.Enabled {
 		mustParseURL("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL, false, "http", "https")
 		if err := validateRuntimeDBUser("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL); err != nil {
@@ -59,7 +75,7 @@ func mustParseURL(name, raw string, optional bool, schemes ...string) {
 		log.Fatalf("config: %s scheme %q is not allowed", name, u.Scheme)
 	}
 	plaintext := u.Scheme == "redis" || u.Scheme == "mongodb" ||
-		u.Scheme == "http" || u.Scheme == "nats"
+		u.Scheme == "http" || u.Scheme == "nats" || u.Scheme == "ws"
 	if plaintext && !isPrivateHost(u.Hostname()) {
 		log.Fatalf("config: %s uses a plaintext scheme to a non-private host; use TLS", name)
 	}

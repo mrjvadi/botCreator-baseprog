@@ -59,6 +59,9 @@ func (s *Service) symbolCreate(ctx context.Context, req []byte) ([]byte, error) 
 		return nil, err
 	}
 	if err := s.catalog.Create(ctx, rec); err != nil {
+		if errors.Is(err, ErrRawKeyConflict) {
+			return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+		}
 		if errors.Is(err, ErrSymbolAlreadyExists) {
 			return nil, fmt.Errorf("%w: symbol %q already exists", core.ErrBadRequest, rec.Symbol)
 		}
@@ -79,6 +82,9 @@ func (s *Service) symbolUpdate(ctx context.Context, req []byte) ([]byte, error) 
 		return nil, err
 	}
 	if err := s.catalog.Update(ctx, rec); err != nil {
+		if errors.Is(err, ErrRawKeyConflict) {
+			return nil, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
+		}
 		if errors.Is(err, ErrSymbolConflict) {
 			return nil, fmt.Errorf("%w: symbol %q was changed concurrently; reload and retry", core.ErrBadRequest, rec.Symbol)
 		}
@@ -135,18 +141,30 @@ func (s *Service) symbolGet(ctx context.Context, req []byte) ([]byte, error) {
 // refreshCatalog rebuilds the in-memory read-hot cache from Redis —
 // called synchronously after every local write, and on a timer by
 // catalog_refresh_agent.go for changes made elsewhere.
-// checkKeyConflict rejects a catalog write whose raw source key is
-// already claimed by a different symbol: one raw key, one owner
-// symbol, or store addressing becomes ambiguous (B2-P1-05).
+// checkKeyConflict is the friendly pre-check only: it rejects a
+// catalog write whose raw source key the in-memory snapshot already
+// shows under a different symbol, with a precise message. It is NOT
+// the authority — the atomic Redis raw-key claim in SymbolStore
+// create/update is, and it alone decides concurrent writes
+// (B2-P1-05 round 2).
 func (s *Service) checkKeyConflict(rec SymbolRecord) error {
 	idx := s.symbolIndexSnapshot()
+	// Carry-over: a key this record already had may stay even if a
+	// legacy sharer also has it (existing sharing is preserved, new
+	// sharing is refused — same rule as the atomic claim).
+	ownKeys := map[string]bool{}
+	if current, ok := idx.find(rec.Symbol); ok {
+		for _, src := range current.Sources {
+			ownKeys[src.Key] = true
+		}
+	}
 	for _, other := range idx {
 		if other.Symbol == rec.Symbol {
 			continue
 		}
 		for _, osrc := range other.Sources {
 			for _, src := range rec.Sources {
-				if osrc.Key == src.Key {
+				if osrc.Key == src.Key && !ownKeys[src.Key] {
 					return fmt.Errorf("%w: source key %q already belongs to symbol %q", core.ErrBadRequest, src.Key, other.Symbol)
 				}
 			}
@@ -162,6 +180,7 @@ func (s *Service) refreshCatalog(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.catalog.backfillRawKeyClaims(ctx, records)
 	idx := newSymbolIndex(records)
 	s.symbolIdx.Store(&idx)
 	s.store.updateIndexes(records)

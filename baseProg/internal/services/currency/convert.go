@@ -191,16 +191,43 @@ func (c *converter) moneySourceOK(ctx context.Context, source string) bool {
 	return false
 }
 
-// convert converts amount from currency "from" into "to" via the IRT
-// hub. from=="" is treated as "already in to" — a no-op — since some
-// tgju keys genuinely have no confidently-known unit (see
-// currencyForKey's doc comment) and refusing to convert an unknown unit
-// is safer than guessing one.
-func (c *converter) convert(ctx context.Context, amount float64, from, to string) (float64, error) {
+// validateTargetCurrency reports whether code is a conversion target
+// this service knows at all: the fixed-ratio IRT/IRR, or a catalogued
+// symbol a rate can be derived from. Anything else is an invalid
+// target — an explicit request error on every surface, even when the
+// quote being converted has an unknown unit (B2-P1-02 round 2). A
+// known target whose live rate data is merely unavailable yet is not
+// invalid here; rateToIRT reports that separately.
+func (c *converter) validateTargetCurrency(code string) error {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	switch code {
+	case "IRT", "IRR":
+		return nil
+	case "":
+		return fmt.Errorf("%w: unknown currency unit (empty)", core.ErrBadRequest)
+	}
+	if _, ok := c.symbols.find(code); !ok {
+		return fmt.Errorf("%w: unknown currency %q (no matching symbol to derive an exchange rate from)", core.ErrBadRequest, code)
+	}
+	return nil
+}
+
+// conversionFactor is the direct rate factor from one unit to
+// another: rate(from->IRT) / rate(to->IRT). It is derived from the
+// rates themselves, never from a converted price over the original
+// price, so a zero or non-positive price cannot zero out the other
+// monetary fields converted by the same factor (B2-P1-02 round 2).
+func (c *converter) conversionFactor(ctx context.Context, from, to string) (float64, error) {
 	from = strings.ToUpper(strings.TrimSpace(from))
 	to = strings.ToUpper(strings.TrimSpace(to))
-	if from == "" || from == to {
-		return amount, nil
+	if from == "" {
+		return 0, fmt.Errorf("%w: unknown currency unit (empty)", core.ErrBadRequest)
+	}
+	if err := c.validateTargetCurrency(to); err != nil {
+		return 0, err
+	}
+	if from == to {
+		return 1, nil
 	}
 	fromRate, err := c.rateToIRT(ctx, from)
 	if err != nil {
@@ -210,7 +237,30 @@ func (c *converter) convert(ctx context.Context, amount float64, from, to string
 	if err != nil {
 		return 0, err
 	}
-	return amount * fromRate / toRate, nil
+	if toRate == 0 {
+		return 0, fmt.Errorf("%w: no Toman-denominated rate data available yet for %q", core.ErrNotFound, to)
+	}
+	return fromRate / toRate, nil
+}
+
+// convert converts amount from currency "from" into "to" via the IRT
+// hub. from=="" is treated as "already in to" — a no-op — since some
+// tgju keys genuinely have no confidently-known unit (see
+// currencyForKey's doc comment) and refusing to convert an unknown unit
+// is safer than guessing one. Callers that must reject an invalid
+// target even for an unknown-unit quote validate the target first
+// (validateTargetCurrency, as convertQuote does).
+func (c *converter) convert(ctx context.Context, amount float64, from, to string) (float64, error) {
+	from = strings.ToUpper(strings.TrimSpace(from))
+	to = strings.ToUpper(strings.TrimSpace(to))
+	if from == "" || from == to {
+		return amount, nil
+	}
+	factor, err := c.conversionFactor(ctx, from, to)
+	if err != nil {
+		return 0, err
+	}
+	return amount * factor, nil
 }
 
 // aggregateResult is one symbol's combined price in a chosen currency.
