@@ -30,9 +30,14 @@ func TestFriendlyConfigJSONRedactsSecrets(t *testing.T) {
 }
 
 type fakeAuditor struct {
-	calls   []string
-	failAt  int // 1-based call number to fail; 0 = never
-	results []string
+	calls    []string
+	failAt   int // 1-based call number to fail; 0 = never
+	results  []string
+	recorded map[string]bool // key_ids with an indexed record
+}
+
+func (f *fakeAuditor) HasIndexedRecord(_ context.Context, id string) bool {
+	return f.recorded[id]
 }
 
 func (f *fakeAuditor) Audit(_ context.Context, operator, action, target, result string) error {

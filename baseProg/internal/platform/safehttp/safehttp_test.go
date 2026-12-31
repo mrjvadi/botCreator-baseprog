@@ -38,6 +38,11 @@ func TestBlockedIPTable(t *testing.T) {
 		"64:ff9b::a9fe:a9fe", "64:ff9b:1::1", "2002:0a00:0001::1",
 		"2001:0000::1", "fec0::1", "100::1", "::ffff:10.0.0.1",
 		"::ffff:127.0.0.1",
+		// Round 3: IANA special-purpose anycast, Globally Reachable
+		// in the registry but blocked fail-closed (see blockedCIDRs).
+		"192.175.48.1", "2001:4:112::1", "2001:3::1",
+		"2620:4f:8000::1", "2001:1::1", "2001:1::2", "2001:1::3",
+		"100:0:0:1::1",
 	}
 	for _, s := range blocked {
 		if !blockedIP(net.ParseIP(s)) {

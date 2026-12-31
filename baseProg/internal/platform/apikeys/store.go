@@ -865,10 +865,76 @@ func (s *Store) ListPage(ctx context.Context, offset, limit int) ([]Record, int,
 	return out, total, nil
 }
 
+// HasIndexedRecord reports whether id is a real key_id: a 64-hex
+// hash with a record present in the key index. A 64-hex string
+// alone proves nothing — a strong raw hex key has exactly that
+// shape — so audit targets keep a key_id verbatim only when this
+// holds (LAW-BASEPROG-ADMIN-14, A2-P1-13 round 3). Any doubt
+// (missing record, index-only entry, Redis error) is false.
+func (s *Store) HasIndexedRecord(ctx context.Context, id string) bool {
+	if s.rdb == nil || !isHashID(id) {
+		return false
+	}
+	id = strings.ToLower(id)
+	pipe := s.rdb.Pipeline()
+	member := pipe.SIsMember(ctx, indexSetKey, id)
+	exists := pipe.Exists(ctx, recordKeyByID(id))
+	if _, err := pipe.Exec(ctx); err != nil {
+		return false
+	}
+	return member.Val() && exists.Val() > 0
+}
+
+// sanitizeAuditTarget is the store-side last line of defence: every
+// target is re-checked here independently of its spacing or format
+// (including the "<target> op=<id>" form, whose operation suffix is
+// preserved only when it is a well-formed operation id). A key_id
+// stays verbatim only with an indexed record; a short safe name
+// stays; everything else — above all a raw key, hex or not, pasted
+// into key_id — is hashed, so a raw secret can never land in the
+// audit stream.
+func (s *Store) sanitizeAuditTarget(ctx context.Context, target string) string {
+	core := strings.TrimSpace(target)
+	suffix := ""
+	if i := strings.LastIndex(core, " op="); i >= 0 {
+		if op := core[i+4:]; len(op) == 32 && isHex(op) {
+			suffix = " op=" + strings.ToLower(op)
+			core = strings.TrimSpace(core[:i])
+		}
+	}
+	if core == "" {
+		return "unknown" + suffix
+	}
+	if isHashID(core) {
+		if s.HasIndexedRecord(ctx, core) {
+			return strings.ToLower(core) + suffix
+		}
+		return HashID(core) + suffix
+	}
+	if len(core) < 32 && !strings.HasPrefix(core, "bp_") && isSafeAuditName(core) {
+		return core + suffix
+	}
+	return HashID(core) + suffix
+}
+
+func isHex(s string) bool {
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func isSafeAuditName(s string) bool {
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '.' || r == '_' || r == '-' || r == '/') {
+			return false
+		}
+	}
+	return s != ""
+}
+
 // Audit appends one durable admin audit entry (LAW-BASEPROG-ADMIN-14).
-// Target must already be a hash id or a non-secret name; as a last
-// line of defence a raw-key-looking target is hashed here too, so a
-// raw secret can never land in the audit stream (A2-P1-13).
+// The target is sanitized here again (see sanitizeAuditTarget), so
+// even a caller that passes a raw key cannot put it in the stream.
 func (s *Store) Audit(ctx context.Context, operator, action, target, result string) error {
 	if s.rdb == nil {
 		return ErrRedisUnavailable
@@ -876,10 +942,7 @@ func (s *Store) Audit(ctx context.Context, operator, action, target, result stri
 	if strings.TrimSpace(operator) == "" {
 		return errors.New("apikeys: audit operator identity is required")
 	}
-	if !isHashID(target) && (strings.HasPrefix(target, "bp_") ||
-		(len(target) >= 32 && !strings.ContainsAny(target, " ="))) {
-		target = HashID(target)
-	}
+	target = s.sanitizeAuditTarget(ctx, target)
 	return s.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: auditStreamKey,
 		Values: map[string]any{

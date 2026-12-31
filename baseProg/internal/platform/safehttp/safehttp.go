@@ -180,29 +180,42 @@ func (s *Client) dialContext(ctx context.Context, network, address string) (net.
 	return nil, fmt.Errorf("safehttp: no permitted address for %q: %w", host, err)
 }
 
-// blockedCIDRs is the reserved/special-purpose table (IANA special
-// registries) beyond the net.IP predicates: documentation,
-// benchmarking, discard, NAT64, 6to4, Teredo, ORCHID, site-local,
-// AS112/AMT anycast and the deprecated 6to4 relay (A2-P1-05).
+// blockedCIDRs is the special-purpose table (IANA IPv4/IPv6
+// special-purpose registries) beyond the net.IP predicates:
+// documentation, benchmarking, discard, NAT64, 6to4, Teredo,
+// ORCHID, site-local and the deprecated 6to4 relay (A2-P1-05).
+// The globally-reachable anycast infrastructure ranges are blocked
+// too (round 3): the registry marks 192.175.48.0/24 (Direct
+// Delegation AS112, RFC 7534), 2001:1::1/128 (PCP anycast,
+// RFC 7723), 2001:3::/32 (AMT, RFC 7450), 2001:4:112::/48
+// (AS112-v6, RFC 7535) and 2620:4f:8000::/48 (Direct Delegation
+// AS112) Globally Reachable, but a user-URL fetcher has no
+// legitimate need to reach DNS/PCP/TURN/AMT/AS112 infrastructure,
+// the sibling AS112/AMT ranges were already blocked, and the
+// policy is fail-closed. 2001::/23 (IETF Protocol Assignments)
+// covers the 2001:1::/2001:3::/2001:4:112:: anycasts and future
+// assignments in that block; 100:0:0:1::/64 is the dummy prefix.
+// The claim is exactly this table plus the predicates, tested
+// below — not every address that may be assigned in future.
 var blockedCIDRs = func() []*net.IPNet {
 	var out []*net.IPNet
 	for _, cidr := range []string{
 		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24",
 		"192.12.109.0/24", "192.31.196.0/24", "192.52.193.0/24",
-		"192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24",
+		"192.88.99.0/24", "192.175.48.0/24", "198.18.0.0/15", "198.51.100.0/24",
 		"198.97.38.0/24", "203.0.113.0/24",
 		"224.0.0.0/4", "240.0.0.0/4",
-		"2001::/32",                      // Teredo
-		"2001:2::/48",                    // benchmarking
-		"2001:10::/28",                   // ORCHID (deprecated)
+		"2001::/23",                      // IETF Protocol Assignments: Teredo, benchmarking, PCP/TURN/DNS-SD anycast, AMT, AS112-v6, ORCHID
 		"2001:20::/28",                   // ORCHIDv2
 		"2001:db8::/32",                  // documentation
 		"2002::/16",                      // 6to4
 		"3fff::/20",                      // documentation
 		"5f00::/16",                      // SRv6 SIDs
 		"64:ff9b::/96", "64:ff9b:1::/48", // NAT64
-		"fec0::/10", // site-local (deprecated)
-		"100::/64",  // discard-only
+		"fec0::/10",         // site-local (deprecated)
+		"100::/64",          // discard-only
+		"100:0:0:1::/64",    // dummy prefix
+		"2620:4f:8000::/48", // Direct Delegation AS112 anycast
 	} {
 		_, block, err := net.ParseCIDR(cidr)
 		if err == nil {

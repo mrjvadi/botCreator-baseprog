@@ -14,15 +14,23 @@ import (
 // lands in audit; only its hash does.
 func TestAuditTargetNeverRawKey(t *testing.T) {
 	raw := "bp_X9kQ2mZ7pL4vN8wR3tY6sD1fG5hJ0aBcE7uI9oP2"
-	if got := auditTarget(raw); got == raw || strings.Contains(got, "bp_") {
+	ctx := context.Background()
+	empty := &fakeAuditor{}
+	if got := auditTarget(ctx, empty, raw); got == raw || strings.Contains(got, "bp_") {
 		t.Fatalf("auditTarget(raw) = %q, want hash", got)
 	}
-	if got := auditKeyTarget(raw, ""); got != apikeys.HashID(raw) {
+	if got := auditKeyTarget(ctx, empty, raw, ""); got != apikeys.HashID(raw) {
 		t.Fatalf("auditKeyTarget(raw) = %q, want hash", got)
 	}
 	id := apikeys.HashID(raw)
-	if got := auditTarget(id); got != id {
-		t.Fatalf("valid key_id changed: %q", got)
+	// Round 3: a 64-hex value with no indexed record is hashed,
+	// never trusted as a key_id on shape alone.
+	if got := auditTarget(ctx, empty, id); got != apikeys.HashID(id) {
+		t.Fatalf("unrecorded 64-hex kept verbatim: %q", got)
+	}
+	recorded := &fakeAuditor{recorded: map[string]bool{id: true}}
+	if got := auditTarget(ctx, recorded, id); got != id {
+		t.Fatalf("recorded key_id changed: %q", got)
 	}
 	a := &fakeAuditor{}
 	if _, err := runAudited(a, "op-1", "admin.keys.revoke", raw, func() (any, error) {
@@ -40,8 +48,8 @@ func TestAuditTargetNeverRawKey(t *testing.T) {
 // A2-P1-13 round 2: audit before/after share one operation id and
 // the after entry carries the real created key_id, not "generated".
 func TestAuditOperationIDAndRealKeyID(t *testing.T) {
-	a := &fakeAuditor{}
 	realID := apikeys.HashID("some-generated-key")
+	a := &fakeAuditor{recorded: map[string]bool{realID: true}}
 	if _, err := runAuditedOp(a, "op-1", "admin.keys.create", "generated",
 		func() (any, string, error) { return "ok", realID, nil }); err != nil {
 		t.Fatal(err)
@@ -71,7 +79,7 @@ func TestAuditAfterFreshContext(t *testing.T) {
 	old := adminOpTimeout
 	adminOpTimeout = 50 * time.Millisecond
 	defer func() { adminOpTimeout = old }()
-	a := &ctxAuditor{}
+	a := &ctxAuditor{recorded: map[string]bool{apikeys.HashID("k"): true}}
 	if _, err := runAuditedOp(a, "op-1", "admin.keys.create", "generated",
 		func() (any, string, error) {
 			time.Sleep(150 * time.Millisecond) // beyond one deadline
@@ -84,7 +92,14 @@ func TestAuditAfterFreshContext(t *testing.T) {
 	}
 }
 
-type ctxAuditor struct{ calls int }
+type ctxAuditor struct {
+	calls    int
+	recorded map[string]bool
+}
+
+func (a *ctxAuditor) HasIndexedRecord(_ context.Context, id string) bool {
+	return a.recorded[id]
+}
 
 func (a *ctxAuditor) Audit(ctx context.Context, operator, action, target, result string) error {
 	a.calls++
@@ -97,8 +112,8 @@ func (a *ctxAuditor) Audit(ctx context.Context, operator, action, target, result
 // A2-P1-13 round 2: audit-after failure is explicit and recoverable
 // (operation id + real key_id), never success.
 func TestAuditAfterFailureRecoverable(t *testing.T) {
-	a := &fakeAuditor{failAt: 2}
 	realID := apikeys.HashID("created-key")
+	a := &fakeAuditor{failAt: 2, recorded: map[string]bool{realID: true}}
 	_, err := runAuditedOp(a, "op-1", "admin.keys.create", "generated",
 		func() (any, string, error) { return "ok", realID, nil })
 	var aerr *auditAfterError

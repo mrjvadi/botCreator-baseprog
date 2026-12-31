@@ -338,6 +338,9 @@ func respondSigned(bus *busWiring, m *nats.Msg, data []byte) {
 // auditor is satisfied by apikeys.Store (durable Redis admin:audit).
 type auditor interface {
 	Audit(ctx context.Context, operator, action, target, result string) error
+	// HasIndexedRecord proves a 64-hex value is a real key_id with
+	// a record in the index, not a raw hex key (A2-P1-13 round 3).
+	HasIndexedRecord(ctx context.Context, id string) bool
 }
 
 var errAuditUnavailable = errors.New("audit unavailable")
@@ -405,21 +408,27 @@ func adminContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), adminOpTimeout)
 }
 
-// auditTarget sanitizes an audit target: a valid 64-hex key id or a
-// short safe name (keys, legacy, service/agent) passes; anything
-// else — above all a raw key pasted into key_id — is hashed, so a
-// raw secret can never land in the durable audit stream.
-func auditTarget(target string) string {
+// auditTarget sanitizes an audit target (A2-P1-13 round 3): a
+// key_id stays verbatim only when its record exists in the index —
+// a 64-hex string alone may be a raw strong hex key pasted into
+// key_id, and is hashed. A short safe name (keys, legacy,
+// service/agent) passes; anything else is hashed, so a raw secret
+// can never land in the durable audit stream. The store re-checks
+// every target again on write.
+func auditTarget(ctx context.Context, store auditor, target string) string {
 	t := strings.TrimSpace(target)
 	if t == "" {
 		return "unknown"
 	}
 	if len(t) == 64 {
 		if _, err := hex.DecodeString(t); err == nil {
-			return strings.ToLower(t)
+			if store != nil && store.HasIndexedRecord(ctx, t) {
+				return strings.ToLower(t)
+			}
+			return apikeys.HashID(t)
 		}
 	}
-	if len(t) <= 64 && !strings.HasPrefix(t, "bp_") {
+	if len(t) < 32 && !strings.HasPrefix(t, "bp_") {
 		safe := true
 		for _, r := range t {
 			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
@@ -428,8 +437,7 @@ func auditTarget(target string) string {
 				break
 			}
 		}
-		// A long alphanumeric token is a raw key, not a name.
-		if safe && len(t) < 32 {
+		if safe {
 			return t
 		}
 	}
@@ -437,10 +445,15 @@ func auditTarget(target string) string {
 }
 
 // auditKeyTarget picks the audit target for revoke/rotate: the
-// validated key_id, else the hash of whatever was supplied.
-func auditKeyTarget(keyID, key string) string {
-	if strings.TrimSpace(keyID) != "" {
-		return auditTarget(keyID)
+// supplied key_id only when its record exists in the index, else
+// the hash of whatever was supplied (raw hex, non-hex, or a
+// nonexistent key_id are all hashed, never audited verbatim).
+func auditKeyTarget(ctx context.Context, store auditor, keyID, key string) string {
+	if id := strings.TrimSpace(keyID); id != "" {
+		if store != nil && store.HasIndexedRecord(ctx, id) {
+			return strings.ToLower(id)
+		}
+		return apikeys.HashID(id)
 	}
 	return apikeys.HashID(key)
 }
@@ -477,8 +490,9 @@ func runAuditedOp(store auditor, operator, action, target string, op func() (any
 		return nil, errors.New("operator identity required")
 	}
 	opID := newOperationID()
-	before := auditTarget(target) + " op=" + opID
 	ctx, cancel := adminContext()
+	safeBefore := auditTarget(ctx, store, target)
+	before := safeBefore + " op=" + opID
 	err := store.Audit(ctx, operator, action, before, "requested")
 	cancel()
 	if err != nil {
@@ -495,15 +509,22 @@ func runAuditedOp(store auditor, operator, action, target string, op func() (any
 	if realTarget != "" {
 		afterTarget = realTarget
 	}
-	after := auditTarget(afterTarget) + " op=" + opID
 	// Fresh context, independent deadline: request/operation expiry
-	// must not lose the audit-after entry.
+	// must not lose the audit-after entry. The after target is
+	// re-proven against the index now that the operation ran, so a
+	// created/revoked/rotated record keeps its real key_id while a
+	// supplied raw or nonexistent value stays hashed.
 	actx, acancel := adminContext()
+	safeAfter := safeBefore
+	if realTarget != "" {
+		safeAfter = auditTarget(actx, store, afterTarget)
+	}
+	after := safeAfter + " op=" + opID
 	aerr := store.Audit(actx, operator, action, after, result)
 	acancel()
 	if aerr != nil {
-		log.Printf("%s: audit-after failed op=%s target=%s: %v", action, opID, auditTarget(afterTarget), aerr)
-		return nil, &auditAfterError{opID: opID, keyID: auditTarget(afterTarget)}
+		log.Printf("%s: audit-after failed op=%s target=%s: %v", action, opID, safeAfter, aerr)
+		return nil, &auditAfterError{opID: opID, keyID: safeAfter}
 	}
 	return v, err
 }
@@ -670,12 +691,16 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 	})
 	sub("admin.keys.revoke", func(m *nats.Msg) {
 		handle(m, true, "admin.keys.revoke",
-			func(req keyReq) string { return auditKeyTarget(req.KeyID, req.Key) },
+			func(req keyReq) string {
+				ctx, cancel := adminContext()
+				defer cancel()
+				return auditKeyTarget(ctx, store, req.KeyID, req.Key)
+			},
 			func(ctx context.Context, req keyReq) (any, string, error) {
 				if req.KeyID != "" {
 					rec, err := store.RevokeByID(ctx, req.KeyID)
 					if err != nil {
-						return nil, auditKeyTarget(req.KeyID, req.Key), err
+						return nil, "", err // after target re-derived from the before target
 					}
 					return map[string]any{"revoked": true, "key": rec}, rec.KeyID, nil
 				}
@@ -690,7 +715,11 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 			})
 	})
 	sub("admin.keys.rotate", func(m *nats.Msg) {
-		handle(m, true, "admin.keys.rotate", func(req keyReq) string { return auditKeyTarget(req.KeyID, "") },
+		handle(m, true, "admin.keys.rotate", func(req keyReq) string {
+			ctx, cancel := adminContext()
+			defer cancel()
+			return auditKeyTarget(ctx, store, req.KeyID, "")
+		},
 			func(ctx context.Context, req keyReq) (any, string, error) {
 				key, generated, err := keyOrGenerated(req.NewKey)
 				if err != nil {
@@ -699,7 +728,7 @@ func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 				rec, err := store.Rotate(ctx, req.KeyID, apikeys.CreateInput{
 					Key: key, Owner: req.Owner, Plan: req.Plan, Scopes: req.Scopes})
 				if err != nil {
-					return nil, auditKeyTarget(req.KeyID, ""), err
+					return nil, "", err // after target re-derived from the before target
 				}
 				return withGenerated(map[string]any{"rotated": true, "key": rec}, generated), rec.KeyID, nil
 			})
