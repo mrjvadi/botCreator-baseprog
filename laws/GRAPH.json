@@ -535,6 +535,18 @@
       "keywords": "ویرایش کاتالوگ، ادمین | catalog CRUD, admin only"
     },
     {
+      "id": "LAW-BASEPROG-CURRENCY-30",
+      "kind": "law",
+      "title": "ذخیره قیمت بهینه: کندل دقیقه‌ای، پلکان نگهداری، ایندکس و TTL",
+      "keywords": "ذخیره قیمت، کندل دقیقه‌ای، نگهداری پلکانی، حذف داده تکراری، ایندکس، انقضا | price storage, price storage, price storage, minute candle, tiered retention, deduplication, index, TTL"
+    },
+    {
+      "id": "LAW-BASEPROG-CURRENCY-31",
+      "kind": "law",
+      "title": "نرخ TON و سن واقعی: گیت تازگی مسیر پولی در خود currency",
+      "keywords": "نرخ TON، تازگی نرخ، سن واقعی، مسیر پولی، توقف امن، گرام | ton rate, rate freshness, real age, money path, fail closed, gram, max_age_seconds"
+    },
+    {
       "id": "LAW-BASEPROG-CDN-01",
       "kind": "law",
       "title": "دو مسیر جدا: metadata روی JSON، بایت روی listener خام",
@@ -2242,6 +2254,16 @@
       "kind": "registered_in"
     },
     {
+      "from": "LAW-BASEPROG-CURRENCY-30",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-CURRENCY-31",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
       "from": "LAW-BASEPROG-CDN-01",
       "to": "registry",
       "kind": "registered_in"
@@ -3773,6 +3795,16 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-CURRENCY-30",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
+      "to": "LAW-BASEPROG-CURRENCY-31",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-DEPLOY-01",
       "kind": "governed_by"
     },
@@ -5213,6 +5245,16 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-CURRENCY-30",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
+      "to": "LAW-BASEPROG-CURRENCY-31",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-DEPLOY-01",
       "kind": "includes_law"
     },
@@ -6158,9 +6200,9 @@
     }
   ],
   "counts": {
-    "nodes": 299,
-    "edges": 872,
-    "laws": 287,
+    "nodes": 301,
+    "edges": 878,
+    "laws": 289,
     "skills": 9
   }
 }

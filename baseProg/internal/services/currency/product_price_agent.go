@@ -119,7 +119,9 @@ func (a *productPriceAgent) Run(ctx context.Context) error {
 		log.Printf("currency: service-product-pricing: no symbol %q to read the TON rate from", cfg.Anchor.TONSymbol)
 		return nil
 	}
-	res, err := conv.aggregate(ctx, sym, "IRT")
+	// Money path (LAW-BASEPROG-CURRENCY-31): a stale TON rate must not
+	// reprice products; the previous prices stay in place instead.
+	res, err := conv.aggregateAt(ctx, sym, "IRT", prioritySourceMaxAge, time.Now())
 	if err != nil || res.Price <= 0 {
 		log.Printf("currency: service-product-pricing: no TON rate yet (%v) — leaving the previous prices in place", err)
 		return nil

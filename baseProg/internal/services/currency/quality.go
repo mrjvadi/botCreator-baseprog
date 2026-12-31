@@ -111,10 +111,7 @@ func assessTimestamp(source, updatedAt string, cfg qualityConfig, now time.Time,
 		q.Quality, q.QualityReason = "invalid", "missing_timestamp"
 		return
 	}
-	loc := now.Location()
-	if source == "tgju" {
-		loc = tehranLocation
-	}
+	loc := timestampLocation(source, now)
 	ts, err := time.ParseInLocation("2006-01-02 15:04:05", updatedAt, loc)
 	switch {
 	case err != nil:
@@ -122,6 +119,33 @@ func assessTimestamp(source, updatedAt string, cfg qualityConfig, now time.Time,
 	case ts.After(now.Add(cfg.futureSkew)):
 		q.Quality, q.QualityReason = "invalid", "future_timestamp"
 	}
+}
+
+// timestampLocation is the zone a source's bare UpdatedAt wall clock was
+// written in: tgju and alanchand report Tehran time, bitpin and
+// coinmarketcap report UTC, and every other source stamps time.Now() in
+// the process's own location.
+func timestampLocation(source string, now time.Time) *time.Location {
+	switch source {
+	case "tgju", "alanchand":
+		return tehranLocation
+	case "bitpin", "coinmarketcap":
+		return time.UTC
+	}
+	return now.Location()
+}
+
+// parseQuoteTimestamp parses a quote's UpdatedAt in its source's zone.
+// ok=false means missing or unparseable — never a guessed instant.
+func parseQuoteTimestamp(source, updatedAt string, now time.Time) (time.Time, bool) {
+	if updatedAt == "" {
+		return time.Time{}, false
+	}
+	ts, err := time.ParseInLocation("2006-01-02 15:04:05", updatedAt, timestampLocation(source, now))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return ts, true
 }
 
 // assessJump compares q's price against prevPrice (0 means "no previous

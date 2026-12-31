@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 299
-- قانون: 287
+- گره: 301
+- قانون: 289
 - اسکیل: 9
-- یال: 872
+- یال: 878
 
 ## گره‌ها
 - `LAW-BASEPROG-CORE-01` (law) — قرارداد سرویس و endpoint یکسان برای هر دو transport
@@ -95,6 +95,8 @@
 - `LAW-BASEPROG-CURRENCY-27` (law) — خطاها صریح‌اند و جایگزین حدسی ندارند
 - `LAW-BASEPROG-CURRENCY-28` (law) — کلید منبع بیرونی فقط از env و نبودش تنزل آرام است
 - `LAW-BASEPROG-CURRENCY-29` (law) — نوشتن کاتالوگ فقط داخلی است و بلافاصله اثر می‌کند
+- `LAW-BASEPROG-CURRENCY-30` (law) — ذخیره قیمت بهینه: کندل دقیقه‌ای، پلکان نگهداری، ایندکس و TTL
+- `LAW-BASEPROG-CURRENCY-31` (law) — نرخ TON و سن واقعی: گیت تازگی مسیر پولی در خود currency
 - `LAW-BASEPROG-CDN-01` (law) — دو مسیر جدا: metadata روی JSON، بایت روی listener خام
 - `LAW-BASEPROG-CDN-02` (law) — آپلود فقط با کلید مجاز، سرو عمومی با شناسه غیرقابل‌حدس
 - `LAW-BASEPROG-CDN-03` (law) — سقف حجم و رد فایل خالی در آپلود و fetch

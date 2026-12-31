@@ -20,13 +20,15 @@ import (
 
 // Tiered retention for the price_history collection.
 //
-// The collection grows without bound (~5M documents a day, 88% of them raw
-// per-provider ticks nobody reads past a debug endpoint). Once a day the
-// roller below folds old points into coarser ones:
+// The collection grew without bound (~5M documents a day, 88% of them raw
+// per-provider ticks nobody reads past a debug endpoint). Writes now fold
+// into minute candles at ingestion (store.go, LAW-BASEPROG-CURRENCY-30),
+// and once a day the roller below folds old points into coarser ones:
 //
-//	age < full-resolution window   every point kept untouched
-//	up to 7 days                   one point per UTC hour
-//	older than 7 days              one point per UTC day
+//	age < 24 hours                 one point per UTC minute (1m)
+//	up to 30 days                  one point per UTC hour (1h)
+//	older than 30 days             one point per UTC day (1d)
+//	older than 400 days            deleted by the expires_at TTL index
 //
 // The full-resolution window is per kind (owner decision 2026-12-19):
 // canonical symbol prices keep 1 day, raw ticks 12 hours. Older candles
@@ -75,8 +77,9 @@ const (
 	historyKindRaw    = "raw"
 	historyKindSymbol = "symbol"
 
-	historyGranHour = "1h"
-	historyGranDay  = "1d"
+	historyGranMinute = "1m"
+	historyGranHour   = "1h"
+	historyGranDay    = "1d"
 
 	// Raw ticks are debug-only: at full resolution a week of them alone
 	// would be ~3.5 GB.
@@ -84,8 +87,12 @@ const (
 	// Canonical symbol prices: every point for one day; the chart and the
 	// price_changed event read older candles from the hourly rollups.
 	historyFullResSymbol = 24 * time.Hour
+	// Minute candles are kept this long before folding into hourly.
+	historyMinuteRetention = 24 * time.Hour
 	// Past this age the hourly points are folded into one per day.
-	historyHourlyRetention = 7 * 24 * time.Hour
+	historyHourlyRetention = 30 * 24 * time.Hour
+	// Nothing is kept past this age; expires_at + the TTL index enforce it.
+	historyMaxRetention = 400 * 24 * time.Hour
 
 	// A document's _id timestamp is taken a moment before or after its
 	// recorded_at (whole seconds, and the driver stamps the id at insert
@@ -124,30 +131,38 @@ func rollupCutoffsFor(kind string, now time.Time) rollupCutoffs {
 }
 
 // tierFor is the granularity a point recorded at t belongs to at time now:
-// "" (keep as is), "1h" or "1d". The edges are strict: a point exactly at a
-// cutoff is still in the newer tier.
+// "1m" (the write-time candle), "1h" or "1d". The edges are strict: a
+// point exactly at a cutoff is still in the newer tier. kind no longer
+// matters — raw and symbol share the same tiers since minute candles
+// replaced per-tick writes; it stays for the legacy full-res windows.
 func tierFor(kind string, t, now time.Time) string {
 	c := rollupCutoffsFor(kind, now)
 	switch {
 	case t.Before(c.day):
 		return historyGranDay
-	case t.Before(c.hour):
+	case t.Before(now.UTC().Add(-historyMinuteRetention).Truncate(time.Hour)):
 		return historyGranHour
 	}
-	return ""
+	return historyGranMinute
 }
 
 // bucketStart is the UTC start of the bucket t falls in.
 func bucketStart(t time.Time, gran string) time.Time {
-	if gran == historyGranDay {
+	switch gran {
+	case historyGranDay:
 		return t.UTC().Truncate(24 * time.Hour)
+	case historyGranMinute:
+		return t.UTC().Truncate(time.Minute)
 	}
 	return t.UTC().Truncate(time.Hour)
 }
 
 func bucketWidth(gran string) time.Duration {
-	if gran == historyGranDay {
+	switch gran {
+	case historyGranDay:
 		return 24 * time.Hour
+	case historyGranMinute:
+		return time.Minute
 	}
 	return time.Hour
 }
@@ -252,9 +267,10 @@ type rollupDoc struct {
 	Low         float64   `bson:"low"`
 	Close       float64   `bson:"close"`
 	Count       int64     `bson:"count"`
-	OpenAt      time.Time `bson:"open_at"`
-	CloseAt     time.Time `bson:"close_at"`
+	OpenAt      time.Time `bson:"open_at,omitempty"`
+	CloseAt     time.Time `bson:"close_at,omitempty"`
 	RecordedAt  time.Time `bson:"recorded_at"`
+	ExpiresAt   time.Time `bson:"expires_at,omitempty"`
 }
 
 func newRollupDoc(symbol, kind, gran string, start time.Time, o ohlc) rollupDoc {
@@ -262,6 +278,7 @@ func newRollupDoc(symbol, kind, gran string, start time.Time, o ohlc) rollupDoc 
 		ID: rollupID(gran, start, kind, symbol), Symbol: symbol, Kind: kind, Granularity: gran,
 		Price: o.Close, Open: o.Open, High: o.High, Low: o.Low, Close: o.Close, Count: o.Count,
 		OpenAt: o.OpenAt, CloseAt: o.CloseAt, RecordedAt: start.UTC(),
+		ExpiresAt: start.UTC().Add(historyMaxRetention),
 	}
 }
 
@@ -301,14 +318,19 @@ func originalsFilter(kind string, start, end time.Time, upTo bson.ObjectID) bson
 	return f
 }
 
-// hourlyFilter selects the hourly rollups of one kind inside [start, end).
-func hourlyFilter(kind string, start, end time.Time) bson.M {
+// granFilter selects the rollups of one granularity and kind inside
+// [start, end) — minute candles folding into an hour, hourly into a day.
+func granFilter(gran, kind string, start, end time.Time) bson.M {
 	return bson.M{
-		"_id":         bson.M{"$gte": rollupIDPrefix(historyGranHour, start), "$lt": rollupIDPrefix(historyGranHour, end)},
-		"granularity": historyGranHour,
+		"_id":         bson.M{"$gte": rollupIDPrefix(gran, start), "$lt": rollupIDPrefix(gran, end)},
+		"granularity": gran,
 		"kind":        kind,
 		"recorded_at": bson.M{"$gte": start, "$lt": end},
 	}
+}
+
+func hourlyFilter(kind string, start, end time.Time) bson.M {
+	return granFilter(historyGranHour, kind, start, end)
 }
 
 var idHint = bson.D{{Key: "_id", Value: 1}}
@@ -334,20 +356,23 @@ func foldTicksPipeline(match bson.M) mongo.Pipeline {
 	}
 }
 
-// foldHoursPipeline folds hourly rollups into one row per symbol.
+// foldHoursPipeline folds finer rollups (minute candles into an hour,
+// hourly into a day) into one row per symbol. Ordering is by bucket
+// start (recorded_at): minute candles carry no open_at/close_at, and
+// bucket order is exactly open/close order for non-overlapping buckets.
 func foldHoursPipeline(match bson.M) mongo.Pipeline {
 	return mongo.Pipeline{
 		{{Key: "$match", Value: match}},
 		{{Key: "$group", Value: bson.M{
 			"_id":      "$symbol",
-			"open":     bson.M{"$top": bson.M{"sortBy": bson.D{{Key: "open_at", Value: 1}}, "output": "$open"}},
-			"close":    bson.M{"$bottom": bson.M{"sortBy": bson.D{{Key: "close_at", Value: 1}}, "output": "$close"}},
+			"open":     bson.M{"$top": bson.M{"sortBy": bson.D{{Key: "recorded_at", Value: 1}}, "output": "$open"}},
+			"close":    bson.M{"$bottom": bson.M{"sortBy": bson.D{{Key: "recorded_at", Value: 1}}, "output": "$close"}},
 			"high":     bson.M{"$max": "$high"},
 			"low":      bson.M{"$min": "$low"},
 			"n":        bson.M{"$sum": "$count"},
 			"docs":     bson.M{"$sum": 1},
-			"open_at":  bson.M{"$min": "$open_at"},
-			"close_at": bson.M{"$max": "$close_at"},
+			"open_at":  bson.M{"$min": "$recorded_at"},
+			"close_at": bson.M{"$max": "$recorded_at"},
 		}}},
 	}
 }
@@ -578,6 +603,34 @@ func (h *historyRoller) execute(ctx context.Context, rep *rollupReport, dry bool
 		}
 	}
 
+	// ---- minute tier: minute candles -> hourly rollups, oldest hour first.
+	oldestMinute, ok, err := h.oldestGran(ctx, historyGranMinute)
+	if err != nil {
+		return err
+	}
+	if ok {
+		limit := now.Add(-historyMinuteRetention).Truncate(time.Hour)
+		for hr := oldestMinute.Truncate(time.Hour); hr.Before(limit); hr = hr.Add(time.Hour) {
+			for _, kind := range historyKinds {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if budget.exhausted() {
+					h.with(func() { rep.Truncated = true })
+					return nil
+				}
+				h.with(func() { rep.Progress = fmt.Sprintf("minute->hourly %s %s", kind, hr.Format(rollupIDTimeLayout)) })
+				did, err := h.rollWindowFrom(ctx, rep, dry, kind, historyGranHour, historyGranMinute, hr)
+				if err != nil {
+					return fmt.Errorf("minute->hourly %s %s: %w", kind, hr.Format(rollupIDTimeLayout), err)
+				}
+				if did {
+					budget.used++
+				}
+			}
+		}
+	}
+
 	// ---- daily tier: hourly rollups -> daily rollups, oldest day first.
 	oldestHour, ok, err := h.oldestHourly(ctx)
 	if err != nil {
@@ -626,10 +679,15 @@ func (h *historyRoller) oldestOriginal(ctx context.Context) (bson.ObjectID, bool
 
 // oldestHourly returns the bucket start of the oldest hourly rollup.
 func (h *historyRoller) oldestHourly(ctx context.Context) (time.Time, bool, error) {
+	return h.oldestGran(ctx, historyGranHour)
+}
+
+// oldestGran returns the bucket start of the oldest rollup of a granularity.
+func (h *historyRoller) oldestGran(ctx context.Context, gran string) (time.Time, bool, error) {
 	var d struct {
 		RecordedAt time.Time `bson:"recorded_at"`
 	}
-	err := h.coll.FindOne(ctx, bson.M{"_id": bson.M{"$gte": historyGranHour + "|", "$lt": historyGranHour + "}"}},
+	err := h.coll.FindOne(ctx, bson.M{"_id": bson.M{"$gte": gran + "|", "$lt": gran + "}"}},
 		options.FindOne().SetSort(idHint).SetHint(idHint).SetProjection(bson.M{"recorded_at": 1})).Decode(&d)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return time.Time{}, false, nil
@@ -642,17 +700,28 @@ func (h *historyRoller) oldestHourly(ctx context.Context) (time.Time, bool, erro
 // the hour starting at start, "1d" folds the hourly rollups of the day.
 // Reports whether the window held anything.
 func (h *historyRoller) rollWindow(ctx context.Context, rep *rollupReport, dry bool, kind, gran string, start time.Time) (bool, error) {
+	srcGran := historyGranHour
+	if gran == historyGranHour {
+		srcGran = "" // legacy original ticks
+	}
+	return h.rollWindowFrom(ctx, rep, dry, kind, gran, srcGran, start)
+}
+
+// rollWindowFrom folds one (kind, bucket) window of srcGran documents
+// ("" = legacy original ticks, "1m" = minute candles, "1h" = hourly)
+// into gran rollups and deletes what it folded.
+func (h *historyRoller) rollWindowFrom(ctx context.Context, rep *rollupReport, dry bool, kind, gran, srcGran string, start time.Time) (bool, error) {
 	end := start.Add(bucketWidth(gran))
 
 	var (
 		pipeline  mongo.Pipeline
 		srcFilter func(upTo bson.ObjectID) bson.M
 	)
-	if gran == historyGranHour {
+	if srcGran == "" {
 		srcFilter = func(upTo bson.ObjectID) bson.M { return originalsFilter(kind, start, end, upTo) }
 		pipeline = foldTicksPipeline(srcFilter(bson.NilObjectID))
 	} else {
-		srcFilter = func(bson.ObjectID) bson.M { return hourlyFilter(kind, start, end) }
+		srcFilter = func(bson.ObjectID) bson.M { return granFilter(srcGran, kind, start, end) }
 		pipeline = foldHoursPipeline(srcFilter(bson.NilObjectID))
 	}
 
@@ -676,6 +745,13 @@ func (h *historyRoller) rollWindow(ctx context.Context, rep *rollupReport, dry b
 			options.Count().SetLimit(1).SetHint(idHint))
 		if err != nil {
 			return false, err
+		}
+		if left == 0 {
+			left, err = h.coll.CountDocuments(ctx, granFilter(historyGranMinute, kind, start, end),
+				options.Count().SetLimit(1).SetHint(idHint))
+			if err != nil {
+				return false, err
+			}
 		}
 		if left > 0 {
 			h.with(func() { rep.tier(kind, gran).Skipped++ })
@@ -705,13 +781,20 @@ func (h *historyRoller) rollWindow(ctx context.Context, rep *rollupReport, dry b
 	for i, r := range rows {
 		examined += r.Docs
 		counts[r.Symbol] += r.Docs
-		if existing[ids[i]] {
-			already += r.Docs
-			existingN++
-			continue
-		}
 		rolled += r.Docs
 		doc := newRollupDoc(r.Symbol, kind, gran, start, r.ohlc())
+		if existing[ids[i]] {
+			// The bucket already has a rollup — either a crashed earlier
+			// run of this same fold, or the other source tier of the same
+			// bucket (legacy ticks and minute candles overlap in the
+			// transition hours). Merge this fold in exactly once: the
+			// merged_srcs marker makes a re-run after a crash a no-op
+			// instead of a double count.
+			existingN++
+			already += r.Docs
+			toWrite = append(toWrite, mergeRollupModel(doc, srcGran))
+			continue
+		}
 		toWrite = append(toWrite, mongo.NewUpdateOneModel().
 			SetFilter(bson.M{"_id": doc.ID}).SetUpdate(bson.M{"$setOnInsert": doc}).SetUpsert(true))
 	}
@@ -727,7 +810,7 @@ func (h *historyRoller) rollWindow(ctx context.Context, rep *rollupReport, dry b
 			if err != nil {
 				return false, fmt.Errorf("writing rollups (originals left untouched): %w", err)
 			}
-			written += res.UpsertedCount
+			written += res.UpsertedCount + res.ModifiedCount
 		}
 		// 2. ... and only then the sources they replace.
 		res, err := h.coll.DeleteMany(ctx, srcFilter(maxID), options.DeleteMany().SetHint(idHint))
@@ -751,6 +834,30 @@ func (h *historyRoller) rollWindow(ctx context.Context, rep *rollupReport, dry b
 		}
 	})
 	return true, nil
+}
+
+// mergeRollupModel folds doc's OHLC into an existing rollup of the same
+// bucket, once per source tier (see rollWindowFrom).
+func mergeRollupModel(doc rollupDoc, srcGran string) mongo.WriteModel {
+	src := srcGran
+	if src == "" {
+		src = "tick"
+	}
+	closeExpr := bson.M{"$cond": bson.A{bson.M{"$gte": bson.A{"$close_at", doc.CloseAt}}, "$close", doc.Close}}
+	return mongo.NewUpdateOneModel().
+		SetFilter(bson.M{"_id": doc.ID, "merged_srcs": bson.M{"$nin": bson.A{src}}}).
+		SetUpdate(mongo.Pipeline{bson.D{{Key: "$set", Value: bson.M{
+			"open":     bson.M{"$cond": bson.A{bson.M{"$lte": bson.A{"$open_at", doc.OpenAt}}, "$open", doc.Open}},
+			"open_at":  bson.M{"$min": bson.A{"$open_at", doc.OpenAt}},
+			"close":    closeExpr,
+			"price":    closeExpr,
+			"close_at": bson.M{"$max": bson.A{"$close_at", doc.CloseAt}},
+			"high":     bson.M{"$max": bson.A{"$high", doc.High}},
+			"low":      bson.M{"$min": bson.A{"$low", doc.Low}},
+			"count":    bson.M{"$add": bson.A{"$count", doc.Count}},
+			"merged_srcs": bson.M{"$concatArrays": bson.A{
+				bson.M{"$ifNull": bson.A{"$merged_srcs", bson.A{}}}, bson.A{src}}},
+		}}}})
 }
 
 func (h *historyRoller) existingIDs(ctx context.Context, ids []string) (map[string]bool, error) {

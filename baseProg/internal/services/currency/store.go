@@ -120,6 +120,12 @@ type historyRecord struct {
 	Open        float64 `json:"open,omitempty" bson:"open,omitempty"`
 	Close       float64 `json:"close,omitempty" bson:"close,omitempty"`
 	Count       int64   `json:"count,omitempty" bson:"count,omitempty"`
+
+	// ExpiresAt bounds the collection (LAW-BASEPROG-CURRENCY-30): a TTL
+	// index deletes the document at this instant, 400 days after its
+	// bucket start. Absent on legacy documents, which MongoDB's TTL
+	// therefore never touches — those leave only through the rollup.
+	ExpiresAt time.Time `json:"-" bson:"expires_at,omitempty"`
 }
 
 var errHistoryUnavailable = errors.New("price history is unavailable")
@@ -137,9 +143,27 @@ func (s *Store) redisLocation(name string) (key, priceField, jsonField string) {
 	return "currency:" + categoryForKey(name) + ":" + name, "price", "json"
 }
 
+// seenField is the hash field holding when this quote was last received
+// (Unix seconds) — the real-age signal of LAW-BASEPROG-CURRENCY-31. It
+// sits beside the price/json pair under the same per-source prefix.
+func seenField(priceField string) string {
+	if priceField == "price" {
+		return "seen"
+	}
+	return priceField[:len(priceField)-len("_price")] + "_seen"
+}
+
+// quoteHashTTL bounds how long a dead quote lingers in Redis
+// (LAW-BASEPROG-CURRENCY-30): refreshed on every delivery, so only a
+// source silent for 30 days loses its last quote — after which reads
+// report not-found instead of serving a month-old price forever.
+const quoteHashTTL = 30 * 24 * time.Hour
+
 // upsertScript atomically, for each (key, price, json, name, priceField,
-// jsonField) tuple in the batch: reads the hash's current price field,
-// writes the new price/json fields, adds the bare name to the keys set,
+// jsonField, seenField, seen) tuple in the batch: reads the hash's current
+// price field, writes the new price/json fields only on a real change
+// (an unchanged price refreshes just the seen marker), adds the bare name
+// to the keys set,
 // and records the name as "changed" if the hash didn't have that price
 // field yet or its value differs from what was stored. Returns the list
 // of changed names. No cjson needed — comparison is a plain string
@@ -154,17 +178,32 @@ local n = #KEYS - 1
 local changed = {}
 for i = 0, n - 1 do
 	local key        = KEYS[i + 1]
-	local price      = ARGV[i*5 + 1]
-	local blob       = ARGV[i*5 + 2]
-	local name       = ARGV[i*5 + 3]
-	local priceField = ARGV[i*5 + 4]
-	local jsonField  = ARGV[i*5 + 5]
+	local price      = ARGV[i*7 + 1]
+	local blob       = ARGV[i*7 + 2]
+	local name       = ARGV[i*7 + 3]
+	local priceField = ARGV[i*7 + 4]
+	local jsonField  = ARGV[i*7 + 5]
+	local seenField  = ARGV[i*7 + 6]
+	local seen       = ARGV[i*7 + 7]
 	local old = redis.call('HGET', key, priceField)
-	redis.call('HSET', key, priceField, price, jsonField, blob)
-	redis.call('SADD', keysSet, name)
+	local oldBlob = redis.call('HGET', key, jsonField)
 	if old == false or old ~= price then
+		redis.call('HSET', key, priceField, price, jsonField, blob, seenField, seen)
+		redis.call('SADD', keysSet, name)
 		table.insert(changed, name)
+	elseif oldBlob ~= blob then
+		-- Same price, changed metadata (quality verdict, timestamp):
+		-- the blob must still land, or a quote turning invalid would
+		-- keep reading as valid. Not a price change, so no history or
+		-- event — just the stored quote catching up.
+		redis.call('HSET', key, jsonField, blob, seenField, seen)
+	else
+		-- Fully unchanged: refresh only the received-at marker. Rewriting
+		-- the full JSON blob for every unchanged tick (the all-market
+		-- stream pushes thousands a second) was pure write amplification.
+		redis.call('HSET', key, seenField, seen)
 	end
+	redis.call('EXPIRE', key, 2592000)
 end
 return changed
 `)
@@ -177,16 +216,26 @@ func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Q
 	if len(q) == 0 {
 		return nil, nil
 	}
+	now := time.Now().UTC()
+	seen := strconv.FormatInt(now.Unix(), 10)
 	keys := make([]string, 0, len(q)+1)
-	argv := make([]any, 0, len(q)*5)
+	argv := make([]any, 0, len(q)*7)
 	for name, quote := range q {
-		blob, err := json.Marshal(quote)
+		quote.ReceivedAt = now.Unix()
+		q[name] = quote
+		// The stored blob carries no received_at: the seen marker is
+		// that signal, and keeping it out of the blob is what lets the
+		// Lua script tell a truly unchanged quote from a metadata
+		// change at the same price.
+		stored := quote
+		stored.ReceivedAt = 0
+		blob, err := json.Marshal(stored)
 		if err != nil {
 			return nil, fmt.Errorf("currency store: marshal %q: %w", name, err)
 		}
 		key, priceField, jsonField := s.redisLocation(name)
 		keys = append(keys, key)
-		argv = append(argv, strconv.FormatFloat(quote.Price, 'f', -1, 64), string(blob), name, priceField, jsonField)
+		argv = append(argv, strconv.FormatFloat(quote.Price, 'f', -1, 64), string(blob), name, priceField, jsonField, seenField(priceField), seen)
 	}
 	keys = append(keys, keysSetKey)
 
@@ -212,31 +261,53 @@ func (s *Store) UpsertAll(ctx context.Context, q map[string]Quote) (map[string]Q
 	return changed, nil
 }
 
-// recordHistory appends one document per changed quote to the history
-// collection. Best-effort: nil history or an insert error is logged, never
-// returned as an error — history must never be able to break the
-// Redis-backed read/write path the API actually depends on.
+// minuteHistoryModel is the single history write for one changed price
+// (LAW-BASEPROG-CURRENCY-30): an upsert into that minute's candle
+// document, so a key changing every second still stores at most 1440
+// documents a day instead of one per tick. Open is set only on insert
+// (the minute's first change), close/price track the latest, high/low
+// are the minute's extremes and count is how many real changes folded
+// in — OHLC stays exact, only sub-minute resolution is given up.
+func minuteHistoryModel(kind, name string, price, high, low float64, updatedAt string, now time.Time) mongo.WriteModel {
+	bucket := now.UTC().Truncate(time.Minute)
+	hi, lo := price, price
+	if high > hi {
+		hi = high
+	}
+	if low > 0 && low < lo {
+		lo = low
+	}
+	return mongo.NewUpdateOneModel().
+		SetFilter(bson.M{"_id": rollupID(historyGranMinute, bucket, kind, name)}).
+		SetUpdate(bson.M{
+			"$setOnInsert": bson.M{
+				"symbol": name, "kind": kind, "granularity": historyGranMinute,
+				"open": price, "recorded_at": bucket,
+				"expires_at": bucket.Add(historyMaxRetention),
+			},
+			"$set": bson.M{"price": price, "close": price, "updated_at": updatedAt},
+			"$max": bson.M{"high": hi},
+			"$min": bson.M{"low": lo},
+			"$inc": bson.M{"count": int64(1)},
+		}).
+		SetUpsert(true)
+}
+
+// recordHistory folds each changed quote into its minute candle.
+// Best-effort: nil history or a write error is logged, never returned
+// as an error — history must never be able to break the Redis-backed
+// read/write path the API actually depends on.
 func (s *Store) recordHistory(ctx context.Context, changed map[string]Quote) {
 	if s.history == nil || len(changed) == 0 {
 		return
 	}
-	docs := make([]any, 0, len(changed))
+	models := make([]mongo.WriteModel, 0, len(changed))
 	now := time.Now().UTC()
 	for name, q := range changed {
-		docs = append(docs, historyRecord{
-			Symbol:     name,
-			Price:      q.Price,
-			High:       q.High,
-			Low:        q.Low,
-			ChangePct:  q.ChangePct,
-			Direction:  q.Direction,
-			UpdatedAt:  q.UpdatedAt,
-			RecordedAt: now,
-			Kind:       historyKindRaw,
-		})
+		models = append(models, minuteHistoryModel(historyKindRaw, name, q.Price, q.High, q.Low, q.UpdatedAt, now))
 	}
-	if _, err := s.history.InsertMany(ctx, docs); err != nil {
-		log.Printf("currency store: history insert: %v", err)
+	if _, err := s.history.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false)); err != nil {
+		log.Printf("currency store: history write: %v", err)
 	}
 }
 
@@ -282,7 +353,7 @@ func (s *Store) RecordSymbolPrice(ctx context.Context, symbol string, price floa
 	if s.history == nil {
 		return
 	}
-	if _, err := s.history.InsertOne(ctx, historyRecord{Symbol: symbol, Price: price, RecordedAt: time.Now().UTC(), Kind: historyKindSymbol}); err != nil {
+	if _, err := s.history.BulkWrite(ctx, []mongo.WriteModel{minuteHistoryModel(historyKindSymbol, symbol, price, 0, 0, "", time.Now().UTC())}, options.BulkWrite().SetOrdered(false)); err != nil {
 		log.Printf("currency store: symbol price history insert: %v", err)
 	}
 }
@@ -413,17 +484,25 @@ func (s *Store) Candles(ctx context.Context, symbol string, since time.Time, buc
 }
 
 func (s *Store) Get(ctx context.Context, key string) (Quote, bool, error) {
-	redisKey, _, jsonField := s.redisLocation(key)
-	blob, err := s.rdb.HGet(ctx, redisKey, jsonField).Bytes()
-	if err == redis.Nil {
-		return Quote{}, false, nil
-	}
+	redisKey, priceField, jsonField := s.redisLocation(key)
+	vals, err := s.rdb.HMGet(ctx, redisKey, jsonField, seenField(priceField)).Result()
 	if err != nil {
 		return Quote{}, false, fmt.Errorf("currency store: get %q: %w", key, err)
 	}
+	blob, _ := vals[0].(string)
+	if blob == "" {
+		return Quote{}, false, nil
+	}
 	var q Quote
-	if err := json.Unmarshal(blob, &q); err != nil {
+	if err := json.Unmarshal([]byte(blob), &q); err != nil {
 		return Quote{}, false, fmt.Errorf("currency store: decode %q: %w", key, err)
+	}
+	// The seen marker is fresher than the blob's own received_at (an
+	// unchanged price refreshes only the marker), so it wins.
+	if seen, _ := vals[1].(string); seen != "" {
+		if unix, err := strconv.ParseInt(seen, 10, 64); err == nil {
+			q.ReceivedAt = unix
+		}
 	}
 	return q, true, nil
 }

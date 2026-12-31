@@ -52,6 +52,14 @@ type Quote struct {
 	// prices are dropped outright, see applyQuality.
 	Quality       string `json:"quality,omitempty"`
 	QualityReason string `json:"quality_reason,omitempty"`
+
+	// ReceivedAt is the Unix second this service last received (and
+	// thereby had confirmed) this price from its source, stamped by
+	// Store.UpsertAll on every delivery — including an unchanged price.
+	// It is the real-age signal LAW-BASEPROG-CURRENCY-31 gates the money
+	// path on; UpdatedAt alone cannot serve, since its meaning and zone
+	// differ per source. 0 means unknown (stored before this field).
+	ReceivedAt int64 `json:"received_at,omitempty"`
 }
 
 type tgjuClient struct {

@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
@@ -76,10 +77,16 @@ func newHistoryCollection(ctx context.Context, db *mongo.Database) *mongo.Collec
 		return nil
 	}
 	coll := db.Collection("price_history")
-	if _, err := coll.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "recorded_at", Value: -1}},
+	// Read index matches the candle/range queries ({symbol, kind,
+	// recorded_at}); the TTL index on expires_at bounds the collection
+	// at historyMaxRetention (LAW-BASEPROG-CURRENCY-30). Legacy
+	// documents without expires_at are untouched by TTL and leave only
+	// through the rollup.
+	if _, err := coll.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "symbol", Value: 1}, {Key: "kind", Value: 1}, {Key: "recorded_at", Value: -1}}},
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 	}); err != nil {
-		log.Printf("currency: history index unavailable (%v) — continuing without it", err)
+		log.Printf("currency: history indexes unavailable (%v) — continuing without them", err)
 	}
 	return coll
 }
@@ -705,6 +712,12 @@ func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 		// Empty keeps the Persian one this endpoint has always returned,
 		// so nothing that already calls it changes behaviour.
 		Lang string `json:"lang"`
+		// MaxAgeSeconds > 0 is the money-path freshness gate
+		// (LAW-BASEPROG-CURRENCY-31): stale, invalid or unknown-age
+		// rates fail closed instead of returning a price. The TON rate
+		// (gram in IRT) is read with 300. Absent/0 = public read, with
+		// age_seconds/stale reported but not enforced.
+		MaxAgeSeconds flexibleInt `json:"max_age_seconds"`
 	}
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
@@ -726,9 +739,12 @@ func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown symbol %q", core.ErrNotFound, body.Symbol)
 	}
+	if body.MaxAgeSeconds < 0 {
+		return nil, fmt.Errorf("%w: \"max_age_seconds\" must be non-negative", core.ErrBadRequest)
+	}
 	target := s.resolveTargetCurrency(currency, sym.DefaultCurrency)
 
-	res, err := s.converter().aggregate(ctx, sym, target)
+	res, err := s.converter().aggregateAt(ctx, sym, target, time.Duration(body.MaxAgeSeconds)*time.Second, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -740,6 +756,12 @@ func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 		"currency":    res.Currency,
 		"sample_size": res.SampleSize,
 		"updated_at":  res.UpdatedAt,
+		// Real age of the price (LAW-BASEPROG-CURRENCY-31): age_seconds
+		// is null when unknown — never a guessed 0 — and stale flags
+		// unknown or older than the 5-minute money-path cap.
+		"age_seconds":          res.AgeSeconds,
+		"stale":                res.Stale,
+		"effective_updated_at": res.EffectiveUpdatedAt,
 		// min/max/median/deviation describe the spread across
 		// contributing sources (already converted into "currency", so
 		// directly comparable) — additive, not present before.

@@ -116,47 +116,28 @@ func TestClassifyKind(t *testing.T) {
 func TestTierForEdges(t *testing.T) {
 	now := ts("2026-09-30T12:34:56Z")
 
-	// Canonical: historyFullResSymbol at full resolution. Cutoff = floor_hour(now-FullResSymbol).
-	symCut := now.Add(-historyFullResSymbol).Truncate(time.Hour)
-	sym := func(at time.Time) string { return tierFor(historyKindSymbol, at, now) }
-	if got := sym(symCut); got != "" {
-		t.Errorf("exactly at the hourly cutoff is still full resolution, got %q", got)
-	}
-	if got := sym(symCut.Add(-time.Second)); got != historyGranHour {
-		t.Errorf("one second older is hourly, got %q", got)
-	}
-	if got := sym(now.Truncate(time.Hour)); got != "" {
-		t.Errorf("recent = %q", got)
-	}
-	// Daily: floor_day(now-historyHourlyRetention).
+	// Minute candles for the first historyMinuteRetention, then hourly,
+	// then daily after historyHourlyRetention — same tiers for raw and
+	// symbol since LAW-BASEPROG-CURRENCY-30.
+	minuteCut := now.Add(-historyMinuteRetention).Truncate(time.Hour)
 	dayCut := now.Add(-historyHourlyRetention).Truncate(24 * time.Hour)
-	if got := sym(dayCut); got != historyGranHour {
-		t.Errorf("exactly at the daily cutoff is still hourly, got %q", got)
-	}
-	if got := sym(dayCut.Add(-time.Second)); got != historyGranDay {
-		t.Errorf("one second older is daily, got %q", got)
-	}
-
-	// Raw: historyFullResRaw at full resolution. Cutoff = floor_hour(now-FullResRaw).
-	rawCut := now.Add(-historyFullResRaw).Truncate(time.Hour)
-	raw := func(at time.Time) string { return tierFor(historyKindRaw, at, now) }
-	if got := raw(rawCut); got != "" {
-		t.Errorf("raw at the full-resolution cutoff = %q", got)
-	}
-	if got := raw(rawCut.Add(-time.Second)); got != historyGranHour {
-		t.Errorf("raw just past the full-resolution window = %q", got)
-	}
-	if got := raw(dayCut.Add(24 * time.Hour)); got != historyGranHour {
-		t.Errorf("a raw tick inside the hourly window is hourly, not full resolution: %q", got)
-	}
-	// Between the two full-resolution windows the same timestamp is hourly
-	// for raw but untouched for canonical.
-	at := now.Add(-(historyFullResRaw + historyFullResSymbol) / 2)
-	if tierFor(historyKindRaw, at, now) != historyGranHour || tierFor(historyKindSymbol, at, now) != "" {
-		t.Errorf("raw and canonical tiers must differ between their full-resolution windows")
-	}
-	if got := raw(dayCut.Add(-time.Second)); got != historyGranDay {
-		t.Errorf("raw older than the hourly retention = %q", got)
+	for _, kind := range historyKinds {
+		tier := func(at time.Time) string { return tierFor(kind, at, now) }
+		if got := tier(now); got != historyGranMinute {
+			t.Errorf("%s recent = %q, want minute", kind, got)
+		}
+		if got := tier(minuteCut); got != historyGranMinute {
+			t.Errorf("%s exactly at the minute cutoff is still minute, got %q", kind, got)
+		}
+		if got := tier(minuteCut.Add(-time.Second)); got != historyGranHour {
+			t.Errorf("%s one second older is hourly, got %q", kind, got)
+		}
+		if got := tier(dayCut); got != historyGranHour {
+			t.Errorf("%s exactly at the daily cutoff is still hourly, got %q", kind, got)
+		}
+		if got := tier(dayCut.Add(-time.Second)); got != historyGranDay {
+			t.Errorf("%s one second older is daily, got %q", kind, got)
+		}
 	}
 
 	// Cutoffs are whole buckets, so no partially-old bucket is ever rolled.
@@ -164,7 +145,7 @@ func TestTierForEdges(t *testing.T) {
 	if c.hour != c.hour.Truncate(time.Hour) || c.day != c.day.Truncate(24*time.Hour) {
 		t.Errorf("cutoffs not bucket aligned: %+v", c)
 	}
-	if historyFullResRaw >= historyFullResSymbol || historyFullResSymbol >= historyHourlyRetention {
+	if historyMinuteRetention >= historyHourlyRetention || historyHourlyRetention >= historyMaxRetention {
 		t.Errorf("tier thresholds out of order")
 	}
 }

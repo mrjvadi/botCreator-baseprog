@@ -84,7 +84,7 @@ func TestApplyQualityStampsSource(t *testing.T) {
 func TestApplyQualityFlagsMissingAndUnparseableAndFutureTimestamps(t *testing.T) {
 	store := newTestStore(t)
 	cfg := testQualityConfig()
-	future := time.Now().Add(time.Hour).Format("2006-01-02 15:04:05")
+	future := time.Now().In(tehranLocation).Add(time.Hour).Format("2006-01-02 15:04:05") // tgju timestamps are Tehran wall clock
 
 	tests := []struct {
 		name       string
@@ -110,7 +110,7 @@ func TestApplyQualityFlagsMissingAndUnparseableAndFutureTimestamps(t *testing.T)
 
 func TestApplyQualityAcceptsAWellFormedRecentTimestamp(t *testing.T) {
 	store := newTestStore(t)
-	now := time.Now().Format("2006-01-02 15:04:05")
+	now := time.Now().In(tehranLocation).Format("2006-01-02 15:04:05")
 	out := applyQuality(context.Background(), store, "tgju", map[string]Quote{
 		"k": {Key: "k", Price: 1, UpdatedAt: now},
 	}, testQualityConfig())
