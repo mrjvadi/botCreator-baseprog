@@ -705,7 +705,7 @@
       "title": "دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود",
       "title_fa": "دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود",
       "title_en": "",
-      "keywords": "هویت ناتس، توکن داخلی، scope | NATS identity, internal token, scope, identity",
+      "keywords": "هویت ناتس، هویت داخلی، scope | NATS identity, internal identity, scope",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -715,18 +715,18 @@
       "title": "اتصال NATS اختیاری و هویت آن از فایل creds",
       "title_fa": "اتصال NATS اختیاری و هویت آن از فایل creds",
       "title_en": "",
-      "keywords": "اتصال ناتس، فایل اعتبار | NATS connection, creds file, optional",
+      "keywords": "اتصال ناتس، هویت داخلی، TLS باس | NATS connection, internal identity, bus TLS",
       "status": "approved",
       "source": "LAWS.md"
     },
     {
       "id": "LAW-BASEPROG-NATS-04",
       "kind": "law",
-      "title": "رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی",
-      "title_fa": "رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی",
+      "title": "رجیستری مرکزی رویداد و یال و ACL سمت سرور | central event and edge registry, server-side ACL",
+      "title_fa": "رجیستری مرکزی رویداد و یال و ACL سمت سرور | central event and edge registry, server-side ACL",
       "title_en": "",
-      "keywords": "رویداد، انتشار | event subject, publish, subscribe",
-      "status": "draft",
+      "keywords": "رجیستری رویداد، نقشه یال، ACL سمت سرور | event registry, edge map, server-side ACL",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {
@@ -845,7 +845,7 @@
       "title": "مرز پنل با baseProg فقط NATS است",
       "title_fa": "مرز پنل با baseProg فقط NATS است",
       "title_en": "",
-      "keywords": "دروازه ادمین، اعتبار ناتس | admin gate, fail-closed admin",
+      "keywords": "مرز پنل، هویت داخلی پنل | panel boundary, panel internal identity",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -965,7 +965,7 @@
       "title": "subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد",
       "title_fa": "subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد",
       "title_en": "",
-      "keywords": "هویت NATS، بسته پیش‌فرض ادمین، اعتبارنامه",
+      "keywords": "هویت NATS پنل، هویت داخلی، بسته پیش‌فرض ادمین | panel NATS identity, internal identity, default-deny admin",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3296,7 +3296,7 @@
       "title_fa": "هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه",
       "title_en": "",
       "keywords": "زمینه واگذاری امضاشده، حفظ هویت در زنجیره، حسابرسی زنجیره | signed delegation context, origin identity propagation, chain audit, no credential forwarding",
-      "status": "draft",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {
@@ -3526,6 +3526,16 @@
       "title_fa": "معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL",
       "title_en": "",
       "keywords": "معادل جدایی مستاجر، نقش دیتابیس | tenant isolation equivalent, database roles",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-INTERNAL-12",
+      "kind": "law",
+      "title": "هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation",
+      "title_fa": "هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation",
+      "title_en": "",
+      "keywords": "هویت داخلی، هویت هر سرویس، ACL سمت سرور، زمینه واگذاری امضاشده، جعل اپراتور، اتصال بی‌هویت ممنوع | internal identity, per-service identity, server-side ACL, signed delegation context, operator forgery, anonymous connection forbidden",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -4475,6 +4485,11 @@
     },
     {
       "from": "LAW-BASEPROG-INTERNAL-11",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-INTERNAL-12",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -6515,6 +6530,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-INTERNAL-12",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-JOKES-01",
       "kind": "governed_by"
     },
@@ -8300,6 +8320,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-INTERNAL-12",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-JOKES-01",
       "kind": "includes_law"
     },
@@ -9295,9 +9320,9 @@
     }
   ],
   "counts": {
-    "nodes": 370,
-    "edges": 1121,
-    "laws": 356,
+    "nodes": 371,
+    "edges": 1124,
+    "laws": 357,
     "skills": 11
   }
 }

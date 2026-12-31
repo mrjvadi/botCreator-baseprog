@@ -80,7 +80,7 @@ defer nc.Drain()
 resp, err := nc.Request("svc.v1.currency.latest", []byte(`{}`), 2*time.Second)
 ```
 
-- **بدون auth** — NATS فقط برای سرویس‌های داخلی خودتونه (HTTP gateway
+- **هویت باس + کلید API** — endpoint عمومی روی NATS همان کلید و scope و سهمیه HTTP را می‌خواهد و endpoint داخلی فقط envelope امضاشده پنل را (HTTP gateway
   با `X-API-Key` محافظت می‌شه، NATS نه).
 - الگوی subject: `svc.v1.currency.{endpoint}` — request-reply، نه
   pub/sub؛ هر پیام دقیقاً یک پاسخ می‌گیره.
@@ -432,7 +432,7 @@ store تحلیلیِ جدا — `symbol-change-notifier` قبل از هر publis
 | `404` | کلید/نماد پیدا نشد |
 | `500` | خطای داخلی (Redis/Mongo در دسترس نیست) |
 
-(کدهای `401`/`429` فقط مخصوص HTTP gatewayن — NATS بدون auth/rate-limit است.)
+(کدهای `401`/`403`/`429` روی NATS عمومی هم با همان کلید و سهمیه برمی‌گردند.)
 
 ## متغیرهای env مرتبط
 

@@ -13,10 +13,10 @@ set -euo pipefail
 # deliberately not this script's job, so this script stays safe to rerun
 # any time without ever being the thing that could ship a secret).
 #
-# NATS is shared with other projects on this server (baseProg's own
-# `nats` service in docker-compose.yml is intentionally never started
-# here — see docker-compose.server.yml) — so this script starts an
-# explicit service list, not "up -d" bare.
+# The bus is the dedicated baseprog_bus network with a TLS NATS
+# endpoint (baseProg's own `nats` service in docker-compose.yml is
+# intentionally never started here — see docker-compose.server.yml)
+# — so this script starts an explicit service list, not "up -d" bare.
 #
 # Usage: bash scripts/deploy.sh
 
@@ -35,6 +35,8 @@ EXCLUDES=(
 	--exclude='*.key'
 	--exclude='id_rsa*'
 	--exclude='*.session'
+	--exclude='bus-secrets'
+	--exclude='*.seed'
 	--exclude='bin'
 	--exclude='*.test'
 	--exclude='.claude'
@@ -42,16 +44,24 @@ EXCLUDES=(
 
 # Telegram notification is optional (currently disabled on purpose), so
 # it is deliberately not in this required list. Everything the deployed
-# operation actually needs is: strong legacy keys, both shared tokens,
-# and the admin-NATS gate pair — without any of them the panel/admin
-# operations are guaranteed to fail closed, so the deploy must abort
-# before building instead of reporting success (LAW-BASEPROG-AUTH-08).
+# operation actually needs is: strong legacy keys, a TLS bus URL, the
+# exact app identity bundle, and strong infrastructure passwords. The
+# removed shared tokens and plaintext override must be absent; without
+# any of this the deploy must abort before building instead of
+# reporting success (LAW-BASEPROG-AUTH-08, LAW-BASEPROG-INTERNAL-12).
 REQUIRED_ENV_SPECS=(
 	"keylist:API_KEYS"
-	"strong:BASEPROG_ADMIN_TOKEN"
-	"strong:BASEPROG_INTERNAL_TOKEN"
-	"equals:BASEPROG_ENABLE_ADMIN_NATS=1"
-	"plain:NATS_CREDS_FILE"
+	"tlsurl:NATS_URL"
+	"identityapp:BASEPROG_BUS_IDENTITY_DIR_HOST"
+	"strong:DRAGONFLY_PASSWORD"
+	"strong:MONGO_ROOT_PASSWORD"
+	"strong:MONGO_APP_PASSWORD"
+	"strong:ELASTIC_PASSWORD"
+	"absent:BASEPROG_ADMIN_TOKEN"
+	"absent:BASEPROG_INTERNAL_TOKEN"
+	"absent:NATS_CREDS_FILE"
+	"absent:BASEPROG_ENABLE_ADMIN_NATS"
+	"absent:BASEPROG_BUS_ALLOW_PLAINTEXT_LOOPBACK"
 )
 
 # Required-configuration gate (LAW-BASEPROG-AUTH-08): runs ON the server
@@ -61,7 +71,9 @@ REQUIRED_ENV_SPECS=(
 # producing a green deploy whose operations all fail closed.
 # Specs: strong:NAME (>=32 chars, no placeholder), keylist:NAME
 # (comma list of key:... with each key strong), plain:NAME (non-empty),
-# equals:NAME=VALUE.
+# equals:NAME=VALUE, tlsurl:NAME, absent:NAME, and
+# identityapp/identitypanel:NAME (exact seed bundle on the server;
+# file names and modes only, never seed values).
 validate_remote_env() {
 	local validator
 	validator=$(cat <<'VALIDATOR'
@@ -89,6 +101,73 @@ check_strong_value() {
 		echo "    !! $name is missing or shorter than 32 characters"
 		fail=1
 	fi
+}
+
+check_absent() {
+	if [ -n "$(get "$1")" ]; then
+		echo "    !! $1 is removed and must be unset"
+		fail=1
+	fi
+}
+check_tls_url() {
+	v="$(get "$1")"
+	case "$v" in
+	tls://*) ;;
+	*)
+		echo "    !! $1 must be a tls:// bus URL"
+		fail=1
+		return
+		;;
+	esac
+	case "$v" in
+	*'@'*|*'?'*|*'#'*|*','*|*';'*)
+		echo "    !! $1 must not contain credentials, query, fragment, or multiple hosts"
+		fail=1
+		;;
+	esac
+}
+check_identity_bundle() {
+	kind="$1"; name="$2"; bundle_dir="$(get "$name")"
+	if [ "$kind" = "identityapp" ]; then
+		required="platform traffic currency news movies music jokes fortune weather dictionary translation telegram cdn chart"
+	else
+		required="admin-panel"
+	fi
+	if [ -z "$bundle_dir" ] || [ ! -d "$bundle_dir" ]; then
+		echo "    !! $name must point to an existing identity bundle directory"
+		fail=1
+		return
+	fi
+	for id in $required; do
+		seed_file="$bundle_dir/$id.seed"
+		if [ ! -f "$seed_file" ]; then
+			echo "    !! identity bundle is missing $id.seed"
+			fail=1
+		else
+			perm="$(stat -c %a "$seed_file" 2>/dev/null || echo 777)"
+			if [ $((8#$perm & 8#077)) -ne 0 ]; then
+				echo "    !! identity bundle seed $id.seed must not be group/world accessible"
+				fail=1
+			fi
+		fi
+	done
+	for seed_file in "$bundle_dir"/*.seed; do
+		[ -e "$seed_file" ] || continue
+		base="$(basename "$seed_file" .seed)"
+		case " $required " in
+		*" $base "*) ;;
+		*)
+			echo "    !! identity bundle contains unexpected seed $base.seed"
+			fail=1
+			;;
+		esac
+	done
+	for public_file in registry.json ca.pem; do
+		if [ ! -f "$bundle_dir/$public_file" ]; then
+			echo "    !! identity bundle is missing $public_file"
+			fail=1
+		fi
+	done
 }
 for spec in "$@"; do
 	kind="${spec%%:*}"
@@ -124,6 +203,15 @@ for spec in "$@"; do
 			echo "    !! $name must be set to $want"
 			fail=1
 		fi
+		;;
+	absent)
+		check_absent "$rest"
+		;;
+	tlsurl)
+		check_tls_url "$rest"
+		;;
+	identityapp|identitypanel)
+		check_identity_bundle "$kind" "$rest"
 		;;
 	esac
 done
@@ -170,7 +258,7 @@ echo "==> Building the app image and starting the stack"
 # --no-deps: without it, Compose still auto-starts "nats" as an implied
 # dependency of "app" (depends_on lists merge across -f files rather than
 # being replaced by the override), even though it's left out of this list
-# on purpose and app's NATS_URL already points at antispam's shared NATS.
+# on purpose and app's NATS_URL already points at the dedicated bus.
 DEPLOY_STEP="cd $REMOTE_DIR && $COMPOSE build app && $COMPOSE up -d --no-deps dragonfly mongo app"
 MAX_ATTEMPTS=3
 attempt=1

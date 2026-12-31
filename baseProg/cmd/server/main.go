@@ -21,6 +21,7 @@ import (
 	"baseprog/internal/core/transport/httpapi"
 	"baseprog/internal/core/transport/natsapi"
 	"baseprog/internal/platform/apikeys"
+	"baseprog/internal/platform/busid"
 	"baseprog/internal/platform/config"
 	"baseprog/internal/platform/traffic"
 	"baseprog/internal/services/cdn"
@@ -62,73 +63,24 @@ func main() {
 	}
 	esClient := config.NewElasticsearchClient(cfg.Infrastructure.Elasticsearch)
 
-	// NATS is optional in development: without it the HTTP API still works.
-	// Needed in both roles: "worker" publishes agent-originated events to
-	// it, "api" serves NATS requests through it.
-	var nc *nats.Conn
-	natsOpts := []nats.Option{nats.Name("baseprog")}
-	if creds := os.Getenv("NATS_CREDS_FILE"); creds != "" {
-		// LAW-NATS-01/03: authenticated identity (per-service NKey creds
-		// file); the value is a path, never logged.
-		natsOpts = append(natsOpts, nats.UserCredentials(creds))
+	// Bus identities (LAW-BASEPROG-INTERNAL-12): one credential and
+	// connection per service plus platform/traffic. Without an
+	// identity directory the bus is disabled and only HTTP serves;
+	// an anonymous or shared-token bus connection is never made.
+	bus := connectBus(cfg.Infrastructure.NATS.URL)
+	defer bus.drain()
+	publishFor := func(service string) func(subject string, data []byte) {
+		return bus.publishFor(service)
 	}
-	// LAW-NATS-03: admin.* subjects are fail-closed. They subscribe only
-	// when the operator explicitly enables them AND provides NATS
-	// credentials; an unauthenticated bus can never create/revoke keys,
-	// read config, or pause agents.
-	adminNATS := os.Getenv("BASEPROG_ENABLE_ADMIN_NATS") == "1" && os.Getenv("NATS_CREDS_FILE") != ""
-	if os.Getenv("BASEPROG_ENABLE_ADMIN_NATS") == "1" && !adminNATS {
-		log.Printf("admin nats: disabled — BASEPROG_ENABLE_ADMIN_NATS=1 requires NATS_CREDS_FILE")
+	subscribeFor := func(service string) func(subject string, handler func(data []byte)) (func(), error) {
+		return bus.subscribeFor(service)
 	}
-	if conn, err := nats.Connect(cfg.Infrastructure.NATS.URL, natsOpts...); err != nil {
-		log.Printf("nats: unavailable (%v) — continuing with HTTP only", err)
-	} else {
-		nc = conn
-		defer nc.Drain()
-	}
-
-	// Unnamed function type so it's assignable to both currency.Publisher
-	// and news.Publisher without a conversion — they're structurally
-	// identical, just declared per-service like everything else in Config.
-	var publish func(subject string, data []byte)
-	if nc != nil {
-		publish = func(subject string, data []byte) {
-			if err := nc.Publish(subject, data); err != nil {
-				log.Printf("publish %s: %v", subject, err)
-			}
-		}
-	}
-
-	// telegram.Subscriber's counterpart to publish above — builds a
-	// subscription instead of sending one message. *nats.Conn itself
-	// stays here, not passed to any service, same reasoning as publish.
-	var subscribe func(subject string, handler func(data []byte)) (func(), error)
-	if nc != nil {
-		subscribe = func(subject string, handler func(data []byte)) (func(), error) {
-			sub, err := nc.Subscribe(subject, func(m *nats.Msg) { handler(m.Data) })
-			if err != nil {
-				return nil, err
-			}
-			return func() { sub.Unsubscribe() }, nil
-		}
-	}
-
-	// The third of the same family, for a service that needs to *call*
-	// another one rather than listen to it: chart fetches its own prices
-	// from currency (svc.v1.currency.*) instead of having them passed in.
-	// Same reasoning as publish/subscribe — the connection stays here.
+	// Chart calls currency as the chart identity; the reply must be
+	// signed by currency.
 	var request func(ctx context.Context, subject string, data []byte) ([]byte, error)
-	if nc != nil {
+	if bus != nil {
 		request = func(ctx context.Context, subject string, data []byte) ([]byte, error) {
-			m := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
-			if tok := os.Getenv("BASEPROG_INTERNAL_TOKEN"); tok != "" {
-				m.Header.Set("X-Internal-Token", tok)
-			}
-			msg, err := nc.RequestMsgWithContext(ctx, m)
-			if err != nil {
-				return nil, err
-			}
-			return msg.Data, nil
+			return bus.requestAs(ctx, "chart", "currency", subject, data)
 		}
 	}
 
@@ -143,15 +95,13 @@ func main() {
 	var trafficRec *traffic.Recorder
 	if redisClient != nil {
 		opts := []traffic.Option{traffic.WithEnforce(os.Getenv("BASEPROG_TRAFFIC_ENFORCE") == "1")}
-		if nc != nil {
+		if bus != nil {
 			req := func(ctx context.Context, subject string, data []byte) ([]byte, error) {
 				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
-				msg, err := nc.RequestWithContext(ctx, subject, data)
-				if err != nil {
-					return nil, err
-				}
-				return msg.Data, nil
+				// Signed as traffic; the ack/reserve reply must be
+				// signed by creatorbot or it is forged and rejected.
+				return bus.requestAs(ctx, busid.Traffic, busid.CreatorBot, subject, data)
 			}
 			opts = append(opts,
 				traffic.WithSender(traffic.NATSSender{Request: req}),
@@ -201,18 +151,18 @@ func main() {
 	// config.Load()); the shared Redis/Mongo/Elasticsearch clients built
 	// above are injected only into the services that use them.
 	reg := core.NewRegistry()
-	reg.Register(currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: publish, Subscribe: subscribe}))
-	reg.Register(news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publish}))
-	reg.Register(movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publish}))
-	reg.Register(music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publish}))
-	reg.Register(jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publish}))
-	reg.Register(fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publish}))
-	reg.Register(weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publish}))
-	reg.Register(dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publish}))
-	reg.Register(translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publish}))
-	reg.Register(telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribe}))
+	reg.Register(currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("currency"), Subscribe: subscribeFor("currency")}))
+	reg.Register(news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")}))
+	reg.Register(movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")}))
+	reg.Register(music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")}))
+	reg.Register(jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publishFor("jokes")}))
+	reg.Register(fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("fortune")}))
+	reg.Register(weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publishFor("weather")}))
+	reg.Register(dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")}))
+	reg.Register(translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")}))
+	reg.Register(telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")}))
 	reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec}))
-	reg.Register(chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publish, Subscribe: subscribe, Request: request, SaveFile: saveFile, DeleteFile: cdnStore.Delete}))
+	reg.Register(chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publishFor("chart"), Subscribe: subscribeFor("chart"), Request: request, SaveFile: saveFile, DeleteFile: cdnStore.Delete}))
 	// Register the next services here — add its typed config to
 	// ServicesConfig (internal/platform/config/services.go) and its
 	// default values (defaults.go); nothing else in this file changes.
@@ -238,10 +188,10 @@ func main() {
 	// (tgju-fetcher/wallex-ws/tabdeal-ws), so there's no separate
 	// provider-enabled concept to keep in sync with this.
 	keysStore := apikeys.NewStore(redisClient, staticAPIKeys())
-	if nc != nil && runAgents && adminNATS {
-		subscribeAdminControl(nc, keysStore, "admin.trigger", sched.Trigger)
-		subscribeAdminControl(nc, keysStore, "admin.pause", sched.Pause)
-		subscribeAdminControl(nc, keysStore, "admin.resume", sched.Resume)
+	if bus != nil && runAgents {
+		subscribeAdminControl(bus, keysStore, "admin.trigger", sched.Trigger)
+		subscribeAdminControl(bus, keysStore, "admin.pause", sched.Pause)
+		subscribeAdminControl(bus, keysStore, "admin.resume", sched.Resume)
 	}
 
 	// admin.keys.* let the admin panel manage the customer gateway's API
@@ -253,8 +203,8 @@ func main() {
 	// Lookup which needs the static API_KEYS fallback (see httpapi.New).
 	// Available on any role, not just runAgents — key management isn't
 	// tied to agents.
-	if nc != nil && adminNATS {
-		subscribeAdminKeys(nc, keysStore)
+	if bus != nil {
+		subscribeAdminKeys(bus, keysStore)
 	}
 
 	// admin.config.get exposes each service's already-loaded, read-only
@@ -279,8 +229,8 @@ func main() {
 		"translation": cfg.Services.Translation,
 		"telegram":    cfg.Services.Telegram,
 	}
-	if nc != nil && adminNATS {
-		subscribeAdminConfig(nc, keysStore, serviceConfigs)
+	if bus != nil {
+		subscribeAdminConfig(bus, keysStore, serviceConfigs)
 	}
 
 	if !runTransports {
@@ -291,8 +241,8 @@ func main() {
 		return
 	}
 
-	if nc != nil {
-		if _, err := natsapi.Start(nc, reg, keysStore, trafficRec); err != nil {
+	if bus != nil {
+		if _, err := natsapi.Start(bus.conns, bus.signers, reg, keysStore, bus.verifier, trafficRec); err != nil {
 			log.Fatalf("nats services: %v", err)
 		}
 	}
@@ -327,24 +277,17 @@ func main() {
 }
 
 // validateBootstrapSecrets aborts startup on a sample, placeholder, or
-// short bootstrap credential (LAW-BASEPROG-AUTH-08) before any transport
-// or agent starts, so a copied example env can never mint a full-scope
-// legacy key or a guessable admin/internal token. API_KEYS may be empty
-// (legacy path migrated/closed); the shared tokens may be unset only
-// while admin NATS is disabled — enabling it makes both mandatory, so
-// the panel's operations cannot be silently guaranteed to fail.
+// short legacy key (LAW-BASEPROG-AUTH-08). The former shared admin and
+// internal tokens are removed (LAW-BASEPROG-INTERNAL-12): if they are
+// still set, startup fails so the operator removes them instead of
+// believing they still protect anything.
 func validateBootstrapSecrets() {
 	if _, err := apikeys.ParseStaticKeys(os.Getenv("API_KEYS")); err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	adminNATS := os.Getenv("BASEPROG_ENABLE_ADMIN_NATS") == "1"
-	for _, name := range []string{"BASEPROG_ADMIN_TOKEN", "BASEPROG_INTERNAL_TOKEN"} {
-		v := os.Getenv(name)
-		if v == "" && !adminNATS {
-			continue
-		}
-		if err := apikeys.ValidateBootstrapSecret(name, v); err != nil {
-			log.Fatalf("config: %v", err)
+	for _, name := range []string{"BASEPROG_ADMIN_TOKEN", "BASEPROG_INTERNAL_TOKEN", "NATS_CREDS_FILE", "BASEPROG_ENABLE_ADMIN_NATS"} {
+		if os.Getenv(name) != "" {
+			log.Fatalf("config: %s is removed; bus identity is per-service credentials (BASEPROG_BUS_IDENTITY_DIR)", name)
 		}
 	}
 }
@@ -360,16 +303,36 @@ func staticAPIKeys() map[string]string {
 	return store
 }
 
-// adminAuthorized checks the shared admin token header (env
-// BASEPROG_ADMIN_TOKEN, same value in the panel). Unset token = reject
-// all admin callers, on top of the BASEPROG_ENABLE_ADMIN_NATS+creds gate.
-// Returns the operator identity the panel derived from its own credential.
-func adminAuthorized(m *nats.Msg) (string, bool) {
-	if m.Header == nil || !apikeys.TokenMatches(os.Getenv("BASEPROG_ADMIN_TOKEN"), m.Header.Get("X-Admin-Token")) {
+// adminAuthorized verifies the signed delegation envelope on an
+// admin message (LAW-BASEPROG-INTERNAL-12): the sender must be the
+// admin-panel identity, the operator and role come from the signed
+// claims minted from the panel session, the delegation scope must
+// equal this subject, and an identity field in the body is
+// rejected. Write subjects require the admin role.
+func adminAuthorized(bus *busWiring, m *nats.Msg, write bool) (string, bool) {
+	claims, err := bus.verifier.Verify(m, m.Subject)
+	if err != nil || claims.Identity != busid.AdminPanel || claims.Operator == "" ||
+		claims.Scope != m.Subject || (claims.Role != "admin" && claims.Role != "readonly") {
 		return "", false
 	}
-	op := strings.TrimSpace(m.Header.Get("X-Operator-Id"))
-	return op, op != ""
+	if write && claims.Role != "admin" {
+		return "", false
+	}
+	if err := busid.RejectBodyIdentity(m.Data); err != nil {
+		return "", false
+	}
+	return claims.Operator, true
+}
+
+// respondSigned replies signed as the platform identity so the
+// panel can reject a forged admin reply.
+func respondSigned(bus *busWiring, m *nats.Msg, data []byte) {
+	reply := &nats.Msg{Data: data, Header: nats.Header{}}
+	if err := bus.signers[busid.Platform].Sign(reply, m.Subject, busid.Claims{}, time.Minute); err != nil {
+		log.Printf("%s: sign reply: %v", m.Subject, err)
+		return
+	}
+	m.RespondMsg(reply)
 }
 
 // auditor is satisfied by apikeys.Store (durable Redis admin:audit).
@@ -403,9 +366,9 @@ func runAudited(store auditor, operator, action, target string, op func() (any, 
 	return v, err
 }
 
-func subscribeAdminControl(nc *nats.Conn, store *apikeys.Store, subject string, apply func(service, agent string) bool) {
-	if _, err := nc.Subscribe(subject, func(m *nats.Msg) {
-		op, ok := adminAuthorized(m)
+func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string, apply func(service, agent string) bool) {
+	if _, err := bus.conns[busid.Platform].Subscribe(subject, func(m *nats.Msg) {
+		op, ok := adminAuthorized(bus, m, true)
 		if !ok {
 			log.Printf("%s: rejected unauthorized admin caller", subject)
 			return
@@ -416,6 +379,10 @@ func subscribeAdminControl(nc *nats.Conn, store *apikeys.Store, subject string, 
 			return
 		}
 		target := req.Service + "/" + req.Agent
+		if !busid.KnownAgent(req.Service, req.Agent) {
+			log.Printf("%s: unknown agent %s rejected", subject, target)
+			return
+		}
 		_, err := runAudited(store, op, subject, target, func() (any, error) {
 			if !apply(req.Service, req.Agent) {
 				log.Printf("%s: no such agent %s", subject, target)
@@ -434,17 +401,17 @@ func subscribeAdminControl(nc *nats.Conn, store *apikeys.Store, subject string, 
 // subscribeAdminKeys wires admin.keys.* — request-reply, masked responses
 // only (LAW-BASEPROG-ADMIN-09): no reply ever contains a full key value,
 // including create/rotate/migrate where the operator supplied the value.
-func subscribeAdminKeys(nc *nats.Conn, store *apikeys.Store) {
+func subscribeAdminKeys(bus *busWiring, store *apikeys.Store) {
 	respond := func(m *nats.Msg, v any) {
 		data, err := json.Marshal(v)
 		if err == nil {
-			m.Respond(data)
+			respondSigned(bus, m, data)
 		}
 	}
 	respondErr := func(m *nats.Msg, err error) { respond(m, map[string]string{"error": err.Error()}) }
 	// audited runs one write op under the runAudited contract.
 	audited := func(m *nats.Msg, action, target string, op func() (any, error)) {
-		operator, ok := adminAuthorized(m)
+		operator, ok := adminAuthorized(bus, m, true)
 		if !ok {
 			respondErr(m, errors.New("unauthorized admin caller"))
 			return
@@ -457,13 +424,13 @@ func subscribeAdminKeys(nc *nats.Conn, store *apikeys.Store) {
 		respond(m, v)
 	}
 	sub := func(subject string, h func(*nats.Msg)) {
-		if _, err := nc.Subscribe(subject, h); err != nil {
+		if _, err := bus.conns[busid.Platform].Subscribe(subject, h); err != nil {
 			log.Printf("%s: subscribe failed: %v", subject, err)
 		}
 	}
 
 	sub("admin.keys.list", func(m *nats.Msg) {
-		if _, ok := adminAuthorized(m); !ok {
+		if _, ok := adminAuthorized(bus, m, false); !ok {
 			respondErr(m, errors.New("unauthorized admin caller"))
 			return
 		}
@@ -589,23 +556,23 @@ func adminConfigGet(store auditor, operator, service string, serviceConfigs map[
 	return v.([]byte), nil
 }
 
-func subscribeAdminConfig(nc *nats.Conn, store *apikeys.Store, serviceConfigs map[string]any) {
-	if _, err := nc.Subscribe("admin.config.get", func(m *nats.Msg) {
-		op, ok := adminAuthorized(m)
+func subscribeAdminConfig(bus *busWiring, store *apikeys.Store, serviceConfigs map[string]any) {
+	if _, err := bus.conns[busid.Platform].Subscribe("admin.config.get", func(m *nats.Msg) {
+		op, ok := adminAuthorized(bus, m, false)
 		if !ok {
-			m.Respond([]byte(`{"error":"unauthorized admin caller"}`))
+			respondSigned(bus, m, []byte(`{"error":"unauthorized admin caller"}`))
 			return
 		}
 		var req struct{ Service string }
 		if err := json.Unmarshal(m.Data, &req); err != nil {
-			m.Respond([]byte(`{"error":"body must be {\"service\":\"..\"}"}`))
+			respondSigned(bus, m, []byte(`{"error":"body must be {\"service\":\"..\"}"}`))
 			return
 		}
 		data, err := adminConfigGet(store, op, req.Service, serviceConfigs)
 		if err != nil {
 			data, _ = json.Marshal(map[string]string{"error": err.Error()})
 		}
-		m.Respond(data)
+		respondSigned(bus, m, data)
 	}); err != nil {
 		log.Printf("admin.config.get: subscribe failed: %v", err)
 	}

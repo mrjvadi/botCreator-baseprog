@@ -5,7 +5,7 @@
 - مدل: پروژه کامل چندبخشی؛ 13 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده) و پنل عملیات جدا baseprog-admin
 - زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
 - مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
-- شمار قوانین خاص این رجیستری: 300 قانون؛ 261 approved و 39 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 356 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- شمار قوانین خاص این رجیستری: 301 قانون؛ 264 approved و 37 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 357 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
 - تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
 
 ## ترتیب خواندن
@@ -117,7 +117,7 @@
 - LAW-BASEPROG-NATS-01 — الگوی subject و نسخه — approved
 - LAW-BASEPROG-NATS-02 — دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود — approved
 - LAW-BASEPROG-NATS-03 — اتصال NATS اختیاری و هویت آن از فایل creds — approved
-- LAW-BASEPROG-NATS-04 — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی — draft
+- LAW-BASEPROG-NATS-04 — رجیستری مرکزی رویداد و یال و ACL سمت سرور | central event and edge registry, server-side ACL — approved
 - LAW-BASEPROG-AUTH-01 — credential فقط در هدر و پاسخ 401 یکسان — approved
 - LAW-BASEPROG-AUTH-02 — scope و مالک و plan معتبر هر کلید؛ plan ناشناخته رد می‌شود — approved
 - LAW-BASEPROG-AUTH-03 — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است — approved
@@ -380,12 +380,13 @@
 - LAW-BASEPROG-INTERNAL-03 — هویت داخلی واقعی با creds هر سرویس و ACL سمت سرور؛ پرچم Internal و ادعای بدنه هویت نیست — approved
 - LAW-BASEPROG-INTERNAL-04 — کمترین اجازه روی هر یال: جهت و عمل مشخص، پیش‌فرض بسته — approved
 - LAW-BASEPROG-INTERNAL-05 — زنجیره داخلی راه دور زدن مجوز و سهمیه و ترافیک نیست؛ مصرف نهایی یک بار به آغازگر نسبت داده می‌شود — approved
-- LAW-BASEPROG-INTERNAL-06 — هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه — draft
+- LAW-BASEPROG-INTERNAL-06 — هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه — approved
 - LAW-BASEPROG-INTERNAL-07 — خطا و تازگی در زنجیره: عدد حدسی ممنوع، خطا طبق قرارداد، مسیر پولی fail-closed — approved
 - LAW-BASEPROG-INTERNAL-08 — یال داخل‌پروسه‌ای هم یال است: closure مستقیم جای قرارداد و چک را نمی‌گیرد — approved
 - LAW-BASEPROG-INTERNAL-09 — یال تازه اول قانون و گراف، بعد کد؛ نقشه و ACL و تست منفی با هم حرکت می‌کنند — approved
 - LAW-BASEPROG-INTERNAL-10 — یال موزیک به تبدیل صدا از حالا قانون دارد و تا ساخته‌شدن سرویس، زنده فرض نمی‌شود — approved
 - LAW-BASEPROG-INTERNAL-11 — معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL — approved
+- LAW-BASEPROG-INTERNAL-12 — هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation — approved
 - LAW-BASEPROG-API-01 — ارکستر OTP با کلید مشتری و جایگزینی کانال — draft
 - LAW-BASEPROG-API-02 — ایمیل تراکنشی مشترک با دامنه تأییدشده و سرکوب آدرس بد — draft
 - LAW-BASEPROG-API-03 — درگاه هوش مصنوعی متنی با مدل پیش‌فرض ارزان و سقف سخت هزینه — draft
@@ -557,37 +558,37 @@
 - کلیدواژه: سابجکت ناتس، نسخه یک | NATS subject, svc.v1, micro service
 
 ### LAW-BASEPROG-NATS-02 — دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود
-- وضعیت: approved — تاریخ: 2026-12-31
-- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: اصلاحیه چرخه مهاجرت کلید 2026-12-31: endpoint عمومی svc.v1 روی NATS همان credential هدر `X-API-Key` و همان بررسی plan و scope و لغو HTTP را می‌خواهد و endpoint داخلی فقط توکن داخلی `X-Internal-Token` (env برابر `BASEPROG_INTERNAL_TOKEN`، مقایسه constant-time، نبودش یعنی رد همه داخلی‌ها) را قبول می‌کند؛ هویت هرگز از بدنه خوانده نمی‌شود. رویدادهای publish/subscribe و ACL سمت سرور NATS هنوز هویت per-service ندارند و کار باز P0 جداست؛ رسیدن شبکه‌ای به باس به‌تنهایی دیگر برای svc و admin کافی نیست ولی جعل رویداد تا ACL سرور ممکن می‌ماند.
-- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/internal/core/service.go`
-- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
-- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد.
-- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: هویت ناتس، توکن داخلی، scope | NATS identity, internal token, scope, identity
+- وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه موج 0 مرز باس و هویت داخلی.
+- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها.
+- قانون (Rule): Every svc.v1 request carries a signed envelope from an identity with a registered edge to that exact subject. The named consumer project on a public endpoint must additionally present the same X-API-Key identity, plan, scope, revocation check, shared quota, and traffic attribution as HTTP; its bus credential alone never bypasses them, and an unsigned API key is rejected. A signed internal chain is authorized by its edge alone. An internal endpoint admits only a signed admin-panel delegation with operator, admin/readonly role, and scope equal to the subject; writes require admin. There is no shared internal or admin token, identity never comes from the body, and an identity field in an effectful body is rejected (LAW-BASEPROG-INTERNAL-12).
+- جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/internal/platform/busid/`
+- چرا و منبع: حکم دادگاه بررسی کل کد، نقص یکتای P0 مرز باس.
+- استثنا: ندارد.
+- تست و مدرک: تست منفی کلید مشتری و credential سرویس دیگر و توکن قدیمی و جعل اپراتور در بدنه روی endpoint داخلی.
+- اشتباه نیازمند اصلاح: ساخت credential روی سرور واقعی عملیات مالک است.
+- کلیدواژه: هویت ناتس، هویت داخلی، scope | NATS identity, internal identity, scope
 
 ### LAW-BASEPROG-NATS-03 — اتصال NATS اختیاری و هویت آن از فایل creds
-- وضعیت: approved — تاریخ: 2026-12-31
-- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: اگر اتصال NATS در شروع شکست بخورد پروسه فقط با HTTP ادامه می‌دهد (در نقش api)؛ نام اتصال `baseprog` است و اگر `NATS_CREDS_FILE` ست باشد با `nats.UserCredentials` هویت می‌گیرد؛ مقدار مسیر لاگ نمی‌شود. سرویس‌ها خود `*nats.Conn` را نمی‌بینند؛ فقط closureهای publish/subscribe/request از main می‌گیرند و خطای publish فقط لاگ می‌شود.
-- جای زندگی: `baseProg/cmd/server/main.go`
-- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
-- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد.
-- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: اتصال ناتس، فایل اعتبار | NATS connection, creds file, optional
+- وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه موج 0 مرز باس و هویت داخلی.
+- دامنه: سطح NATS و اتصال هر هویت.
+- قانون (Rule): Without BASEPROG_BUS_IDENTITY_DIR the bus is disabled and only HTTP serves; with it, the app mounts only the app identity bundle (platform, traffic, and the 12 services; never the admin-panel or consumer seed), every service plus platform and traffic loads its own NKey seed, connects over TLS with a pinned CA, and startup fails closed if the bundle is inexact, any identity is missing, or any connection fails. The panel likewise mounts only its admin-panel bundle and rejects any other seed. Anonymous connection is forbidden and plaintext is loopback-development only with an explicit override. Services never see *nats.Conn; they receive publish/subscribe/request closures bound to their own identity and edge-checked in main.
+- جای زندگی: `baseProg/cmd/server/bus.go`، `baseProg/internal/platform/busid/`
+- چرا و منبع: حکم دادگاه بررسی کل کد، نقص یکتای P0 مرز باس.
+- استثنا: فقط plaintext روی loopback با پرچم صریح توسعه.
+- تست و مدرک: تست منفی اتصال بی‌هویت و credential ثبت‌نشده روی NATS واقعی و plaintext غیر loopback.
+- اشتباه نیازمند اصلاح: ساخت credential و گواهی روی سرور واقعی عملیات مالک است.
+- کلیدواژه: اتصال ناتس، هویت داخلی، TLS باس | NATS connection, internal identity, bus TLS
 
-### LAW-BASEPROG-NATS-04 — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی
-- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: قرارداد مرکزی رویداد/بین‌سرویسی هنوز رجیستری ندارد؛ طراحی مصوب، ساخت لازم است.
-- دامنه: سطح NATS و subjectهای svc.v1 و رویدادها. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: در این بخش فقط سازوکار دیده می‌شود: publish با subject دلخواه سرویس، subscribe با subject دلخواه، و request بین‌سرویسی (مثال در کامنت: chart از `svc.v1.currency.*` می‌خواند). نام و شکل رویدادها (مثل `currency.symbol.price_changed.v1` و `chart.image.updated.v1`) در کد این بخش تعریف نشده و مال بخش سرویس‌هاست؛ این‌جا فقط ثابت است که هیچ registry/ACL مرکزی برای subjectها وجود ندارد.
-- جای زندگی: `baseProg/cmd/server/main.go`
-- چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
-- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد.
-- اشتباه نیازمند اصلاح: قرارداد مرکزی رویداد/بین‌سرویسی هنوز رجیستری ندارد؛ طراحی مصوب، ساخت لازم است.
-- کلیدواژه: رویداد، انتشار | event subject, publish, subscribe
+### LAW-BASEPROG-NATS-04 — رجیستری مرکزی رویداد و یال و ACL سمت سرور | central event and edge registry, server-side ACL
+- وضعیت: approved — تاریخ: 2026-12-31؛ موج 0 مرز باس، از draft به approved چون رجیستری و ACL ساخته و روی NATS واقعی تست شد.
+- دامنه: رویدادها و فراخوانی بین‌سرویسی و subjectهای admin و ترافیک.
+- قانون (Rule): Every publish, subscribe, and request subject lives in the central edge registry with direction, action, risk, and limit; the NATS server authorization block is generated from that registry and the public-key registry, default deny, with no wildcard except the request inbox. An endpoint or subject missing from the registry fails startup or is dropped, never served by drift.
+- جای زندگی: `baseProg/internal/platform/busid/edges.go`، `baseProg/cmd/busacl/`
+- چرا و منبع: حکم دادگاه بررسی کل کد و LAW-BASEPROG-INTERNAL-09 و INTERNAL-12.
+- استثنا: ندارد؛ یال تازه اول قانون و رجیستری و ACL و تست منفی.
+- تست و مدرک: تست منفی publish و subscribe بیرون ACL روی NATS واقعی محلی.
+- اشتباه نیازمند اصلاح: اعمال کانفیگ تولیدشده روی سرور واقعی عملیات مالک است.
+- کلیدواژه: رجیستری رویداد، نقشه یال، ACL سمت سرور | event registry, edge map, server-side ACL
 
 ## بخش AUTH
 
@@ -660,7 +661,7 @@
 ### LAW-BASEPROG-AUTH-07 — لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: لغو و چرخش کلید مصرف‌کننده در همه transportها.
-- قانون: لغو با `key_id` هش‌شده رکورد را `enabled=0` و `status=revoked` می‌کند و پاک نمی‌کند تا fallback ثابت زنده‌اش نکند؛ حل کلید در هر درخواست HTTP و هر درخواست NATS عمومی و داخلی از Redis خوانده می‌شود و هیچ کش یا نشست یا اتصال بازی تصمیم لغو را دور نمی‌زند، پس کلید لغوشده همان لحظه همه‌جا رد است. چرخش یعنی کلید تازه نسخه 2 با همان مالک و scope و plan و لغو فوری کلید قبلی در همان عمل. ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی از admin فقط با توکن admin روی باس (`X-Admin-Token` از env برابر `BASEPROG_ADMIN_TOKEN` در هر دو سمت، نبودش یعنی رد) و هویت اپراتور از credential پنل انجام و در audit ماندگار ثبت می‌شود؛ پاسخ admin هرگز مقدار کامل کلید را ندارد.
+- قانون: لغو با `key_id` هش‌شده رکورد را `enabled=0` و `status=revoked` می‌کند و پاک نمی‌کند تا fallback ثابت زنده‌اش نکند؛ حل کلید در هر درخواست HTTP و هر درخواست NATS عمومی و داخلی از Redis خوانده می‌شود و هیچ کش یا نشست یا اتصال بازی تصمیم لغو را دور نمی‌زند، پس کلید لغوشده همان لحظه همه‌جا رد است. چرخش یعنی کلید تازه نسخه 2 با همان مالک و scope و plan و لغو فوری کلید قبلی در همان عمل. ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی از admin فقط با envelope امضاشده هویت admin-panel و زمینه واگذاری اپراتور غیر readonly انجام و در audit ماندگار ثبت می‌شود؛ پاسخ admin هرگز مقدار کامل کلید را ندارد.
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/internal/core/transport/httpapi/auth.go`، `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go`
 - چرا و منبع: دستور مالک 2026-12-31 درباره هماهنگی نمایش و لغو کلیدها داخل admin.
 - استثنا: ندارد.
@@ -670,7 +671,7 @@
 
 ### LAW-BASEPROG-AUTH-08 — کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys
 - وضعیت: approved — تاریخ: 2026-12-31؛ موج 0 اصلاح حکم دادگاه بررسی کل کد.
-- دامنه: کلید legacy ثابت `API_KEYS`، کلید اپراتور پنل `ADMIN_API_KEYS` و توکن‌های `BASEPROG_ADMIN_TOKEN` و `BASEPROG_INTERNAL_TOKEN` در مثال تنظیم، سند، شروع سرویس و deploy.
+- دامنه: کلید legacy ثابت `API_KEYS` و کلید اپراتور پنل `ADMIN_API_KEYS` و رمزهای زیرساخت compose در مثال تنظیم، سند، شروع سرویس و deploy؛ توکن مشترک admin/internal حذف شده و ست‌کردنش شروع را رد می‌کند (LAW-BASEPROG-INTERNAL-12).
 - قانون (Rule): Example configuration and documentation must never carry a usable credential value; they show an empty value or a value-less placeholder only. Process startup and deploy must reject a retired sample value, a placeholder-looking value, and any of these credentials shorter than 32 characters, before serving or building. Required credentials for the deployed operation must be present and strong, so a deploy cannot report success while panel or admin operations are guaranteed to fail closed. No real secret value is written in the repository, law, or report; only its location and severity are recorded, and rotation of any credential that may have been seeded from a sample is an owner operation.
 - توضیح (Explanation): Copying an example file must not mint a full-scope legacy key or an operator key. The retired sample values are recognised by hash, not stored as values, and the minimum length rejects short operator-chosen values for these bootstrap credentials. Customer keys created at runtime keep their own law (AUTH-02, AUTH-05, AUTH-06); this law governs bootstrap and operator credentials.
 - جای زندگی: `baseProg/.env.example`، `baseprog-admin/.env.example`، `baseProg/internal/platform/apikeys/`، `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/auth.go`، هر دو `scripts/deploy.sh`
@@ -718,15 +719,15 @@
 ## بخش ADMIN
 
 ### LAW-BASEPROG-ADMIN-01 — مرز پنل با baseProg فقط NATS است
-- وضعیت: approved — تاریخ: 2026-12-31
-- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: `admin.*` فقط وقتی subscribe می‌شود که هم `BASEPROG_ENABLE_ADMIN_NATS=1` باشد هم `NATS_CREDS_FILE` غیرخالی؛ فعال‌کردن بدون creds فقط لاگ هشدار می‌دهد و هیچ subject ادمینی ثبت نمی‌شود. این دروازه فقط سمت سرور است؛ در این بخش هیچ ACL سمت NATS server و هیچ چک هویت فرستنده در handlerها نیست.
-- جای زندگی: `baseProg/cmd/server/main.go`
-- چرا و منبع: برگه منشی A؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
-- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد.
-- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: دروازه ادمین، اعتبار ناتس | admin gate, fail-closed admin
+- وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه موج 0 مرز باس و هویت داخلی.
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg.
+- قانون (Rule): The panel reaches baseProg only over the bus as the admin-panel identity. Admin subjects are subscribed by the platform identity only when the bus is configured with per-identity credentials; every admin message needs a signed delegation envelope from admin-panel with operator and role, the server ACL allows admin.* publish only to admin-panel, and agent control additionally requires a registered service/agent pair and the worker/all role. There is no enable flag and no shared token.
+- جای زندگی: `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/bus.go`
+- چرا و منبع: حکم دادگاه بررسی کل کد، نقص یکتای P0 مرز باس.
+- استثنا: ندارد.
+- تست و مدرک: تست منفی publish بیرون ACL و جعل اپراتور و ایجنت ناشناخته.
+- اشتباه نیازمند اصلاح: ساخت credential روی سرور واقعی عملیات مالک است.
+- کلیدواژه: مرز پنل، هویت داخلی پنل | panel boundary, panel internal identity
 
 ### LAW-BASEPROG-ADMIN-02 — دو فضای کلید جدا؛ کلید پنل با کلید مشتری قاطی نمی‌شود
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -850,20 +851,20 @@
 - کلیدواژه: شکل خطا، هدر خطا، بدنه خطا | nats error shapes
 
 ### LAW-BASEPROG-ADMIN-13 — subjectهای admin بسته پیش‌فرض‌اند و پنل باید هویت NATS خودش را داشته باشد
-- وضعیت: approved — تاریخ: 2026-12-31
-- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: از مقابله با کد baseProg: اشتراک‌های `admin.trigger/pause/resume`، `admin.keys.*` و `admin.config.get` فقط وقتی ثبت می‌شوند که هم `BASEPROG_ENABLE_ADMIN_NATS=1` و هم `NATS_CREDS_FILE` در پروسه baseProg باشند؛ کنترل ایجنت علاوه بر آن نیازمند نقش worker/all است و کلید و config روی هر نقشی بازند. اما خود پنل هیچ پشتیبانی از creds ندارد: اتصالش فقط `nats.Connect(NATS_URL, nats.Name("baseprog-admin"))` است، بدون UserCredentials و بدون TLS صریح. پس هویت لازم برای کار پنل امروز این است: شبکه‌ای که پنل به آن وصل است باید به subjectهای admin و svc برسد، ولی در کد هیچ ACL سمت سرور NATS تعریف نشده و هویت صدا‌زننده در handlerهای admin بررسی نمی‌شود؛ هر کلاینت دیگری روی همان باس، وقتی admin فعال است، همان قدرت پنل را دارد. این قانون وضعیت فعلی است، نه وضعیت مطلوب (نقص F-P0-02).
-- جای زندگی: `baseprog-admin/cmd/admin/main.go`، `baseProg/cmd/server/main.go`
-- چرا و منبع: برگه منشی F؛ حکم نهایی در A+F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
-- استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد. پیشنهادی: با admin خاموش، ساخت کلید از پنل timeout شود و پنل آن را روشن گزارش کند؛ با creds اشتباه پنل وصل نشود.
-- اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
-- کلیدواژه: هویت NATS، بسته پیش‌فرض ادمین، اعتبارنامه
+- وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه موج 0 مرز باس و هویت داخلی.
+- دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg.
+- قانون (Rule): The panel connects only as the admin-panel NKey identity over TLS; admin.* and internal endpoints are default-deny in the generated server ACL for every other identity, and the platform additionally verifies the signed delegation envelope, operator, and role on every admin message. A readonly operator is rejected for every write on the server side, not only in the page.
+- جای زندگی: `baseprog-admin/cmd/admin/main.go`، `baseprog-admin/internal/admin/bus.go`، `baseProg/cmd/server/main.go`
+- چرا و منبع: حکم دادگاه بررسی کل کد، نقص F2-P0-04.
+- استثنا: ندارد.
+- تست و مدرک: تست منفی هویت اشتباه و بی‌هویت و readonly روی admin و endpoint داخلی.
+- اشتباه نیازمند اصلاح: ساخت credential روی سرور واقعی عملیات مالک است.
+- کلیدواژه: هویت NATS پنل، هویت داخلی، بسته پیش‌فرض ادمین | panel NATS identity, internal identity, default-deny admin
 
 ### LAW-BASEPROG-ADMIN-14 — عملیات ادمین audit log ماندگار با هویت اپراتور دارد
 - وضعیت: approved — تاریخ: 2026-12-31؛ اصلاحیه چرخه مهاجرت کلید: audit ساخته شد.
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg.
-- قانون: هر عمل نوشتنی admin (ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی کلید، trigger و pause و resume ایجنت، خواندن config و نوشتن نماد از پنل) پیش از اجرا و پس از نتیجه در جریان ماندگار Redis با کلید `admin:audit` ثبت می‌شود: زمان و هویت اپراتور (از credential پنل `ADMIN_API_KEYS` با قالب `key:operator`، نه از بدنه) و عمل و هدف با شناسه هش‌شده و نتیجه؛ کلید خام هرگز در audit نیست. اگر ثبت audit پیش از عمل شکست بخورد عمل انجام نمی‌شود و شکست audit پس از عمل خطا گزارش می‌شود، نه موفقیت. نوشتن نماد و هر نوشتن داخلی بدون هویت اپراتور (`X-Operator-Id`) اصلاً انجام نمی‌شود و خواندن config هم بدون هویت اپراتور و audit پیش و پس پاسخ نمی‌گیرد. هویت اپراتور روی باس با توکن admin قانون AUTH-07 محافظت می‌شود و ACL سمت سرور NATS کار باز P0 جداست.
+- قانون: هر عمل نوشتنی admin (ساخت و لغو و چرخش و مهاجرت و بستن مسیر قدیمی کلید، trigger و pause و resume ایجنت، خواندن config و نوشتن نماد از پنل) پیش از اجرا و پس از نتیجه در جریان ماندگار Redis با کلید `admin:audit` ثبت می‌شود: زمان و هویت اپراتور (از credential پنل `ADMIN_API_KEYS` با قالب `key:operator`، نه از بدنه) و عمل و هدف با شناسه هش‌شده و نتیجه؛ کلید خام هرگز در audit نیست. اگر ثبت audit پیش از عمل شکست بخورد عمل انجام نمی‌شود و شکست audit پس از عمل خطا گزارش می‌شود، نه موفقیت. نوشتن نماد و هر نوشتن داخلی بدون زمینه واگذاری امضاشده اپراتور اصلاً انجام نمی‌شود و خواندن config هم بدون آن و audit پیش و پس پاسخ نمی‌گیرد. هویت اپراتور روی باس فقط داخل envelope امضاشده هویت admin-panel می‌آید و ACL سمت سرور admin.* را فقط به همان هویت می‌دهد (LAW-BASEPROG-INTERNAL-12)؛ حذف نماد و rollup واقعی دلیل اجباری دارند و rollup سقف پیش‌فرض دارد.
 - جای زندگی: `baseProg/internal/platform/apikeys/store.go`، `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/auth.go`
 - چرا و منبع: نقص F-P1-03 برگه F و دستور مالک چرخه مهاجرت کلید.
 - استثنا: خواندن فهرست کلید و probe وضعیت audit نمی‌شود.
@@ -1084,6 +1085,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 0 مرز باس (Rule): Mongo, Dragonfly, and Elasticsearch run only on the private internal infra network with required authentication secrets and no published host ports; NATS runs only on the bus network with TLS and generated per-identity ACL and publishes only on loopback locally; the app mounts only the app identity bundle read-only (LAW-BASEPROG-INTERNAL-12).
 - کلیدواژه: کامپوز، فقط لوکال‌هاست | compose, localhost bind, resource limit
 
 ### LAW-BASEPROG-DEPLOY-03 — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند
@@ -1095,6 +1097,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 0 مرز باس (Rule): The production override never joins another project's shared network. The app joins only the dedicated external baseprog_bus network (TLS bus endpoint and named identities) and baseprog_edge (reverse proxy for CDN), plus private infra for Mongo/Dragonfly; Elasticsearch is not started. Creating the networks, credentials, certificates, and bus server on the real server is an explicit owner operation and publication stays closed until proven there.
 - کلیدواژه: سرور مشترک، ناتس مشترک | shared server, shared NATS
 
 ### LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build
@@ -1106,7 +1109,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: اعتبارسنج deploy با env جعلی نمونه و کوتاه و placeholder رد و با تنظیم کامل قوی قبول شد (موج 0).
 - اشتباه نیازمند اصلاح: health check و rollback بعد از up کار موج deploy جداست (F2-P1-02).
-- اصلاحیه موج 0 (Rule): Before packing, transferring, or building, each deploy validates the server's existing .env on the server without printing values: required credentials must be present, at least 32 characters, and not sample/placeholder values, and mandatory operation settings must be set (LAW-BASEPROG-AUTH-08). A failed check aborts the deploy; the .env is still never synced or written by the script.
+- اصلاحیه موج 0 (Rule): Before packing, transferring, or building, each deploy validates the server's existing .env on the server without printing values: required credentials must be present, at least 32 characters, and not sample/placeholder values, and mandatory operation settings must be set (LAW-BASEPROG-AUTH-08); the bus URL must be tls:// without embedded credentials, the exact owned identity bundle must exist on the server with no unexpected seed and no group/world-accessible seed, and removed shared tokens and the plaintext override must be absent (LAW-BASEPROG-INTERNAL-12). A failed check aborts the deploy; the .env is still never synced or written by the script.
 - کلیدواژه: دیپلوی، دست‌نخوردن راز، تنظیم اجباری | deploy, never sync env, required configuration
 
 ### LAW-BASEPROG-DEPLOY-05 — secret از git و docker و tar بیرون است
@@ -3430,7 +3433,7 @@
 - کلیدواژه: جداسازی مسیر داخلی و بیرونی، فضای نام داخلی، endpoint داخلی برای بیرونی ممنوع | internal external separation, internal namespace, internal endpoint not for consumers
 
 ### LAW-BASEPROG-INTERNAL-03 — هویت داخلی واقعی با creds هر سرویس و ACL سمت سرور؛ پرچم Internal و ادعای بدنه هویت نیست
-- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار — ممنوعیت اعتماد به باس بی‌هویت از همین حالا حاکم است، ولی در کد امروز یک اتصال مشترک بی‌هویت برای همه سرویس‌هاست و ACL سمت سرور وجود ندارد. فاصله کد با قانون و کار ساخت در بخش 7 با اولویت P0 آمده.
+- وضعیت: approved — تاریخ: 2026-12-31؛ وضعیت دوگانه دادگاه تخصصی: approved در هنجار و draft در سازوکار — ممنوعیت اعتماد به باس بی‌هویت از همین حالا حاکم است، ولی در کد امروز یک اتصال مشترک بی‌هویت برای همه سرویس‌هاست و ACL سمت سرور وجود ندارد. اصلاحیه موج 0: سازوکار در LAW-BASEPROG-INTERNAL-12 ساخته و روی NATS واقعی تست شد؛ ساخت credential سرور واقعی عملیات مالک است.
 - دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: هر سرویس داخلی credential خودش را دارد (creds جدا به‌ازای هر سرویس) و هویتش فقط از همان credential می‌آید؛ هیچ فیلد هویتی در بدنه درخواست یا رویداد اعتماد نمی‌شود و پرچم `Internal` فقط نشانه طبقه‌بندی endpoint است، نه هویت و نه اجازه. سرور NATS با ACL سمت سرور، برای هر هویت فقط publish و subscribe و request روی subjectهای نقشه یال‌ها را اجازه می‌دهد و بقیه را رد می‌کند؛ اتصال بی‌هویت (anonymous) روی باس تولید ممنوع است. این قانون نقص P0 باس بدون هویت را می‌بندد: رسیدن به باس دیگر معادل رسیدن به همه endpointها نیست. تا ساخته‌شدن آن، باس فقط شبکه داخلی مورد اعتماد فرض می‌شود، هیچ مصرف‌کننده بیرونی روی آن نمی‌نشیند و این وضعیت در هر سند و فروش صریح گفته می‌شود، نه پنهان.
 - جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
@@ -3463,14 +3466,14 @@
 - کلیدواژه: انتساب مصرف زنجیره، دور زدن سهمیه ممنوع، مصرف پلتفرم | chain attribution, no quota bypass, platform bucket, counted once
 
 ### LAW-BASEPROG-INTERNAL-06 — هویت پروژه در زنجیره با زمینه واگذاری امضاشده حفظ می‌شود، بدون دادن credential پروژه
-- وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — چنین زمینه‌ای در کد امروز نیست و handler باس اصلا context هویتی نمی‌گیرد. برنامه ساخت در بخش 7: قالب زمینه و امضا و راستی‌آزمایی در transport، تست جعل و انقضا و استفاده دوباره، و سابقه حسابرسی زنجیره. تا ساخته‌شدن آن، هیچ کسر حسابی از زنجیره داخلی انجام نمی‌شود و مصرف فقط در سطل داخلی یا پلتفرم دیده می‌شود.
+- وضعیت: approved — تاریخ: 2026-12-31؛ موج 0 مرز باس: زمینه واگذاری امضاشده در envelope باس ساخته شد (هویت، اپراتور، نقش، دامنه، انقضا، nonce و replay-check) و جعل و انقضا و استفاده دوباره تست منفی دارد (LAW-BASEPROG-INTERNAL-12).
 - دامنه: ارتباط داخلی سرویس‌های baseprog با یکدیگر و مرز آن با مصرف‌کننده بیرونی. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: هویت پروژه و instance آغازگر در طول زنجیره داخلی حفظ و قابل حسابرسی است، ولی credential خود پروژه هرگز به سرویس‌های داخلی داده یا فوروارد نمی‌شود. حلقه ورودی پس از احراز هویت از credential، یک زمینه واگذاری محدود می‌سازد: شناسه یکتای درخواست و زنجیره، پروژه و instance آغازگر، دامنه اجازه، سقف مصرف و زمان انقضا، با امضای همان حلقه ورودی. هر حلقه بعدی زمینه را راستی‌آزمایی می‌کند، فقط در همان دامنه و تا همان سقف کار می‌کند و در سابقه حسابرسی، هویت سرویس خودش و شناسه زنجیره و آغازگر را ثبت می‌کند. زمینه جعلی، منقضی یا بیرون از دامنه یعنی رد درخواست. سرویس داخلی نمی‌تواند از زمینه یک زنجیره برای درخواست دیگری یا پروژه دیگری استفاده کند.
 - جای زندگی: `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go` — باس و ثبت سرویس‌ها؛ هویت و ACL هر سرویس هنوز ساخته نشده
 - چرا و منبع: دادگاه تخصصی ارتباط داخلی؛ حکم نهایی در دادگاه تخصصی ارتباط داخلی و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
-- اشتباه نیازمند اصلاح: draft — چنین زمینه‌ای در کد امروز نیست و handler باس اصلا context هویتی نمی‌گیرد. برنامه ساخت در بخش 7: قالب زمینه و امضا و راستی‌آزمایی در transport، تست جعل و انقضا و استفاده دوباره، و سابقه حسابرسی زنجیره. تا ساخته‌شدن آن، هیچ کسر حسابی از زنجیره داخلی انجام نمی‌شود و مصرف فقط در سطل داخلی یا پلتفرم دیده می‌شود.
+- تست و مدرک: تست منفی جعل اپراتور و replay و انقضای envelope در busid و پنل و natsapi.
+- اشتباه نیازمند اصلاح: اعمال زمینه در گیرنده‌های بیرون این مخزن فرض نمی‌شود و در رجیستری انتشار pending است.
 - کلیدواژه: زمینه واگذاری امضاشده، حفظ هویت در زنجیره، حسابرسی زنجیره | signed delegation context, origin identity propagation, chain audit, no credential forwarding
 
 ### LAW-BASEPROG-INTERNAL-07 — خطا و تازگی در زنجیره: عدد حدسی ممنوع، خطا طبق قرارداد، مسیر پولی fail-closed
@@ -3729,6 +3732,19 @@
 - تست و مدرک: دو مستاجر خواندن و نوشتن و حذف متقاطع نتوانند؛ سرویس به داده سرویس دیگر نرسد؛ restore روی کپی ساختگی ثابت شود.
 - اشتباه نیازمند اصلاح: credential مشترک و نبود نقش جدا و backup اثبات‌نشده، طبق حکم دادگاه.
 - کلیدواژه: معادل جدایی مستاجر، نقش دیتابیس | tenant isolation equivalent, database roles
+
+### LAW-BASEPROG-INTERNAL-12 — هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation
+- وضعیت: approved — تاریخ: 2026-12-31؛ موج 0 اصلاح حکم دادگاه بررسی کل کد، دسته مرز باس و هویت داخلی.
+- دامنه: باس NATS و شبکه مشترک و هر دستور داخلی و admin و رویداد و قرارداد ترافیک baseprog و baseprog-admin.
+- قانون (Rule): Every bus actor has its own credential and no shared token exists. Each service (currency, news, movies, music, jokes, fortune, weather, dictionary, translation, telegram, cdn, chart), the platform core, the traffic sender, the admin panel, and each named consumer project (today creatorbot) connects with its own NKey seed from its own split identity bundle (app bundle for platform/traffic/services, admin-panel bundle only for the panel, consumer bundle only for the consumer; mounting another bundle or the provisioning root fails closed); an agent never connects directly and acts only as a named sub-identity of its owning service, so an agent of one service can never publish or subscribe as another service. Anonymous connection is forbidden and the bus connection is TLS with a pinned CA; plaintext is allowed only on an explicit loopback development override. The NATS server enforces a generated per-identity ACL: publish and subscribe are allowed only on the registered edge map, default deny, no all-to-all and no wildcard except the request inbox. Identity comes only from the credential: every svc.v1, internal, admin, event, and traffic message carries a signed envelope (identity, subject, timestamp, nonce, body hash, expiry, and for operator commands the operator and admin/readonly role and scope equal to the subject as a signed delegation context) verified against the public-key registry with per-recipient replay rejection; the named consumer on a public endpoint additionally presents its API key, scope, quota, and traffic attribution, so neither credential alone bypasses the other; an identity field in the body of an effectful command is rejected, never trusted, and a forged operator, event, ack, or reserve is rejected. The shared admin and internal tokens are removed. Mongo, Dragonfly, and Elasticsearch run only on the private infrastructure network with authentication from required secrets, never on the shared bus network; the shared network carries only the TLS bus endpoint and the identities named in the edge map. Provisioning real credentials, certificates, and the dedicated bus network on the production server is an explicit owner operation; until it is done and proven there, publication on the shared bus and shared network stays closed and is never assumed applied.
+- توضیح (Explanation): Core NATS does not tell a subscriber who published a message, so server ACL alone cannot stop a forged operator claim from an identity that may publish; the signed envelope binds the claim to the credential, and the ACL stops an identity from reaching subjects outside its edges at all. The edge registry in code is the single source for direction, action, risk, and limit of every internal edge and generates the server ACL, so law, code, and server configuration cannot drift apart silently.
+- نقشه یال‌ها (جهت و عمل و ریسک و سقف؛ فهرست کامل و هنجاری در رجیستری کد است): admin-panel به platform روی admin.trigger و admin.pause و admin.resume (publish دستور ایجنت، ریسک بالا، سقف بدنه 64KiB و مهلت واگذاری 60 ثانیه و audit پیش و پس)؛ admin-panel به platform روی admin.keys.* و admin.config.get (request، ریسک بالا، سقف بدنه 64KiB و timeout برابر 4 ثانیه و audit)؛ admin-panel به currency روی endpointهای داخلی و نماد و probeها و به chart روی stats و invalidate (request با scope برابر subject، ریسک بالا برای نوشتن و متوسط برای خواندن، سقف بدنه 1MiB و نوشتن فقط با نقش admin و audit و دلیل حذف و rollup)؛ chart به currency روی svc.v1.currency.symbol و svc.v1.currency.history (request خواندنی، ریسک متوسط، timeout صدا‌زننده و بدون سهمیه مشتری)؛ currency به telegram و chart و admin-panel و creatorbot روی currency.symbol.price_changed.v1 (publish رویداد، ریسک متوسط، امضای فرستنده و replay-check گیرنده)؛ هر سرویس فقط رویداد updated خودش و currency فقط internal.currency.raw.* و currency.provider.status_changed.v1 و chart فقط chart.image.updated.v1 (publish، ریسک متوسط تا بالا برای خام داخلی، خواننده خام فقط currency و admin-panel)؛ traffic به creatorbot روی traffic.v1.usage.report و reserve و settle و release (request، ریسک بالا چون پول و موجودی، سقف بدنه 64KiB و timeout برابر 5 ثانیه و پاسخ ack هم باید امضاشده از creatorbot باشد)؛ creatorbot به سرویس‌ها فقط روی endpointهای عمومی svc.v1 و رویدادهای مصرف‌کننده (request امضاشده و subscribe، ریسک متوسط، علاوه بر credential همان کلید API و scope و سهمیه و ترافیک مشتری)؛ هر سرویس فقط subscribe endpointهای خودش و $SRV خودش و پاسخ inbox (ریسک متوسط). یال آینده music به stt تا ساخته‌شدن stt در ACL نیست و هویت ندارد.
+- جای زندگی: `baseProg/internal/platform/busid/` (رجیستری یال و امضا و ACL)، `baseProg/internal/core/transport/natsapi/server.go`، `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/` و compose و deploy هر دو ماژول.
+- چرا و منبع: حکم دادگاه بررسی کل کد، نقص یکتای P0 مرز اعتماد باس و شبکه و هویت داخلی (A2-P0-01 و B2-P0-01 و F2-P0-01 و F2-P0-04 و A2-P1-09) و LAW-BASEPROG-INTERNAL-03 و INTERNAL-04 و INTERNAL-06.
+- استثنا: فقط plaintext روی loopback با پرچم صریح توسعه؛ روی شبکه و سرور مشترک هیچ استثنایی نیست و توکن مشترک برنمی‌گردد.
+- تست و مدرک: تست منفی روی NATS واقعی محلی: کلاینت بی‌هویت، credential سرویس دیگر، جعل رویداد و ack و اپراتور در بدنه، replay، و publish و subscribe بیرون ACL رد شوند؛ skip سبز حساب نمی‌شود.
+- اشتباه نیازمند اصلاح: ساخت credential و گواهی و شبکه اختصاصی باس روی سرور واقعی و چرخش هر توکن مشترک قبلی عملیات مالک است و از این مخزن اثبات نمی‌شود؛ تا اثبات آنجا انتشار روی باس و شبکه مشترک بسته می‌ماند.
+- کلیدواژه: هویت داخلی، هویت هر سرویس، ACL سمت سرور، زمینه واگذاری امضاشده، جعل اپراتور، اتصال بی‌هویت ممنوع | internal identity, per-service identity, server-side ACL, signed delegation context, operator forgery, anonymous connection forbidden
 
 ### LAW-BASEPROG-ADMIN-19 — نشست امن و دامنه پنل عملیات سطح بالاتر
 - وضعیت: approved — تاریخ: 2026-12-31

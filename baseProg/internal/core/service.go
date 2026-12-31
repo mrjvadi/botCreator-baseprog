@@ -26,11 +26,10 @@ type Endpoint struct {
 	// no /<version>/<service>/<name> route, so an API-key holder can
 	// never reach it.
 	//
-	// That split is the trust boundary this platform already has, not a
-	// new one: the HTTP gateway is where customer API keys live, while
-	// NATS has no auth at all and network access to it is already treated
-	// as equivalent to admin access (see ARCHITECTURE.md). So "admin and
-	// internal services only" is exactly "NATS only".
+	// On NATS the endpoint additionally requires a signed
+	// admin-panel delegation scoped to its subject and the server
+	// ACL only lets that identity publish it
+	// (LAW-BASEPROG-INTERNAL-12); network reach alone grants nothing.
 	//
 	// Used for endpoints that necessarily expose raw provider keys (which
 	// are provider-prefixed, e.g. wallex_btctmn, and so name the upstream
@@ -40,7 +39,7 @@ type Endpoint struct {
 
 	// Write marks an internal endpoint that mutates state (symbol
 	// create/update/delete, chart invalidate). The NATS transport
-	// refuses it without an operator identity (X-Operator-Id) and a
+	// refuses it without a signed admin operator delegation and a
 	// durable audit entry before and after the handler runs
 	// (LAW-BASEPROG-ADMIN-14): no operator or no audit, no write.
 	Write bool

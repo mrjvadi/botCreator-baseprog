@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 370
-- قانون: 356
+- گره: 371
+- قانون: 357
 - اسکیل: 11
-- یال: 1121
+- یال: 1124
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
@@ -78,7 +78,7 @@
 - `LAW-BASEPROG-NATS-01` (law) — الگوی subject و نسخه
 - `LAW-BASEPROG-NATS-02` (law) — دسترسی NATS فقط اعتماد داخلی است؛ هویت هرگز از بدنه خوانده نمی‌شود
 - `LAW-BASEPROG-NATS-03` (law) — اتصال NATS اختیاری و هویت آن از فایل creds
-- `LAW-BASEPROG-NATS-04` (law) — رویدادها و فراخوانی بین‌سرویسی هم روی همان bus بدون قرارداد مرکزی
+- `LAW-BASEPROG-NATS-04` (law) — رجیستری مرکزی رویداد و یال و ACL سمت سرور | central event and edge registry, server-side ACL
 - `LAW-BASEPROG-AUTH-01` (law) — credential فقط در هدر و پاسخ 401 یکسان
 - `LAW-BASEPROG-AUTH-02` (law) — scope و مالک و plan معتبر هر کلید؛ plan ناشناخته رد می‌شود
 - `LAW-BASEPROG-AUTH-03` (law) — کلید خام هرگز ذخیره/فهرست/لاگ نمی‌شود؛ شناسه هش SHA-256 است
@@ -359,6 +359,7 @@
 - `LAW-BASEPROG-USE-12` (law) — تقدم قانون عمومی و گذار زبان قانون
 - `LAW-BASEPROG-USE-13` (law) — رجیستری اتصال خارجی و استثنای امضای قالب‌دار
 - `LAW-BASEPROG-INTERNAL-11` (law) — معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL
+- `LAW-BASEPROG-INTERNAL-12` (law) — هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation
 - `LAW-BASEPROG-ADMIN-19` (law) — نشست امن و دامنه پنل عملیات سطح بالاتر
 - `LAW-BASEPROG-NEWS-22` (law) — ماتریس اجرای مجوز بازنشر خبر
 - `LAW-BASEPROG-CURRENCY-32` (law) — تازه‌سازی ظاهری گیت پول را دور نمی‌زند

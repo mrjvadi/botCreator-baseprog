@@ -1,17 +1,18 @@
-# Production override — join the same external network baseProg's own
-# "app" service joins (see baseProg's docker-compose.server.yml), so this
-# binary can reach NATS by the production container name instead of a
-# host-mapped port. Apply with:
-#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d
+# Production override (LAW-BASEPROG-INTERNAL-12): the panel joins
+# only the dedicated external bus network (TLS NATS endpoint), never
+# another project's shared network. Creating that network and the
+# credentials on the real server is an explicit owner operation.
 services:
   admin:
-    networks:
-      - default
-      - antispam_shared
+    networks: [default, bus]
     environment:
-      NATS_URL: "nats://antispam-nats-1:4222"
+      NATS_URL: "${NATS_URL:?NATS_URL (tls://...) is required}"
+      BASEPROG_BUS_IDENTITY_DIR: "/run/bus-identities"
+      BASEPROG_BUS_TLS_CA_FILE: "/run/bus-identities/ca.pem"
+    volumes:
+      - ${BASEPROG_BUS_IDENTITY_DIR_HOST:?BASEPROG_BUS_IDENTITY_DIR_HOST is required}:/run/bus-identities:ro
 
 networks:
-  antispam_shared:
+  bus:
     external: true
-    name: antispam_default
+    name: baseprog_bus

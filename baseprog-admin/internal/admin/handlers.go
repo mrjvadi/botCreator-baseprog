@@ -41,7 +41,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			writeJSONError(w, http.StatusBadRequest, "?service= is required")
 			return
 		}
-		cfg, err := client.GetConfig(operatorFromContext(r.Context()), service)
+		cfg, err := client.GetConfig(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), service)
 		if err != nil {
 			writeJSONError(w, http.StatusBadGateway, err.Error())
 			return
@@ -56,7 +56,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 	mux.Handle("/api/currency/symbols", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			list, err := client.ListSymbols(operatorFromContext(r.Context()))
+			list, err := client.ListSymbols(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()))
 			if err != nil {
 				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
@@ -68,7 +68,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				writeJSONError(w, http.StatusBadRequest, "invalid symbol record")
 				return
 			}
-			if err := client.CreateSymbol(operatorFromContext(r.Context()), rec); err != nil {
+			if err := client.CreateSymbol(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), rec); err != nil {
 				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
@@ -88,7 +88,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				writeJSONError(w, http.StatusBadRequest, "?symbol= is required")
 				return
 			}
-			rec, err := client.GetSymbol(operatorFromContext(r.Context()), symbol)
+			rec, err := client.GetSymbol(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), symbol)
 			if err != nil {
 				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
@@ -100,7 +100,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				writeJSONError(w, http.StatusBadRequest, "invalid symbol record")
 				return
 			}
-			if err := client.UpdateSymbol(operatorFromContext(r.Context()), rec); err != nil {
+			if err := client.UpdateSymbol(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), rec); err != nil {
 				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
@@ -111,7 +111,15 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				writeJSONError(w, http.StatusBadRequest, "?symbol= is required")
 				return
 			}
-			if err := client.DeleteSymbol(operatorFromContext(r.Context()), symbol); err != nil {
+			var delBody struct {
+				Reason string `json:"reason"`
+			}
+			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&delBody)
+			if delBody.Reason == "" {
+				writeJSONError(w, http.StatusBadRequest, "delete reason is required")
+				return
+			}
+			if err := client.DeleteSymbol(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), symbol, delBody.Reason); err != nil {
 				writeJSONError(w, http.StatusBadGateway, err.Error())
 				return
 			}
@@ -128,6 +136,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 	keysHandler := func(action string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			op := operatorFromContext(r.Context())
+			role := operatorRoleFromContext(r.Context())
 			decode := func() (KeyRequest, bool) {
 				var req KeyRequest
 				r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -140,7 +149,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			switch action {
 			case "list":
 				if r.Method == http.MethodGet {
-					recs, legacyClosed, err := client.ListKeys(op)
+					recs, legacyClosed, err := client.ListKeys(op, role)
 					if err != nil {
 						writeJSONError(w, http.StatusBadGateway, err.Error())
 						return
@@ -157,7 +166,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 						writeJSONError(w, http.StatusBadRequest, "key, owner, plan and scopes are required")
 						return
 					}
-					rec, err := client.CreateKey(op, req)
+					rec, err := client.CreateKey(op, role, req)
 					if err != nil {
 						writeJSONError(w, http.StatusBadGateway, err.Error())
 						return
@@ -172,7 +181,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 						writeJSONError(w, http.StatusBadRequest, "?key_id= is required")
 						return
 					}
-					rec, err := client.RevokeKey(op, keyID)
+					rec, err := client.RevokeKey(op, role, keyID)
 					if err != nil {
 						writeJSONError(w, http.StatusBadGateway, err.Error())
 						return
@@ -193,9 +202,9 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				var rec KeyRecord
 				var err error
 				if action == "rotate" {
-					rec, err = client.RotateKey(op, req)
+					rec, err = client.RotateKey(op, role, req)
 				} else {
-					rec, err = client.MigrateKey(op, req)
+					rec, err = client.MigrateKey(op, role, req)
 				}
 				if err != nil {
 					writeJSONError(w, http.StatusBadGateway, err.Error())
@@ -207,7 +216,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 					writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 					return
 				}
-				closed, err := client.CloseLegacy(op)
+				closed, err := client.CloseLegacy(op, role)
 				if err != nil {
 					writeJSONError(w, http.StatusBadGateway, err.Error())
 					return
@@ -261,7 +270,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 // fire-and-forget-publish shape behind /api/trigger, /api/pause, and
 // /api/resume — they differ only in which Client method they call and
 // what past-tense verb they report back.
-func agentControlHandler(verb string, apply func(operator, service, agent string) error) http.Handler {
+func agentControlHandler(verb string, apply func(operator, role, service, agent string) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
@@ -273,7 +282,7 @@ func agentControlHandler(verb string, apply func(operator, service, agent string
 			writeJSONError(w, http.StatusBadRequest, "body must be {service, agent}")
 			return
 		}
-		if err := apply(operatorFromContext(r.Context()), body.Service, body.Agent); err != nil {
+		if err := apply(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent); err != nil {
 			writeJSONError(w, http.StatusBadGateway, "publish failed: "+err.Error())
 			return
 		}

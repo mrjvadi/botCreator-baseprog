@@ -15,7 +15,7 @@ export NATS_URL=nats://127.0.0.1:4422
 nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}' --server $NATS_URL
 ```
 
-بدون auth، subject: `svc.v1.weather.{endpoint}`. **بدون ایجنت** — یعنی
+با هویت باس و کلید API، subject: `svc.v1.weather.{endpoint}`. **بدون ایجنت** — یعنی
 هیچ رویدادی هم منتشر نمی‌شه (فقط request-reply، نه pub/sub).
 
 ## Endpoint ها

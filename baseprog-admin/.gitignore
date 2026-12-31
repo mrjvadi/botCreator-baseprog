@@ -5,3 +5,6 @@
 *.out
 .DS_Store
 /.claude/
+
+bus-secrets/
+*.seed

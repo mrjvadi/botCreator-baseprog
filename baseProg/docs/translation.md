@@ -17,8 +17,8 @@ export NATS_URL=nats://127.0.0.1:4422
 nats request svc.v1.translation.translate '{"text":"Hello","target":"fa"}' --server $NATS_URL
 ```
 
-بدون auth، subject: `svc.v1.translation.{endpoint}`. توجه: چون NATS
-بدون auth است، متنی که روی این subject می‌فرستی هر سرویس داخلی دیگه‌ای
+با هویت باس و کلید API، subject: `svc.v1.translation.{endpoint}`. توجه: چون NATS
+با ACL سمت سرور بسته است، متنی که روی این subject می‌فرستی فقط سرویس مقصد می‌بیند و هیچ سرویس داخلی دیگری
 که به همون NATS وصله می‌تونه (اگه گوش بده) ببینه — این سرویس فقط از متن
 در برابر لاگ/کش/رویداد محافظت می‌کنه، نه در برابر شبکه‌ی داخلی خودتون.
 

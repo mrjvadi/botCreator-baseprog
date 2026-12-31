@@ -14,7 +14,7 @@ export NATS_URL=nats://127.0.0.1:4422
 nats request svc.v1.fortune.hafez '{}' --server $NATS_URL
 ```
 
-بدون auth، subject: `svc.v1.fortune.{endpoint}`.
+با هویت باس و کلید API، subject: `svc.v1.fortune.{endpoint}`.
 
 ## Endpoint ها
 

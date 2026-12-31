@@ -981,14 +981,26 @@ func (s *Service) historyRollup(ctx context.Context, req []byte) ([]byte, error)
 		DryRun     *bool       `json:"dry_run"`
 		Status     bool        `json:"status"`
 		MaxBuckets flexibleInt `json:"max_buckets"`
+		Reason     string      `json:"reason"`
 	}
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
 			return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.MaxBuckets < 0 {
-		return nil, fmt.Errorf("%w: \"max_buckets\" must be non-negative", core.ErrBadRequest)
+	// Bounded by default (LAW-BASEPROG-INTERNAL-12): an omitted cap
+	// is the default cap, never unlimited, and a real (non-dry) run
+	// requires a reason recorded with the operator audit.
+	const defaultMaxBuckets = 10000
+	const hardMaxBuckets = 100000
+	if body.MaxBuckets < 0 || body.MaxBuckets > hardMaxBuckets {
+		return nil, fmt.Errorf("%w: \"max_buckets\" must be between 0 and %d", core.ErrBadRequest, hardMaxBuckets)
+	}
+	if body.MaxBuckets == 0 {
+		body.MaxBuckets = defaultMaxBuckets
+	}
+	if body.DryRun != nil && !*body.DryRun && body.Reason == "" {
+		return nil, fmt.Errorf("%w: a real rollup requires \"reason\"", core.ErrBadRequest)
 	}
 	if body.Status {
 		return json.Marshal(map[string]any{"report": s.rollup.snapshot()})

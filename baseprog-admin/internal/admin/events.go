@@ -53,9 +53,28 @@ const maxPreview = 240
 type Hub struct {
 	mu   sync.Mutex
 	subs map[chan liveEvent]struct{}
+	bus  *BusIdentity
 }
 
-func NewHub() *Hub { return &Hub{subs: make(map[chan liveEvent]struct{})} }
+func NewHub(bus *BusIdentity) *Hub {
+	return &Hub{subs: make(map[chan liveEvent]struct{}), bus: bus}
+}
+
+// eventPublishers is the only identity allowed to publish each
+// feed subject; a forged or unsigned event is dropped, never shown
+// as platform state (LAW-BASEPROG-INTERNAL-12).
+var eventPublishers = map[string]string{
+	"internal.currency.raw.updated":          "currency",
+	"internal.currency.raw.quote.updated.v1": "currency",
+	"currency.symbol.price_changed.v1":       "currency",
+	"currency.provider.status_changed.v1":    "currency",
+	"events.news.updated":                    "news",
+	"events.movies.updated":                  "movies",
+	"events.music.updated":                   "music",
+	"events.jokes.updated":                   "jokes",
+	"events.fortune.updated":                 "fortune",
+	"events.dictionary.updated":              "dictionary",
+}
 
 // Subscribe registers nc's handlers for every known event subject and
 // starts fanning them into the hub. Call once at startup.
@@ -63,6 +82,10 @@ func (h *Hub) Subscribe(nc *nats.Conn) error {
 	for _, subject := range eventSubjects {
 		subject := subject
 		if _, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			sender, err := h.bus.verify(m, subject)
+			if err != nil || sender != eventPublishers[subject] {
+				return // forged or unsigned event: never displayed
+			}
 			h.broadcast(liveEvent{
 				Subject:   subject,
 				Time:      time.Now().UTC(),

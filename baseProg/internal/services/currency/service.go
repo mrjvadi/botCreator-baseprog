@@ -293,7 +293,7 @@ func (s *Service) Endpoints() []core.Endpoint {
 		{Name: "item", Handler: s.item, Internal: true},
 		{Name: "keys", Handler: s.keys, Internal: true},
 		{Name: "history-raw", Handler: s.historyRaw, Internal: true},
-		{Name: "history-rollup", Handler: s.historyRollup, Internal: true},
+		{Name: "history-rollup", Handler: s.historyRollup, Internal: true, Write: true},
 
 		// Ops views that exist precisely to show source identity.
 		{Name: "providers", Handler: s.providers, Internal: true},

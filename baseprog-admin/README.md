@@ -15,8 +15,8 @@ deployment that shares a NATS server with it and just work.
 ## Running it
 
 ```
-cp .env.example .env   # then set NATS_URL, ADMIN_API_KEYS (32+ random chars per key),
-                       # BASEPROG_ADMIN_TOKEN and BASEPROG_INTERNAL_TOKEN (required, 32+)
+cp .env.example .env   # then set NATS_URL (tls://...), ADMIN_API_KEYS (32+ random
+                       # chars per key), BASEPROG_BUS_IDENTITY_DIR (admin-panel seed)
 go run ./cmd/admin
 ```
 
@@ -35,7 +35,7 @@ Mutations need the per-session CSRF token, repeated failed logins lock
 out, sessions expire (idle and absolute) and logout is server-side. An
 operator entry may carry a role: `key:operator` (admin) or
 `key:operator:readonly` (server rejects mutations). A sample, short, or
-missing operator key or shared token aborts startup and deploy
+missing operator key or bus identity aborts startup and deploy
 (LAW-BASEPROG-AUTH-08).
 
 ## How it talks to baseProg
@@ -69,19 +69,20 @@ customer's API key are different concerns that happen to reuse the same
 `key:plan` format. Revoking a customer key here has no effect on who can
 log into this panel, and vice versa.
 
-## Security note: NATS has no auth today
+## Security note: per-identity bus credential
 
-baseProg's NATS transport (`internal/core/transport/natsapi`) and every
-`admin.*` subject above are unauthenticated — anything that can reach the
-NATS server can call `svc.v1.*` endpoints directly, and can call
-`admin.keys.create` directly, bypassing this panel's own API-key gate
-entirely, and mint itself a customer API key. This isn't a new hole this
-panel dug (every service endpoint was already reachable this way before
-this panel existed) — but it does raise the stakes of who can reach that
-NATS server, since one more sensitive capability now lives behind it.
-Treat network access to the NATS server as equivalent to admin access
-until/unless NATS-level auth (nkeys/creds) gets added — that's a
-separate, not-yet-done piece of work.
+The panel connects only as the `admin-panel` NKey identity over TLS
+(LAW-BASEPROG-INTERNAL-12). Every admin/internal message carries a
+signed delegation envelope (operator and role from the panel
+session, scope equal to the subject); the panel mounts only its
+admin-panel identity bundle and startup rejects any other seed in
+it. The NATS server ACL allows `admin.*` publish only to this
+identity, and replies/events must be signed by the expected identity
+or they are rejected. There is no shared admin/internal token.
+Provisioning the credential, certificates, and the dedicated bus
+network on the production server is an explicit owner operation
+(baseProg `scripts/bus-provision.sh`); until it is proven there,
+publication on the shared bus/network stays closed.
 
 ## Deploying
 

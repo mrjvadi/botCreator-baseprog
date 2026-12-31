@@ -61,8 +61,8 @@ func headerError(msg *nats.Msg) string {
 	return msg.Header.Get("Nats-Service-Error")
 }
 
-func (c *Client) ListSymbols(operator string) ([]SymbolSummary, error) {
-	msg, err := c.requestAs("svc.v1.currency.symbols", []byte("{}"), operator, false)
+func (c *Client) ListSymbols(operator, role string) ([]SymbolSummary, error) {
+	msg, err := c.requestAs("svc.v1.currency.symbols", []byte("{}"), operator, role)
 	if err != nil {
 		return nil, err
 	}
@@ -78,9 +78,9 @@ func (c *Client) ListSymbols(operator string) ([]SymbolSummary, error) {
 	return res.Symbols, nil
 }
 
-func (c *Client) GetSymbol(operator, symbol string) (SymbolRecord, error) {
+func (c *Client) GetSymbol(operator, role, symbol string) (SymbolRecord, error) {
 	payload, _ := json.Marshal(map[string]string{"symbol": symbol})
-	msg, err := c.requestAs("svc.v1.currency.symbol-get", payload, operator, false)
+	msg, err := c.requestAs("svc.v1.currency.symbol-get", payload, operator, role)
 	if err != nil {
 		return SymbolRecord{}, err
 	}
@@ -94,20 +94,20 @@ func (c *Client) GetSymbol(operator, symbol string) (SymbolRecord, error) {
 	return rec, nil
 }
 
-func (c *Client) CreateSymbol(operator string, rec SymbolRecord) error {
-	return c.symbolWrite(operator, "svc.v1.currency.symbol-create", rec)
+func (c *Client) CreateSymbol(operator, role string, rec SymbolRecord) error {
+	return c.symbolWrite(operator, role, "svc.v1.currency.symbol-create", rec)
 }
 
-func (c *Client) UpdateSymbol(operator string, rec SymbolRecord) error {
-	return c.symbolWrite(operator, "svc.v1.currency.symbol-update", rec)
+func (c *Client) UpdateSymbol(operator, role string, rec SymbolRecord) error {
+	return c.symbolWrite(operator, role, "svc.v1.currency.symbol-update", rec)
 }
 
-func (c *Client) DeleteSymbol(operator, symbol string) error {
-	payload, err := json.Marshal(map[string]string{"symbol": symbol})
+func (c *Client) DeleteSymbol(operator, role, symbol, reason string) error {
+	payload, err := json.Marshal(map[string]string{"symbol": symbol, "reason": reason})
 	if err != nil {
 		return err
 	}
-	msg, err := c.requestAs("svc.v1.currency.symbol-delete", payload, operator, false)
+	msg, err := c.requestAs("svc.v1.currency.symbol-delete", payload, operator, role)
 	if err != nil {
 		return err
 	}
@@ -117,12 +117,12 @@ func (c *Client) DeleteSymbol(operator, symbol string) error {
 	return nil
 }
 
-func (c *Client) symbolWrite(operator, subject string, rec SymbolRecord) error {
+func (c *Client) symbolWrite(operator, role, subject string, rec SymbolRecord) error {
 	payload, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	msg, err := c.requestAs(subject, payload, operator, false)
+	msg, err := c.requestAs(subject, payload, operator, role)
 	if err != nil {
 		return err
 	}

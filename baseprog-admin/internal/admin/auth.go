@@ -114,27 +114,6 @@ func LoadKeyStore() (KeyStore, error) {
 	return store, nil
 }
 
-// ValidateSharedToken checks a shared admin/internal token at panel
-// startup (LAW-BASEPROG-AUTH-08): required, not a placeholder, and at
-// least minOperatorKeyLength characters, so the panel cannot start in a
-// state where every admin operation is guaranteed to fail closed.
-func ValidateSharedToken(name, value string) error {
-	v := strings.TrimSpace(value)
-	if v == "" {
-		return fmt.Errorf("%s is required and must not be empty", name)
-	}
-	lower := strings.ToLower(v)
-	for _, marker := range placeholderMarkers {
-		if strings.Contains(lower, marker) {
-			return fmt.Errorf("%s looks like a placeholder; generate a fresh random credential", name)
-		}
-	}
-	if len(v) < minOperatorKeyLength {
-		return fmt.Errorf("%s is too short: shared tokens need at least %d characters", name, minOperatorKeyLength)
-	}
-	return nil
-}
-
 type ctxKeyOperator struct{}
 
 func operatorFromContext(ctx context.Context) string {

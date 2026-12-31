@@ -12,12 +12,10 @@ import (
 // symbolCreate/symbolUpdate/symbolDelete/symbolGet are currency's write
 // endpoints (svc.v1.currency.symbol-create/-update/-delete/-get) — the
 // admin panel's full CRUD over the catalog, replacing the old add-only
-// symbol-define. Every service.go endpoint before these was read-only;
-// like every svc.v1.* endpoint, they go through natsapi with no auth of
-// their own (see ARCHITECTURE.md's admin-panel section) — the admin
-// panel calls them, but so could anything else reachable on the same
-// NATS server; that's an accepted, already-existing trust boundary, not
-// something new these endpoints introduce.
+// symbol-define. They are internal endpoints: natsapi admits only a
+// signed admin-panel delegation with a non-readonly operator and
+// durable audit before/after (LAW-BASEPROG-INTERNAL-12), and delete
+// additionally requires a reason.
 //
 // Every write here does the same three things: validate, tell
 // s.catalog (Redis) to do it, then synchronously refresh the in-memory
@@ -71,9 +69,10 @@ func (s *Service) symbolUpdate(ctx context.Context, req []byte) ([]byte, error) 
 func (s *Service) symbolDelete(ctx context.Context, req []byte) ([]byte, error) {
 	var body struct {
 		Symbol string `json:"symbol"`
+		Reason string `json:"reason"`
 	}
-	if err := json.Unmarshal(req, &body); err != nil || body.Symbol == "" {
-		return nil, fmt.Errorf("%w: body must be {\"symbol\":\"..\"}", core.ErrBadRequest)
+	if err := json.Unmarshal(req, &body); err != nil || body.Symbol == "" || body.Reason == "" {
+		return nil, fmt.Errorf("%w: body must be {\"symbol\":\"..\",\"reason\":\"..\"}", core.ErrBadRequest)
 	}
 	if _, ok := s.symbolIndexSnapshot().find(body.Symbol); !ok {
 		return nil, fmt.Errorf("%w: symbol %q not found", core.ErrNotFound, body.Symbol)

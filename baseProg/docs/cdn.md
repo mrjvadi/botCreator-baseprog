@@ -34,7 +34,7 @@ defer nc.Drain()
 resp, err := nc.Request("svc.v1.cdn.list", []byte(`{}`), 2*time.Second)
 ```
 
-- **بدون auth روی NATS** — هر کلاینتی که به همون NATS وصل بشه می‌تونه
+- **هویت باس و کلید API روی NATS** — هر کلاینتی که به همون NATS وصل بشه می‌تونه
   `list`/`get`/`delete`/`fetch-external` رو صدا بزنه، از جمله حذفِ فایلِ
   یک پروژه‌ی دیگه. دسترسیِ شبکه‌ای به NATS رو معادلِ دسترسیِ ادمین در نظر
   بگیر (همون قاعده‌ی کلیِ پلتفرم، [ARCHITECTURE.md](../ARCHITECTURE.md)).

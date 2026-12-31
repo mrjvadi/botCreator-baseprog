@@ -17,7 +17,7 @@ export NATS_URL=nats://127.0.0.1:4422
 nats request svc.v1.dictionary.lookup '{"word":"cat","language":"en"}' --server $NATS_URL
 ```
 
-بدون auth، subject: `svc.v1.dictionary.{endpoint}`.
+با هویت باس و کلید API، subject: `svc.v1.dictionary.{endpoint}`.
 
 ## Endpoint ها
 

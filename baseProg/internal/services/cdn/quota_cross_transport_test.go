@@ -8,12 +8,15 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nkeys"
 	"github.com/redis/go-redis/v9"
 
 	"baseprog/internal/core"
 	"baseprog/internal/core/transport/httpapi"
 	"baseprog/internal/core/transport/natsapi"
 	"baseprog/internal/platform/apikeys"
+	"baseprog/internal/platform/busid"
 )
 
 // Checkpoint 13 P1 negative test: one free key, one shared 30/min
@@ -48,15 +51,30 @@ func TestFreeQuotaSharedAcrossTransports(t *testing.T) {
 		httpH.ServeHTTP(rec, req)
 		return rec.Code
 	}
-	// 10 via public NATS authorize.
+	// 10 via public NATS authorize: signed creatorbot envelope plus
+	// the same API key (LAW-BASEPROG-INTERNAL-12).
+	consumerKP, err := nkeys.CreateUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumerSeed, err := consumerKP.Seed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumerSigner, err := busid.SignerFromSeed(busid.CreatorBot, consumerSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := busid.NewVerifier(&busid.Registry{Keys: map[string]string{
+		busid.CreatorBot: consumerSigner.PublicKey(),
+	}})
 	natsCall := func() string {
-		hdr := func(k string) string {
-			if k == "X-API-Key" {
-				return key
-			}
-			return ""
+		msg := &nats.Msg{Subject: "svc.v1.currency.symbol", Data: []byte(`{}`), Header: nats.Header{}}
+		if err := consumerSigner.Sign(msg, msg.Subject, busid.Claims{}, time.Minute); err != nil {
+			t.Fatal(err)
 		}
-		code, _ := natsapi.Authorize(hdr, "currency", core.Endpoint{Name: "symbol"}, keys, "tok")
+		msg.Header.Set("X-API-Key", key)
+		_, code, _ := natsapi.Authorize(msg, "currency", core.Endpoint{Name: "symbol"}, keys, verifier)
 		return code
 	}
 	// 10 via cdn raw upload.

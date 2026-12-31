@@ -37,7 +37,7 @@ curl -H "X-API-Key: <کلید شما>" "http://localhost:8080/v1/currency/latest
 Redis در دسترس نباشه، auth همچنان اجرا می‌شه ولی rate limit غیرفعال
 می‌شه (fail-open) — یک قطعی Redis نباید ترافیک واقعی رو مسدود کنه.
 
-**NATS بدون auth است** — مخصوص سرویس‌های داخلی خودتونه، نه مشتری بیرونی.
+**NATS هویت per-service و ACL سمت سرور دارد** (LAW-BASEPROG-INTERNAL-12) — اتصال بی‌هویت ممنوع، هر درخواست svc.v1 envelope امضاشده هویت دارای یال می‌خواهد؛ مصرف‌کننده نام‌برده روی endpoint عمومی علاوه بر امضا همان کلید API و scope و سهمیه و ترافیک HTTP را دارد و endpoint داخلی و admin فقط delegation امضاشده پنل با scope برابر subject را.
 
 ## قرارداد کلی
 

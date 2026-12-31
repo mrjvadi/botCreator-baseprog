@@ -33,9 +33,12 @@ go run ./cmd/server
 
 ### زیرساخت توسعه (Docker Compose)
 
-`docker compose up -d` سه سرویس رو بالا میاره: NATS (بدون auth، برای
-dev)، Redis، و MongoDB — روی پورت‌ها و آدرس‌های پیش‌فرضی که `.env.example`
-مستند کرده. برای توسعه کافیه:
+پیش از compose، `bash scripts/bus-provision.sh` هویت‌های جدا و TLS و
+کانفیگ ACL باس را در `bus-secrets/` می‌سازد (gitignored؛ app فقط bundle
+`identities/app` را می‌گیرد). `docker compose up -d` باس TLS با هویت
+per-service، Dragonfly، MongoDB و Elasticsearch احراز هویت‌دار را فقط
+روی شبکه‌های خصوصی compose بالا می‌آورد؛ رمزهای زیرساخت در `.env`
+اجباری‌اند. برای توسعه:
 
 ```sh
 docker compose up -d
@@ -94,19 +97,17 @@ elasticsearch) بالا میاره:
 docker compose up -d --build
 ```
 
-**وقتی سروری که دیپلوی می‌کنی از قبل یک NATS مشترک با پروژه‌های دیگه داره**
-(مثلاً چند پروژه روی یک هاست، همه از سرویس‌های این پروژه هم روی NATS استفاده
-می‌کنن) — `docker-compose.server.yml` رو هم اضافه کن؛ این override به‌جای
-بالا آوردنِ یک NATS مجزا، کانتینر `app` رو مستقیم به شبکه‌ی داکرِ NATSِ همون
-پروژه‌ی دیگه وصل می‌کنه (با اسمِ کامل کانتینر، نه alias کوتاه — چون وقتی
-`app` روی دو شبکه‌ست، یک alias کوتاهِ مشترک مثل `mongo` می‌تونه به‌جای
-سرویس خودِ این پروژه به سرویس اون یکی resolve بشه؛ همین باگ واقعی رو موقع
-دیپلوی اول این پروژه گرفتیم — `news`ی که به Mongo پروژه‌ی دیگه (با auth)
-وصل شده بود به‌جای Mongo خودش، و چون `news.New()` روی خطای ایندکس fatal
-می‌کنه، کل پروسس crash-loop می‌شد). `scripts/deploy.sh` این override رو
-خودکار اعمال می‌کنه و NATSِ خودِ این پروژه رو اصلاً بالا نمی‌آره
-(`--no-deps` — چون `depends_on` بین چند فایل compose merge می‌شه، نه
-جایگزین، پس فقط حذف کردنش از لیست کافی نیست).
+**روی سرور تولید** app به شبکه پروژه دیگری وصل نمی‌شود:
+`docker-compose.server.yml` فقط دو شبکه خارجی اختصاصی `baseprog_bus`
+(فقط endpoint باس TLS و هویت‌های نام‌برده) و `baseprog_edge` (فقط
+reverse proxy برای CDN) را می‌گیرد؛ Mongo و Dragonfly فقط روی شبکه
+خصوصی `infra` با احراز هویت‌اند و Elasticsearch روی سرور شروع نمی‌شود.
+ساخت شبکه‌ها، credential و گواهی واقعی و NATS سرور با کانفیگ ACL
+تولیدشده عملیات صریح مالک است؛ تا اثبات آن روی سرور واقعی انتشار روی
+باس و شبکه مشترک بسته می‌ماند. `scripts/deploy.sh` این override را
+اعمال می‌کند، NATS محلی compose را بالا نمی‌آورد (`--no-deps`) و پیش از
+build، URL برابر `tls://`، bundle دقیق app و نبود توکن‌های حذف‌شده و
+plaintext override را روی سرور چک می‌کند.
 
 ```sh
 DEPLOY_SSH_WRAPPER=~/.deploy/ssh_XXXXX.sh \
@@ -116,7 +117,7 @@ bash scripts/deploy.sh
 
 این اسکریپت — دقیقاً مثل معادلش تو پروژه‌ی antispam — **هیچ‌وقت `.env` رو
 sync نمی‌کنه**، نه موقع پک‌کردن، نه موقع extract روی سرور؛ فقط چک می‌کنه
-`.env` سمت سرور از قبل هست و کلیدهای لازم (`API_KEYS` و `BASEPROG_ADMIN_TOKEN` و `BASEPROG_INTERNAL_TOKEN` با مقدار قوی دست‌کم 32 نویسه و `BASEPROG_ENABLE_ADMIN_NATS=1` و `NATS_CREDS_FILE`) درستن؛ مقدار نمونه یا کوتاه deploy را پیش از build رد می‌کنه (LAW-BASEPROG-AUTH-08). اولین بار که روی یک سرور جدید دیپلوی
+`.env` سمت سرور از قبل هست و کلیدهای لازم (`API_KEYS` قوی، `NATS_URL` با TLS، `BASEPROG_BUS_IDENTITY_DIR_HOST` و رمزهای زیرساخت قوی) درستن؛ مقدار نمونه یا کوتاه deploy را پیش از build رد می‌کنه (LAW-BASEPROG-AUTH-08). اولین بار که روی یک سرور جدید دیپلوی
 می‌کنی، باید همون `.env` واقعی رو یک‌بار، خارج از این اسکریپت، مستقیم از
 stdin به سرور پایپ کنی (نه به‌عنوان آرگومان command، که تو تاریخچه/process
 list می‌مونه):
@@ -146,8 +147,10 @@ Redis نباید ترافیک واقعی رو مسدود کنه، وقتی auth 
 curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/latest"
 ```
 
-NATS همچنان بدون auth می‌مونه — این gateway فقط روی HTTP اعمال می‌شه،
-چون NATS مخصوص سرویس‌های داخلی خودته، نه مشتری‌های بیرونی.
+روی NATS هم همین کلید و scope و سهمیه اعمال می‌شود، به‌علاوه هویت
+credential جدا و envelope امضاشده مصرف‌کننده نام‌برده
+(LAW-BASEPROG-INTERNAL-12)؛ endpoint داخلی و admin فقط delegation
+امضاشده پنل را می‌پذیرند و اتصال بی‌هویت ممنوع است.
 
 ## سرویس currency
 

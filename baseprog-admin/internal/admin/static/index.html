@@ -552,6 +552,7 @@
 
             <div class="sym-editor-actions">
               <button class="btn primary" id="symSave">ذخیره</button>
+              <input id="symDeleteReason" placeholder="دلیل حذف (اجباری)" hidden>
               <button class="btn small danger" id="symDeleteBtn" hidden>حذفِ این نماد</button>
             </div>
           </div>
@@ -951,6 +952,7 @@
     $('symEditSources').innerHTML = ((rec && rec.sources) || [{}]).map(sourceRowHTML).join('');
     $('symEditAliases').innerHTML = ((rec && rec.aliases) || [{ language: 'fa', labels: [] }]).map(aliasRowHTML).join('');
     $('symDeleteBtn').hidden = !rec;
+    $('symDeleteReason').hidden = !rec;
     $('symEditor').hidden = false;
     $('symEditor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
@@ -988,9 +990,11 @@
 
   $('symDeleteBtn').onclick = async () => {
     if (!editingSymbol) return;
+    const reason = $('symDeleteReason').value.trim();
+    if (!reason) { showToast('دلیل حذف اجباری است', 'error'); return; }
     if (!confirm(`نمادِ «${editingSymbol}» برای همیشه حذف بشه؟`)) return;
     try {
-      await api('/api/currency/symbol?symbol=' + encodeURIComponent(editingSymbol), { method: 'DELETE' });
+      await api('/api/currency/symbol?symbol=' + encodeURIComponent(editingSymbol), { method: 'DELETE', body: JSON.stringify({ reason }) });
       showToast(`${editingSymbol} حذف شد`, 'success');
       $('symEditor').hidden = true;
       loadSymbolsTable();

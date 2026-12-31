@@ -260,12 +260,5 @@ func TestLoadKeyStoreRejectsWeakAndParsesRole(t *testing.T) {
 	if store[testAdminKey].Role != "admin" || store[testReadonlyKey].Role != "readonly" {
 		t.Fatalf("roles not parsed: %+v", store)
 	}
-	for _, weak := range []string{"", "short", "placeholder-token-0123456789abcdef"} {
-		if err := ValidateSharedToken("BASEPROG_ADMIN_TOKEN", weak); err == nil {
-			t.Fatalf("shared token %q must be rejected", weak)
-		}
-	}
-	if err := ValidateSharedToken("BASEPROG_ADMIN_TOKEN", testAdminKey); err != nil {
-		t.Fatalf("strong shared token rejected: %v", err)
-	}
+
 }

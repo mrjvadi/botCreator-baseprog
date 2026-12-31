@@ -29,30 +29,41 @@ func main() {
 	addr := getenv("ADMIN_ADDR", "127.0.0.1:8091")
 
 	// LAW-BASEPROG-AUTH-08 + required configuration: a sample/weak/missing
-	// operator key or shared token aborts startup instead of serving a
+	// operator key aborts startup instead of serving a
 	// panel whose operations are guaranteed to fail closed.
 	keys, err := admin.LoadKeyStore()
 	if err != nil {
 		log.Fatalf("admin: %v", err)
 	}
+	// The shared admin/internal tokens are removed
+	// (LAW-BASEPROG-INTERNAL-12): the panel connects only as the
+	// admin-panel bus identity over TLS.
 	for _, name := range []string{"BASEPROG_ADMIN_TOKEN", "BASEPROG_INTERNAL_TOKEN"} {
-		if err := admin.ValidateSharedToken(name, os.Getenv(name)); err != nil {
-			log.Fatalf("admin: %v", err)
+		if os.Getenv(name) != "" {
+			log.Fatalf("admin: %s is removed; use BASEPROG_BUS_IDENTITY_DIR", name)
 		}
 	}
-
-	nc, err := nats.Connect(natsURL, nats.Name("baseprog-admin"))
+	bus, err := admin.LoadBusIdentity(os.Getenv("BASEPROG_BUS_IDENTITY_DIR"), os.Getenv("BASEPROG_BUS_REGISTRY_FILE"))
+	if err != nil {
+		log.Fatalf("admin: %v", err)
+	}
+	opts, err := bus.ConnectOptions(natsURL, os.Getenv("BASEPROG_BUS_TLS_CA_FILE"),
+		os.Getenv("BASEPROG_BUS_ALLOW_PLAINTEXT_LOOPBACK") == "1")
+	if err != nil {
+		log.Fatalf("admin: %v", err)
+	}
+	nc, err := nats.Connect(natsURL, opts...)
 	if err != nil {
 		log.Fatalf("admin: nats connect failed: %v", err)
 	}
 	defer nc.Drain()
 
-	hub := admin.NewHub()
+	hub := admin.NewHub(bus)
 	if err := hub.Subscribe(nc); err != nil {
 		log.Fatalf("admin: subscribe to event subjects: %v", err)
 	}
 
-	client := &admin.Client{NC: nc, AdminToken: os.Getenv("BASEPROG_ADMIN_TOKEN"), InternalToken: os.Getenv("BASEPROG_INTERNAL_TOKEN")}
+	client := &admin.Client{NC: nc, Bus: bus}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

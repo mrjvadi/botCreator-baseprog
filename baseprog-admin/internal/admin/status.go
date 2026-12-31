@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -78,40 +79,41 @@ type ServiceStatus struct {
 }
 
 // Client wraps *nats.Conn with exactly the operations this package
-// needs (request, publish, subscribe) — a thin seam so the rest of the
-// package never touches *nats.Conn directly, matching every other
-// service's own Publisher/Subscriber pattern in this repo.
+// needs. Every message is signed as the admin-panel identity with
+// the operator/role delegation from the panel session, and every
+// reply must be signed by the expected identity (platform for
+// admin.*, the service itself for svc.v1.*) or it is forged and
+// rejected (LAW-BASEPROG-INTERNAL-12). There is no shared token.
 type Client struct {
-	NC *nats.Conn
-	// AdminToken/InternalToken mirror BASEPROG_ADMIN_TOKEN /
-	// BASEPROG_INTERNAL_TOKEN on the baseProg side; empty means the
-	// other side rejects admin/internal calls (fail-closed).
-	AdminToken    string
-	InternalToken string
+	NC  *nats.Conn
+	Bus *BusIdentity
 }
 
-// requestMsg builds a NATS request with identity headers. Operator is the
-// panel-authenticated identity; it is never taken from a request body.
-func (c *Client) requestMsg(subject string, payload []byte, operator string, admin bool) *nats.Msg {
+// requestAs signs and sends one request, then verifies the reply.
+func (c *Client) requestAs(subject string, payload []byte, operator, role string) (*nats.Msg, error) {
 	m := &nats.Msg{Subject: subject, Data: payload, Header: nats.Header{}}
-	if admin && c.AdminToken != "" {
-		m.Header.Set("X-Admin-Token", c.AdminToken)
+	if err := c.Bus.sign(m, subject, operator, role); err != nil {
+		return nil, err
 	}
-	if c.InternalToken != "" {
-		m.Header.Set("X-Internal-Token", c.InternalToken)
+	msg, err := c.NC.RequestMsg(m, keysRequestTimeout)
+	if err != nil {
+		return nil, err
 	}
-	if operator != "" {
-		m.Header.Set("X-Operator-Id", operator)
+	// A micro error reply (Nats-Service-Error header) is unsigned by
+	// design of the transport; it can only report failure, never
+	// data, so it is passed through for headerError handling. A
+	// data reply must carry the expected identity's signature.
+	if msg.Header.Get("Nats-Service-Error") == "" {
+		expect := "platform"
+		if parts := strings.Split(subject, "."); len(parts) >= 3 && parts[0] == "svc" {
+			expect = parts[2]
+		}
+		sender, err := c.Bus.verify(msg, subject)
+		if err != nil || sender != expect {
+			return nil, errors.New("unsigned or forged bus reply")
+		}
 	}
-	return m
-}
-
-func (c *Client) request(subject string, timeout time.Duration) (*nats.Msg, error) {
-	return c.NC.RequestMsg(c.requestMsg(subject, []byte("{}"), "", false), timeout)
-}
-
-func (c *Client) requestAs(subject string, payload []byte, operator string, admin bool) (*nats.Msg, error) {
-	return c.NC.RequestMsg(c.requestMsg(subject, payload, operator, admin), keysRequestTimeout)
+	return msg, nil
 }
 
 // Probe checks every service in probes concurrently and returns their
@@ -135,7 +137,7 @@ func (c *Client) Probe(timeout time.Duration) []ServiceStatus {
 func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 	subject := "svc.v1." + p.Service + "." + p.Endpoint
 	start := time.Now()
-	msg, err := c.request(subject, timeout)
+	msg, err := c.requestAs(subject, []byte("{}"), "system:panel-probe", "readonly")
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		return ServiceStatus{Service: p.Service, Up: false, LatencyMS: latency, Error: err.Error()}
@@ -150,8 +152,8 @@ func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 // Trigger publishes to admin.trigger, the subject cmd/server's main.go
 // listens on (if it's running with NATS available) to call
 // core.Scheduler.Trigger for the named agent — see internal/core/agent.go.
-func (c *Client) Trigger(operator, service, agent string) error {
-	return c.publishControl(operator, "admin.trigger", service, agent)
+func (c *Client) Trigger(operator, role, service, agent string) error {
+	return c.publishControl(operator, role, "admin.trigger", service, agent)
 }
 
 // Pause/Resume are Trigger's siblings — same fire-and-forget shape,
@@ -161,19 +163,23 @@ func (c *Client) Trigger(operator, service, agent string) error {
 // 1:1 to one agent (tgju-fetcher/wallex-ws/tabdeal-ws — see
 // ProviderAgents below), so pausing that agent IS disabling the
 // provider, live, without inventing a second control mechanism.
-func (c *Client) Pause(operator, service, agent string) error {
-	return c.publishControl(operator, "admin.pause", service, agent)
+func (c *Client) Pause(operator, role, service, agent string) error {
+	return c.publishControl(operator, role, "admin.pause", service, agent)
 }
-func (c *Client) Resume(operator, service, agent string) error {
-	return c.publishControl(operator, "admin.resume", service, agent)
+func (c *Client) Resume(operator, role, service, agent string) error {
+	return c.publishControl(operator, role, "admin.resume", service, agent)
 }
 
-func (c *Client) publishControl(operator, subject, service, agent string) error {
+func (c *Client) publishControl(operator, role, subject, service, agent string) error {
 	payload, err := json.Marshal(map[string]string{"service": service, "agent": agent})
 	if err != nil {
 		return err
 	}
-	return c.NC.PublishMsg(c.requestMsg(subject, payload, operator, true))
+	m := &nats.Msg{Subject: subject, Data: payload, Header: nats.Header{}}
+	if err := c.Bus.sign(m, subject, operator, role); err != nil {
+		return err
+	}
+	return c.NC.PublishMsg(m)
 }
 
 // ProviderAgents maps each currency provider id (as shown in /providers'
@@ -203,12 +209,12 @@ var AllServices = []string{
 // there is no corresponding SetConfig, because no service in this
 // platform has a way to change a setting live today (every Config is
 // loaded once at process start) — see this repo's README.
-func (c *Client) GetConfig(operator, service string) (json.RawMessage, error) {
+func (c *Client) GetConfig(operator, role, service string) (json.RawMessage, error) {
 	payload, err := json.Marshal(map[string]string{"service": service})
 	if err != nil {
 		return nil, err
 	}
-	msg, err := c.requestAs("admin.config.get", payload, operator, true)
+	msg, err := c.requestAs("admin.config.get", payload, operator, role)
 	if err != nil {
 		return nil, err
 	}

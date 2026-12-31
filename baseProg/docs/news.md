@@ -16,7 +16,7 @@ nats request svc.v1.news.latest '{"limit":5}' --server $NATS_URL
 resp, _ := nc.Request("svc.v1.news.latest", []byte(`{"limit":5}`), 2*time.Second)
 ```
 
-بدون auth، الگوی subject `svc.v1.news.{endpoint}` — همون قوانین کلی
+با هویت باس و کلید API، الگوی subject `svc.v1.news.{endpoint}` — همون قوانین کلی
 (نگاه کن به [docs/currency.md](currency.md#اتصال)).
 
 ## Endpoint ها

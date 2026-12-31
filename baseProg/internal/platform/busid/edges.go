@@ -1,0 +1,370 @@
+package busid
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Identity names. Services connect as themselves; platform is the
+// core (admin subjects, key management), traffic is the usage
+// reporter, admin-panel is the operations panel, creatorbot is the
+// named consumer project and traffic-balance owner. An agent has no
+// bus connection of its own: it is a named sub-identity of its
+// owning service (see Agents) and can only act through that
+// service's credential and edges.
+const (
+	Platform   = "platform"
+	Traffic    = "traffic"
+	AdminPanel = "admin-panel"
+	CreatorBot = "creatorbot"
+)
+
+// Services is every service identity in the app process.
+var Services = []string{
+	"currency", "news", "movies", "music", "jokes", "fortune",
+	"weather", "dictionary", "translation", "telegram", "cdn", "chart",
+}
+
+// Identities is every bus identity that may hold a credential.
+// stt is deliberately absent: it is not built yet
+// (LAW-BASEPROG-INTERNAL-10) and gets an identity only with its code.
+var Identities = append([]string{Platform, Traffic, AdminPanel, CreatorBot}, Services...)
+
+// AppIdentities is the only seed bundle the app process may mount:
+// platform, traffic, and the 12 services. It deliberately excludes
+// admin-panel and creatorbot, so an app compromise cannot read the
+// panel or consumer credential from its identity mount.
+var AppIdentities = append([]string{Platform, Traffic}, Services...)
+
+// IdentityBundle returns the seed bundle for one deployment unit.
+// Provisioning writes each seed into exactly one bundle directory;
+// only that bundle is mounted into the corresponding process.
+func IdentityBundle(name string) ([]string, bool) {
+	switch name {
+	case "app":
+		return append([]string(nil), AppIdentities...), true
+	case AdminPanel:
+		return []string{AdminPanel}, true
+	case CreatorBot:
+		return []string{CreatorBot}, true
+	default:
+		return nil, false
+	}
+}
+
+func KnownIdentity(id string) bool {
+	for _, known := range Identities {
+		if id == known {
+			return true
+		}
+	}
+	return false
+}
+
+// Agents maps each service to its agent sub-identities. An agent
+// control command (admin.trigger/pause/resume) names one of these;
+// the platform rejects a service/agent pair outside this map, and an
+// agent's event publication is bounded by its service's edges.
+var Agents = map[string][]string{
+	"currency": {
+		"tgju-fetcher", "wallex-ws", "tabdeal-ws", "binance-ws",
+		"kraken-ws", "nobitex-ws", "bitpin-fetcher", "alanchand-fetcher",
+		"coinmarketcap-fetcher", "symbol-change-notifier",
+		"usdt-peg-adjuster", "fiat-rate-adjuster", "catalog-refresh",
+		"crypto-catalog-sync", "market-catalog-sync",
+		"service-product-pricing", "symbol-reconciler", "history-rollup",
+	},
+	"news":       {"global-news-fetcher", "media-retention"},
+	"movies":     {"tmdb-movies-fetcher"},
+	"music":      {"musicbrainz-music-fetcher"},
+	"jokes":      {"jokes-fetcher"},
+	"fortune":    {"ganjoor-hafez-sync"},
+	"dictionary": {"dictionary-sync"},
+	"telegram":   {"price-notifier"},
+	"chart":      {"chart-refresher"},
+}
+
+// KnownAgent reports whether service/agent is a registered pair.
+func KnownAgent(service, agent string) bool {
+	for _, a := range Agents[service] {
+		if a == agent {
+			return true
+		}
+	}
+	return false
+}
+
+// PublicEndpoints is the consumer surface per service: the only
+// svc.v1 subjects a consumer identity may request, always with its
+// API key, scope, quota, and traffic attribution on top.
+var PublicEndpoints = map[string][]string{
+	"currency":    {"symbols", "symbol", "history"},
+	"news":        {"latest", "item", "search"},
+	"movies":      {"latest", "upcoming", "trending", "item", "search", "changes"},
+	"music":       {"latest", "release", "recording", "artist", "search", "changes"},
+	"jokes":       {"random", "item", "search", "categories"},
+	"fortune":     {"hafez", "daily", "item", "about"},
+	"weather":     {"geocode", "current", "forecast", "air-quality"},
+	"dictionary":  {"lookup", "search", "languages", "related"},
+	"translation": {"translate", "detect", "languages"},
+	"telegram":    {},
+	"cdn":         {"list", "get", "delete", "fetch-external"},
+	"chart":       {"get"},
+}
+
+// InternalEndpoints is the NATS-only surface per service. Only the
+// admin panel edge reaches these; no consumer identity ever does.
+var InternalEndpoints = map[string][]string{
+	"currency": {
+		"latest", "item", "keys", "history-raw", "history-rollup",
+		"providers", "quality", "symbol-create", "symbol-update",
+		"symbol-delete", "symbol-get",
+	},
+	"chart": {"stats", "invalidate"},
+}
+
+// Action is what the From identity may do on the subject.
+type Action string
+
+const (
+	ActionRequest Action = "request" // publish subject, subscribe inbox; To subscribes subject, publishes inbox
+	ActionPublish Action = "publish" // publish subject; each Subscriber subscribes it
+)
+
+// Edge is one registered internal edge: direction, action, risk,
+// and limit. This registry is the single source the server ACL is
+// generated from (LAW-BASEPROG-INTERNAL-04/09/12); an edge that is
+// not here does not exist, even if the bus could route it.
+type Edge struct {
+	From        string
+	To          string // request target; empty for publish edges
+	Subject     string
+	Action      Action
+	Subscribers []string // publish edges only
+	Risk        string   // low | medium | high
+	Limit       string
+}
+
+func req(from, to, subject, risk, limit string) Edge {
+	return Edge{From: from, To: to, Subject: subject, Action: ActionRequest, Risk: risk, Limit: limit}
+}
+func pub(from, subject, risk, limit string, subs ...string) Edge {
+	return Edge{From: from, Subject: subject, Action: ActionPublish, Subscribers: subs, Risk: risk, Limit: limit}
+}
+
+// Edges is the full internal edge map.
+var Edges = buildEdges()
+
+func buildEdges() []Edge {
+	var edges []Edge
+	// Admin panel -> platform core: agent control and key/config admin.
+	for _, subject := range []string{"admin.trigger", "admin.pause", "admin.resume"} {
+		edges = append(edges, pub(AdminPanel, subject, "high",
+			"body<=64KiB, delegation<=60s, operator non-readonly, audit before/after", Platform))
+	}
+	for _, subject := range []string{
+		"admin.keys.list", "admin.keys.create", "admin.keys.revoke",
+		"admin.keys.rotate", "admin.keys.migrate", "admin.keys.close-legacy",
+		"admin.config.get",
+	} {
+		edges = append(edges, req(AdminPanel, Platform, subject, "high",
+			"body<=64KiB, timeout=4s, delegation<=60s, audit before/after"))
+	}
+	// Admin panel -> currency internal surface and symbol catalog.
+	for _, ep := range InternalEndpoints["currency"] {
+		risk := "medium"
+		if ep == "symbol-create" || ep == "symbol-update" || ep == "symbol-delete" || ep == "history-rollup" {
+			risk = "high"
+		}
+		edges = append(edges, req(AdminPanel, "currency", "svc.v1.currency."+ep, risk,
+			"body<=1MiB, timeout=4s, write needs operator non-readonly + audit + reason"))
+	}
+	edges = append(edges, req(AdminPanel, "currency", "svc.v1.currency.symbols", "medium",
+		"body<=1MiB, timeout=4s, operator delegation"))
+	for _, ep := range InternalEndpoints["chart"] {
+		edges = append(edges, req(AdminPanel, "chart", "svc.v1.chart."+ep, "high",
+			"body<=1MiB, timeout=4s, write needs operator non-readonly + audit"))
+	}
+	// Admin panel probes: one cheap read per probed service.
+	for _, probe := range []struct{ svc, ep string }{
+		{"news", "latest"}, {"movies", "latest"}, {"music", "latest"},
+		{"jokes", "categories"}, {"fortune", "about"}, {"weather", "geocode"},
+		{"dictionary", "languages"}, {"translation", "languages"},
+	} {
+		edges = append(edges, req(AdminPanel, probe.svc, "svc.v1."+probe.svc+"."+probe.ep, "low",
+			"body<=1KiB, timeout=4s, operator delegation"))
+	}
+	// Chart -> currency canonical price/history (read-only chain).
+	for _, ep := range []string{"symbol", "history"} {
+		edges = append(edges, req("chart", "currency", "svc.v1.currency."+ep, "medium",
+			"body<=64KiB, caller timeout, platform traffic bucket, no customer quota"))
+	}
+	// Traffic sender -> balance owner. Replies must be signed by
+	// creatorbot; a forged ack/reserve is rejected by the sender.
+	for _, subject := range []string{
+		"traffic.v1.usage.report", "traffic.v1.usage.reserve",
+		"traffic.v1.usage.settle", "traffic.v1.usage.release",
+	} {
+		edges = append(edges, req(Traffic, CreatorBot, subject, "high",
+			"body<=64KiB, timeout=5s, signed reply required, dedup by report_id"))
+	}
+	// Consumer project -> public surface only, with API key on top.
+	for _, svc := range Services {
+		for _, ep := range PublicEndpoints[svc] {
+			edges = append(edges, req(CreatorBot, svc, "svc.v1."+svc+"."+ep, "medium",
+				"body<=1MiB, API key + scope + quota + traffic attribution"))
+		}
+	}
+	// Events: each service publishes only its own subjects.
+	edges = append(edges,
+		pub("currency", "currency.symbol.price_changed.v1", "medium",
+			"signed envelope, replay-checked by subscribers", "telegram", "chart", AdminPanel, CreatorBot),
+		pub("currency", "currency.provider.status_changed.v1", "medium",
+			"signed envelope, operator view only", AdminPanel),
+		pub("currency", "internal.currency.raw.updated", "high",
+			"signed envelope, raw provider keys, never consumer-facing", "currency", AdminPanel),
+		pub("currency", "internal.currency.raw.quote.updated.v1", "high",
+			"signed envelope, raw provider keys, never consumer-facing", "currency", AdminPanel),
+		pub("chart", "chart.image.updated.v1", "medium",
+			"signed envelope, replay-checked by subscribers", AdminPanel, CreatorBot),
+		pub("news", "events.news.updated", "medium", "signed envelope", AdminPanel, CreatorBot),
+		pub("movies", "events.movies.updated", "medium", "signed envelope", AdminPanel, CreatorBot),
+		pub("music", "events.music.updated", "medium", "signed envelope", AdminPanel, CreatorBot),
+		pub("jokes", "events.jokes.updated", "medium", "signed envelope", AdminPanel, CreatorBot),
+		pub("fortune", "events.fortune.updated", "medium", "signed envelope", AdminPanel, CreatorBot),
+		pub("dictionary", "events.dictionary.updated", "medium", "signed envelope", AdminPanel, CreatorBot),
+	)
+	return edges
+}
+
+// CanRequest reports whether identity may request subject on a
+// registered edge (used by receivers after envelope verification).
+func CanRequest(identity, subject string) bool {
+	for _, e := range Edges {
+		if e.Action == ActionRequest && e.From == identity && e.Subject == subject {
+			return true
+		}
+	}
+	return false
+}
+
+// CanPublish reports whether identity may publish subject.
+func CanPublish(identity, subject string) bool {
+	for _, e := range Edges {
+		if e.From == identity && e.Subject == subject {
+			return true
+		}
+	}
+	return false
+}
+
+// PublishersOf returns the identities allowed to publish subject.
+func PublishersOf(subject string) []string {
+	var out []string
+	for _, e := range Edges {
+		if e.Subject == subject {
+			out = append(out, e.From)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Permissions is one identity's server-side ACL.
+type Permissions struct {
+	Publish   []string
+	Subscribe []string
+}
+
+// ACL derives every identity's publish/subscribe permissions from
+// the edge map. Default deny: anything not listed is refused by
+// the server. The only wildcard is the request inbox.
+func ACL() map[string]Permissions {
+	pub := map[string]map[string]bool{}
+	sub := map[string]map[string]bool{}
+	add := func(m map[string]map[string]bool, id, subject string) {
+		if m[id] == nil {
+			m[id] = map[string]bool{}
+		}
+		m[id][subject] = true
+	}
+	for _, e := range Edges {
+		add(pub, e.From, e.Subject)
+		if e.Action == ActionRequest {
+			add(sub, e.From, "_INBOX.>")
+			add(sub, e.To, e.Subject)
+			add(pub, e.To, "_INBOX.>")
+		}
+		for _, s := range e.Subscribers {
+			add(sub, s, e.Subject)
+		}
+	}
+	// Each service subscribes its own endpoints (public + internal)
+	// and its micro control subjects; nobody may publish $SRV.*.
+	for _, svc := range Services {
+		for _, ep := range PublicEndpoints[svc] {
+			add(sub, svc, "svc.v1."+svc+"."+ep)
+		}
+		for _, ep := range InternalEndpoints[svc] {
+			add(sub, svc, "svc.v1."+svc+"."+ep)
+		}
+		for _, verb := range []string{"PING", "INFO", "STATS"} {
+			add(sub, svc, "$SRV."+verb)
+			add(sub, svc, "$SRV."+verb+"."+svc)
+			add(sub, svc, "$SRV."+verb+"."+svc+".*")
+		}
+	}
+	out := map[string]Permissions{}
+	for _, id := range Identities {
+		out[id] = Permissions{
+			Publish:   sortedKeys(pub[id]),
+			Subscribe: sortedKeys(sub[id]),
+		}
+	}
+	return out
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ServerConfig renders the NATS server authorization block from the
+// registry public keys and the edge ACL. No anonymous user exists:
+// a client without a registered credential cannot connect at all.
+// TLS listener settings are the operator's server file around this
+// block (see deploy docs); this block is the identity boundary.
+func ServerConfig(reg *Registry) (string, error) {
+	if err := reg.Require(Identities...); err != nil {
+		return "", err
+	}
+	acl := ACL()
+	var b strings.Builder
+	b.WriteString("# Generated from the busid edge registry (LAW-BASEPROG-INTERNAL-12).\n")
+	b.WriteString("# Do not edit by hand: regenerate with cmd/busacl. Public keys only.\n")
+	b.WriteString("authorization {\n  users = [\n")
+	for _, id := range Identities {
+		p := acl[id]
+		fmt.Fprintf(&b, "    # identity: %s\n    { nkey: %s, permissions: {\n", id, reg.Keys[id])
+		fmt.Fprintf(&b, "      publish: { allow: [%s] }\n", quoteList(p.Publish))
+		fmt.Fprintf(&b, "      subscribe: { allow: [%s] }\n", quoteList(p.Subscribe))
+		b.WriteString("    } }\n")
+	}
+	b.WriteString("  ]\n}\n")
+	return b.String(), nil
+}
+
+func quoteList(subjects []string) string {
+	quoted := make([]string, len(subjects))
+	for i, s := range subjects {
+		quoted[i] = quoteSubject(s)
+	}
+	return strings.Join(quoted, ", ")
+}
+
+func quoteSubject(s string) string { return "\"" + s + "\"" }

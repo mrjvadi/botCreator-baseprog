@@ -114,7 +114,7 @@ func TestSymbolUpdateRejectsUnknown(t *testing.T) {
 
 func TestSymbolDeleteRemovesLiveAndPersisted(t *testing.T) {
 	svc := testServiceWithCatalog(t, testBTCRecord())
-	body, _ := json.Marshal(map[string]string{"symbol": "btc"})
+	body, _ := json.Marshal(map[string]string{"symbol": "btc", "reason": "test cleanup"})
 	if _, err := svc.symbolDelete(context.Background(), body); err != nil {
 		t.Fatalf("symbolDelete: %v", err)
 	}
@@ -126,9 +126,20 @@ func TestSymbolDeleteRemovesLiveAndPersisted(t *testing.T) {
 	}
 }
 
+func TestSymbolDeleteRequiresReason(t *testing.T) {
+	svc := testServiceWithCatalog(t, testBTCRecord())
+	body, _ := json.Marshal(map[string]string{"symbol": "btc"})
+	if _, err := svc.symbolDelete(context.Background(), body); !errors.Is(err, core.ErrBadRequest) {
+		t.Fatalf("err = %v, want core.ErrBadRequest without reason", err)
+	}
+	if _, ok := svc.symbolIndexSnapshot().find("btc"); !ok {
+		t.Fatal("btc deleted without reason")
+	}
+}
+
 func TestSymbolDeleteRejectsUnknown(t *testing.T) {
 	svc := testServiceWithCatalog(t)
-	body, _ := json.Marshal(map[string]string{"symbol": "nope"})
+	body, _ := json.Marshal(map[string]string{"symbol": "nope", "reason": "test cleanup"})
 	_, err := svc.symbolDelete(context.Background(), body)
 	if !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("err = %v, want core.ErrNotFound", err)

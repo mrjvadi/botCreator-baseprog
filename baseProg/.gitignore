@@ -10,3 +10,6 @@
 /.claude/
 /.agents/
 *.md
+# Bus identity material (seeds, TLS keys, generated server config)
+bus-secrets/
+*.seed

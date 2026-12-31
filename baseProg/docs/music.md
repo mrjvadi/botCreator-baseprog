@@ -15,7 +15,7 @@ export NATS_URL=nats://127.0.0.1:4422
 nats request svc.v1.music.latest '{"country":"US","limit":10}' --server $NATS_URL
 ```
 
-بدون auth، subject: `svc.v1.music.{endpoint}`.
+با هویت باس و کلید API، subject: `svc.v1.music.{endpoint}`.
 
 ## Endpoint ها
 

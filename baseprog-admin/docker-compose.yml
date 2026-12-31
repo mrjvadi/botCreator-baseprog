@@ -1,29 +1,20 @@
 services:
-  # Single service, on purpose — this binary's only external dependency
-  # is NATS_URL (see .env.example). For local/dev use against baseProg's
-  # own dev stack, point NATS_URL at its host-mapped NATS port (see that
-  # repo's docker-compose.yml, default nats://127.0.0.1:4422) instead of
-  # a container DNS name, unless you join this compose project onto
-  # baseProg's network explicitly. For production, see
-  # docker-compose.server.yml instead.
-  #
-  # Port bound to 127.0.0.1 only — this is an ops/admin panel, never meant
-  # to sit directly on the public internet behind just an API key. Reach
-  # it via `ssh -L 8091:127.0.0.1:8091 root@<server>` and browse to
-  # localhost:8091, or front it with a TLS reverse proxy + real auth
-  # (see antispam's own Caddyfile for the pattern) if browser access from
-  # off-server is actually needed.
+  # The panel connects to the bus only as the admin-panel identity
+  # over TLS (LAW-BASEPROG-INTERNAL-12); identity files come from
+  # baseProg's scripts/bus-provision.sh admin-panel bundle only,
+  # mounted read-only; never the identities root or app bundle.
   admin:
     build: .
     restart: unless-stopped
     env_file:
       - .env
     environment:
-      # Inside the container listen on all interfaces; the published
-      # port below stays bound to 127.0.0.1 only. Outside Docker the
-      # binary defaults to 127.0.0.1:8091 (LAW-BASEPROG-ADMIN-19).
       ADMIN_ADDR: ":8091"
+      BASEPROG_BUS_IDENTITY_DIR: "/run/bus-identities"
+      BASEPROG_BUS_TLS_CA_FILE: "/run/bus-identities/ca.pem"
     ports:
       - "127.0.0.1:8091:8091"
+    volumes:
+      - ${BASEPROG_BUS_IDENTITY_DIR_HOST:-../baseProg/bus-secrets/identities/admin-panel}:/run/bus-identities:ro
     mem_limit: 256m
     cpus: 0.5

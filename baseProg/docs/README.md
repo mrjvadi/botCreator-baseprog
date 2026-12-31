@@ -7,11 +7,12 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
 
 ## قواعد مشترک همه‌ی سرویس‌ها
 
-- **auth روی NATS** — HTTP gateway با هدر `X-API-Key` محافظت می‌شه و
-  کلید مشتری فقط به شکل هش SHA-256 ذخیره می‌شه. اتصال NATS با
-  `NATS_CREDS_FILE` هویت می‌گیره و subjectهای `admin.*` فقط وقتی
-  `BASEPROG_ENABLE_ADMIN_NATS=1` و creds هر دو باشند subscribe می‌شوند؛
-  روی باس بی‌هویت هیچ subject ادمینی باز نیست (LAW-NATS-03).
+- **auth روی NATS** — هر هویت باس credential جدا و ACL سمت سرور دارد و
+  اتصال بی‌هویت ممنوع است (LAW-BASEPROG-INTERNAL-12). هر درخواست
+  `svc.v1` envelope امضاشده هویت دارای یال را می‌خواهد؛ مصرف‌کننده
+  نام‌برده روی endpoint عمومی علاوه بر امضا همان هدر `X-API-Key` و
+  scope و سهمیه و ترافیک HTTP را دارد و endpoint داخلی و `admin.*`
+  فقط delegation امضاشده admin-panel با scope برابر subject را.
 - **الگوی subject**: `svc.{version}.{service}.{endpoint}` —
   مثلاً `svc.v1.currency.latest`. همیشه request-reply (نه pub/sub) مگر
   رویدادها که زیر `events.{service}.updated` منتشر می‌شن.
@@ -27,7 +28,7 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
   | `404` | کلید/شناسه/نماد پیدا نشد |
   | `500` | خطای داخلی (مثلاً Redis/Mongo/Elasticsearch در دسترس نیست) |
 
-  (`401`/`429` مخصوص HTTP gatewayن؛ روی NATS هویت با creds و ACL سمت سرور است.)
+  (`401`/`403`/`429` روی NATS عمومی هم هست؛ داخلی فقط با envelope امضاشده.)
 
 - **مقیاس‌پذیری**: چند نمونه از یک سرویس (`ROLE=api`) که به یک NATS
   مشترک وصلن، خودکار پشت یک `queue group` (از `nats.go/micro`) بار رو
@@ -35,18 +36,19 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
 - **اتصال پایه** (همه‌ی مثال‌ها این رو فرض می‌کنن):
 
   ```sh
-  export NATS_URL=nats://127.0.0.1:4422   # پورت docker-compose خودِ این پروژه، نه 4222 پیش‌فرض
-  nats request svc.v1.<service>.<endpoint> '{...}' --server $NATS_URL
+  export NATS_URL=tls://127.0.0.1:4422   # باس TLS؛ فقط bundle هویت خودت را از مالک بگیر
+  # درخواست svc.v1 باید با credential خودت امضا شود و مصرف‌کننده
+  # X-API-Key هم بفرستد؛ CLI بدون envelope امضاشده رد می‌شود.
   ```
 
   ```go
   import "github.com/nats-io/nats.go"
 
-  nc, err := nats.Connect("nats://127.0.0.1:4422", nats.Name("my-client"))
+  nc, err := nats.Connect("tls://127.0.0.1:4422", nats.Name("my-client") /* + NKey identity + pinned CA */)
   if err != nil { /* NATS اختیاریه؛ سرویس‌ها بدونش هم روی HTTP کار می‌کنن */ }
   defer nc.Drain()
 
-  resp, err := nc.Request("svc.v1.currency.latest", []byte(`{}`), 2*time.Second)
+  // resp := signed request as your own identity (+ X-API-Key for consumer public endpoints)
   ```
 
 ## سرویس‌ها
