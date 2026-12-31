@@ -23,6 +23,15 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 	if _, err := s.project(id); err != nil {
 		return nil, err
 	}
+	// Round 5: a write action and try require the admin role on the
+	// server, whatever HTTP method carried them; a readonly
+	// operator never executes a command through GET or POST.
+	if isNilAdminWriteAction(action) && id.Role != "admin" {
+		_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+			Actor: actorOf(id), Action: "admin." + action, Result: "rejected",
+			Reason: "readonly-role", Origin: "admin"})
+		return nil, ErrForbidden
+	}
 	switch action {
 	case "status":
 		version, hash, history, live := s.store.livePolicyState(id)
@@ -74,6 +83,17 @@ func (s *Service) AdminHandle(ctx context.Context, id Identity, action string, b
 		return json.Marshal(reply)
 	}
 	return nil, ErrBadRequest
+}
+
+// isNilAdminWriteAction reports whether an admin action writes or
+// executes (try runs a chat/command; providers.put stores a key).
+// Read actions stay available to a readonly operator.
+func isNilAdminWriteAction(action string) bool {
+	switch action {
+	case "try", "providers.put", "settings.put", "policy.put":
+		return true
+	}
+	return false
 }
 
 // AuditList exposes the project+instance audit trail to its

@@ -19,6 +19,9 @@ func TestRound3ConfirmInstanceAndManifestHash(t *testing.T) {
 	tool := Tool{Name: "proj_sensitive", Description: "fake", Schema: map[string]string{"x": "string"}, ImplID: "proj.sensitive", ImplVersion: "1",
 		CostClass: CostFree, Risk: RiskSensitive, Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { ran++; return "ok", nil }}
+	if err := svc.RegisterToolImplementation(tool); err != nil {
+		t.Fatal(err)
+	}
 	un, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -35,8 +38,8 @@ func TestRound3ConfirmInstanceAndManifestHash(t *testing.T) {
 		t.Fatal("manifest hash must bind schema/description/caps")
 	}
 	if _, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{changed}},
-		testConfirmer.Mint(a, "manifest.approve", un.Hash)); !errors.Is(err, ErrConfirm) {
-		t.Fatalf("proof for old manifest definition approved changed manifest: %v", err)
+		testConfirmer.Mint(a, "manifest.approve", un.Hash)); err == nil {
+		t.Fatal("proof for old manifest definition approved changed manifest")
 	}
 	if _, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}},
 		testConfirmer.Mint(a, "manifest.approve", un.Hash)); err != nil {

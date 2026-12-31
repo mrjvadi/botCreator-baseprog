@@ -140,6 +140,20 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			writeJSONError(w, http.StatusBadRequest, "project, instance and action are required")
 			return
 		}
+		// Round 5: a write action (try) is POST-only with CSRF
+		// (RequireSession enforces CSRF + readonly on mutations);
+		// GET try never executes, and a readonly operator is
+		// refused here too, before anything is signed or sent.
+		if nilAdminWriteActions[action] {
+			if operatorRoleFromContext(r.Context()) != "admin" {
+				writeJSONError(w, http.StatusForbidden, "readonly operator cannot perform nil admin write actions")
+				return
+			}
+			if r.Method != http.MethodPost {
+				writeJSONError(w, http.StatusMethodNotAllowed, "POST only for nil admin write actions")
+				return
+			}
+		}
 		var payload []byte
 		if r.Method == http.MethodPost {
 			var body json.RawMessage

@@ -59,6 +59,11 @@ func TestRound4ConfirmLifetimeAndImplHash(t *testing.T) {
 		ToolDefinitionHash(base) == ToolDefinitionHash(otherVer) {
 		t.Fatal("implementation id/version must change the tool hash")
 	}
+	for _, impl := range []Tool{base, other, otherVer} {
+		if err := svc.RegisterToolImplementation(impl); err != nil {
+			t.Fatal(err)
+		}
+	}
 	un, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{base}}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +165,9 @@ func TestRound4AuditAndManifestInstance(t *testing.T) {
 		CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 100,
 		ImplID: "proj.inst.tool", ImplVersion: "1",
 		Run: func(context.Context, map[string]string) (string, error) { ran++; return "ok", nil }}
+	if err := svc.RegisterToolImplementation(tool); err != nil {
+		t.Fatal(err)
+	}
 	un, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
 	if err != nil {
 		t.Fatal(err)

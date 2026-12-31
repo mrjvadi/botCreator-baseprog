@@ -30,8 +30,13 @@
 //     and graph first, then positive + at least 3 negative scenarios,
 //     then code and isolation/injection/leak tests, then a separate
 //     inspector. See FakeEchoTool for a worked fake example + its test.
-//   - Project-specific tool/command: declare it in that instance's
-//     Manifest (tools.go, project+instance scoped) with schema, risk,
+//   - Project-specific tool/command: first register its
+//     implementation once with RegisterToolImplementation
+//     (registry.go; ImplID+ImplVersion unique, a second registration
+//     with a different definition or Run is rejected), then declare
+//     it in that instance's Manifest (tools.go, project+instance
+//     scoped) with the same definition hash; an unregistered ImplID
+//     or a mismatched hash never enters a manifest. Schema, risk,
 //     confirmation, cost, implementation id and code version, and
 //     the explicit never list plus the concept allowlist (an unknown
 //     sensitive name shape is rejected by default); the owner

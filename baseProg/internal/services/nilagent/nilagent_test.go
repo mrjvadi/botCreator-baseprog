@@ -30,8 +30,13 @@ func setup(t *testing.T) (*Service, Identity, Identity) {
 	if _, err := svc.RegisterProject("proj-b", "owner-b", "free"); err != nil {
 		t.Fatal(err)
 	}
+	for _, proj := range []string{"proj-a", "proj-b"} {
+		if err := svc.RegisterProjectInstance(proj, "inst-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	all := map[string]bool{ScopeChat: true, ScopeRead: true, ScopePolicy: true, ScopeSettings: true, ScopeAdmin: true, ScopeCRM: true}
-	return svc, Identity{ProjectID: "proj-a", InstanceID: "inst-1", Scopes: all}, Identity{ProjectID: "proj-b", InstanceID: "inst-1", Scopes: all}
+	return svc, Identity{ProjectID: "proj-a", InstanceID: "inst-1", Role: "admin", Scopes: all}, Identity{ProjectID: "proj-b", InstanceID: "inst-1", Role: "admin", Scopes: all}
 }
 
 func TestChatAndIdempotencyNoDoubleCount(t *testing.T) {
@@ -257,6 +262,9 @@ func TestFakeToolExampleAndManifestTool(t *testing.T) {
 		Schema: map[string]string{}, CostClass: CostFree, Risk: RiskRead,
 		Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { return "ok", nil }}
+	if err := svc.RegisterToolImplementation(tool); err != nil {
+		t.Fatal(err)
+	}
 	unapproved, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
 	if err != nil || unapproved.Hash == "" || unapproved.Approved {
 		t.Fatalf("manifest without proof must stay unapproved: %v %+v", err, unapproved)

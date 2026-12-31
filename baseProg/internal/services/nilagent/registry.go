@@ -2,6 +2,7 @@ package nilagent
 
 import (
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -26,6 +27,96 @@ type Service struct {
 	idem      map[string]*idemCall // project+instance+key -> atomic claim
 	crm       *crmStore
 	monitor   map[string]MonitorSource
+	// impls is the unique tool implementation registry (round 5):
+	// ImplID+ImplVersion -> definition hash + Run identity. A second
+	// registration with the same id/version but a different
+	// definition or Run is rejected, and a manifest tool is accepted
+	// only with a registered ImplID and the same definition hash.
+	impls map[string]implRecord
+	// instances is the per-project instance registry (round 5):
+	// every registered project, config or not, knows its instances;
+	// a fabricated instance is never a valid identity inside.
+	instances map[string]map[string]bool
+}
+
+type implRecord struct {
+	hash string
+	run  uintptr
+}
+
+func runIdentity(t Tool) uintptr {
+	if t.Run == nil {
+		return 0
+	}
+	return reflect.ValueOf(t.Run).Pointer()
+}
+
+// RegisterToolImplementation registers one tool implementation in
+// the unique implementation registry (LAW-BASEPROG-NIL-08 round 5).
+// Re-registering the identical definition and Run is idempotent; the
+// same ImplID+ImplVersion with a different definition or a different
+// Run is an explicit conflict, so a confirmation proof for one
+// implementation can never approve another behaviour under the same
+// identity. A manifest tool must reference a registered ImplID with
+// the same definition hash (PutManifest enforces it).
+func (s *Service) RegisterToolImplementation(t Tool) error {
+	if err := validateTool(t); err != nil {
+		return err
+	}
+	rec := implRecord{hash: ToolDefinitionHash(t), run: runIdentity(t)}
+	k := t.ImplID + "\x00" + t.ImplVersion
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.impls[k]; ok {
+		if cur != rec {
+			return wrapSentinel(ErrVersion,
+				"tool implementation %s version %s already registered with different definition or Run",
+				t.ImplID, t.ImplVersion)
+		}
+		return nil
+	}
+	s.impls[k] = rec
+	return nil
+}
+
+// checkManifestImpl enforces the registered-implementation gate for
+// one manifest tool: registered ImplID+ImplVersion, same definition
+// hash, same Run identity.
+func (s *Service) checkManifestImpl(t Tool) error {
+	k := t.ImplID + "\x00" + t.ImplVersion
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.impls[k]
+	if !ok {
+		return wrapSentinel(ErrForbidden,
+			"tool %s implementation %s version %s is not registered",
+			t.Name, t.ImplID, t.ImplVersion)
+	}
+	if cur.hash != ToolDefinitionHash(t) || cur.run != runIdentity(t) {
+		return wrapSentinel(ErrVersion,
+			"tool %s definition or Run differs from registered implementation %s version %s",
+			t.Name, t.ImplID, t.ImplVersion)
+	}
+	return nil
+}
+
+// RegisterProjectInstance registers one instance id in the project's
+// own instance registry (round 5). The project must already be
+// registered; re-registering the same instance is idempotent.
+func (s *Service) RegisterProjectInstance(projectID, instanceID string) error {
+	if !validID(instanceID) {
+		return ErrBadRequest
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.projects[projectID]; !ok {
+		return ErrForbidden
+	}
+	if s.instances[projectID] == nil {
+		s.instances[projectID] = map[string]bool{}
+	}
+	s.instances[projectID][instanceID] = true
+	return nil
 }
 
 func New(model ModelClient, sealKey []byte) *Service {
@@ -40,25 +131,27 @@ func New(model ModelClient, sealKey []byte) *Service {
 		queue: newJobQueue(), model: model, confirms: &confirmVerifier{},
 		idem: map[string]*idemCall{},
 		crm:  newCRMStore(), monitor: map[string]MonitorSource{},
+		impls: map[string]implRecord{}, instances: map[string]map[string]bool{},
 	}
-	// PutProvider enforces the registry check internally (round 4):
-	// registered project, and for a config project a registered
-	// instance; ghost/empty-instance identities never store a key.
+	// General catalog tools are registered implementations from the
+	// start; a manifest may reference them only with the same hash.
+	for _, t := range GeneralTools {
+		_ = svc.RegisterToolImplementation(t)
+	}
+	// PutProvider enforces the registry check internally (rounds
+	// 4-5): registered project and an instance registered in that
+	// project's own instance registry, config or not; a fabricated
+	// instance (inst-999) never stores a key.
 	svc.providers.validateIdentity = func(id Identity) error {
 		if _, err := svc.project(id); err != nil {
 			return err
 		}
 		svc.mu.Lock()
 		defer svc.mu.Unlock()
-		if cfg, ok := svc.configs[id.ProjectID]; ok {
-			for _, inst := range cfg.Instances {
-				if inst == id.InstanceID {
-					return nil
-				}
-			}
-			return ErrForbidden
+		if svc.instances[id.ProjectID][id.InstanceID] {
+			return nil
 		}
-		return nil
+		return ErrForbidden
 	}
 	return svc
 }
@@ -136,6 +229,12 @@ func (s *Service) PutManifest(id Identity, m Manifest, approveProof string) (Man
 	}
 	for _, t := range m.Tools {
 		if err := validateTool(t); err != nil {
+			return Manifest{}, err
+		}
+		if err := s.checkManifestImpl(t); err != nil {
+			_ = s.audit.Append(AuditEntry{ProjectID: id.ProjectID, InstanceID: id.InstanceID,
+				Actor: actorOf(id), Action: "manifest.put", Result: "rejected",
+				Reason: "unregistered-or-mismatched-implementation", Origin: "admin"})
 			return Manifest{}, err
 		}
 	}
@@ -221,7 +320,7 @@ func personalDataGate(rec Record) error {
 		addressList.MatchString(text) || cityLike.MatchString(text) ||
 		addressFaCity.MatchString(text) || addressFaHome.MatchString(text) ||
 		streetFaNum.MatchString(text) || faNameCityNumber(text) ||
-		addressTailNumber(text) {
+		addressTailNumber(text) || personalCooccurrence(text) {
 		return wrapSentinel(ErrForbidden, "personal data cannot be promoted to shared knowledge")
 	}
 	return nil
@@ -231,6 +330,19 @@ func personalDataGate(rec Record) error {
 // marbuta, diacritics, ZWNJ) so Persian name/address shapes match
 // in either spelling (round 4).
 func normalizeFaText(s string) string {
+	// Persian/Arabic digits and the Persian comma fold to ASCII so
+	// a number or address list cannot hide behind them (round 5).
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r >= '۰' && r <= '۹':
+			return '0' + (r - '۰')
+		case r >= '٠' && r <= '٩':
+			return '0' + (r - '٠')
+		case r == '،':
+			return ','
+		}
+		return r
+	}, s)
 	r := strings.NewReplacer(
 		"ي", "ی", "ك", "ک", "ة", "ه", "ؤ", "و", "إ", "ا", "أ", "ا",
 		"\u200c", " ", "\u064b", "", "\u064c", "", "\u064d", "",
@@ -307,6 +419,132 @@ func addressTailNumber(text string) bool {
 		}
 	}
 	return true
+}
+
+// personalCooccurrence is the round 5 shared gate: a person's name
+// co-occurring with a place, home, apartment, or address, in
+// English or Persian, is personal data and never shares. Shapes:
+// "ali rezaei's apartment is near valiasr in tehran", "the apartment
+// of ali rezaei is in tehran", "sara ahmadi near ahmadabad mashhad",
+// Persian name + نزدیک/آپارتمان/خانه/زندگی + place, name with the
+// Persian comma address list, and name + street + Persian-digit
+// number (digits already folded). General public knowledge with a
+// place but no person name ("valiasr street is in tehran", "تهران
+// پایتخت ایران است") stays shareable.
+func personalCooccurrence(text string) bool {
+	lower := strings.ToLower(text)
+	lower = strings.ReplaceAll(lower, "'s ", " ")
+	lower = strings.ReplaceAll(lower, "’s ", " ")
+	fields := strings.FieldsFunc(lower, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' ||
+			r >= '\u0600' && r <= '\u06ff')
+	})
+	if len(fields) < 2 {
+		return false
+	}
+	place := map[string]bool{
+		// English home/address/place indicators and nouns.
+		"apartment": true, "flat": true, "home": true, "house": true,
+		"residence": true, "address": true, "near": true, "nearby": true,
+		"street": true, "avenue": true, "road": true, "alley": true,
+		"boulevard": true, "district": true, "neighborhood": true,
+		"neighbourhood": true, "valiasr": true, "ahmadabad": true,
+		"tehran": true, "mashhad": true, "isfahan": true, "esfahan": true,
+		"shiraz": true, "tabriz": true, "karaj": true, "qom": true,
+		"ahvaz": true, "rasht": true, "kerman": true, "yazd": true,
+		"ardabil": true, "zanjan": true, "qazvin": true, "arak": true,
+		"hamadan": true, "urmia": true, "sanandaj": true,
+		"kermanshah": true, "bushehr": true, "gorgan": true, "sari": true,
+		// Persian home/address/place indicators and nouns.
+		"آپارتمان": true, "خانه": true, "منزل": true, "نزدیک": true,
+		"ساکن": true, "زندگی": true, "آدرس": true, "نشانی": true,
+		"خیابان": true, "کوچه": true, "بلوار": true, "میدان": true,
+		"پلاک": true, "محله": true, "شهرک": true, "ولیعصر": true,
+		"احمدآباد": true, "تهران": true, "مشهد": true, "اصفهان": true,
+		"شیراز": true, "تبریز": true, "کرج": true, "قم": true,
+		"اهواز": true, "رشت": true, "کرمان": true, "یزد": true,
+		"اردبیل": true, "زنجان": true, "قزوین": true, "اراک": true,
+		"همدان": true, "ارومیه": true, "سنندج": true, "کرمانشاه": true,
+		"بوشهر": true, "گرگان": true, "ساری": true,
+	}
+	homeNoun := map[string]bool{
+		"apartment": true, "flat": true, "home": true, "house": true,
+		"residence": true, "address": true,
+		"آپارتمان": true, "خانه": true, "منزل": true, "آدرس": true, "نشانی": true,
+	}
+	// Tokens that never count as part of a person name: function
+	// words, place nouns, geography, and common public-knowledge
+	// vocabulary.
+	notName := map[string]bool{}
+	for k := range place {
+		notName[k] = true
+	}
+	for _, w := range []string{
+		"the", "a", "an", "is", "are", "was", "were", "of", "in", "at",
+		"on", "and", "or", "to", "from", "by", "with", "for", "has",
+		"have", "had", "its", "it", "this", "that", "my", "his", "her",
+		"their", "your", "our", "he", "she", "they", "we", "you",
+		"capital", "city", "town", "village", "province", "country",
+		"tower", "mountain", "mount", "river", "lake", "sea", "ocean",
+		"park", "museum", "university", "school", "hospital",
+		"building", "bridge", "square", "place", "area", "region",
+		"iran", "long", "public", "general", "known", "famous",
+		"main", "central", "north", "south", "east", "west",
+		"large", "small", "new", "old", "modern", "private",
+		"family", "lives", "living", "resides", "located",
+		"در", "از", "به", "با", "و", "است", "بود", "می", "کند",
+		"میکند", "شهر", "پایتخت", "ایران", "عمومی", "معروف",
+		"بزرگ", "اصلی", "جدید", "قدیمی", "شمال", "جنوب", "شرق", "غرب",
+		"مرکز", "منطقه", "استان", "کشور", "رود", "کوه", "دریا",
+		"دانشگاه", "مدرسه", "بیمارستان", "ساختمان", "پل", "پارک",
+	} {
+		notName[w] = true
+	}
+	nameLike := func(tok string) bool {
+		if notName[tok] || len([]rune(tok)) < 2 {
+			return false
+		}
+		for _, r := range tok {
+			if r >= '0' && r <= '9' {
+				return false
+			}
+		}
+		return true
+	}
+	hasPlace := false
+	for _, f := range fields {
+		if place[f] {
+			hasPlace = true
+			break
+		}
+	}
+	if !hasPlace {
+		return false
+	}
+	// Two consecutive name-like tokens next to any place/home/
+	// address indicator: a person name located somewhere.
+	for i := 0; i+1 < len(fields); i++ {
+		if nameLike(fields[i]) && nameLike(fields[i+1]) {
+			return true
+		}
+	}
+	// A single name attached to a home noun, either order or with
+	// "of": "ali apartment", "apartment of ali", "خانه علی".
+	for i, f := range fields {
+		if !homeNoun[f] {
+			continue
+		}
+		if i > 0 && nameLike(fields[i-1]) {
+			return true
+		}
+		if i+1 < len(fields) && nameLike(fields[i+1]) {
+			return true
+		}
+		if i+2 < len(fields) && fields[i+1] == "of" && nameLike(fields[i+2]) {
+			return true
+		}
+	}
+	return false
 }
 
 // PromoteShared promotes one knowledge record to shared scope. It
@@ -676,12 +914,14 @@ func (s *Service) RegisterProjectConfig(c ProjectConfig) error {
 			return wrapSentinel(ErrVersion, "project %s already registered with different config", c.ProjectID)
 		}
 		s.configs[c.ProjectID] = c
+		s.registerInstancesLocked(c)
 		s.mu.Unlock()
 		return nil
 	}
 	s.projects[c.ProjectID] = Project{ProjectID: c.ProjectID, Owner: c.Owner,
 		Plan: c.Plan, CreatedAt: time.Now().UTC()}
 	s.configs[c.ProjectID] = c
+	s.registerInstancesLocked(c)
 	s.mu.Unlock()
 	return s.audit.Append(AuditEntry{ProjectID: c.ProjectID, Actor: "registry",
 		Action: "project.register", Result: "ok", Origin: "admin"})
@@ -708,6 +948,17 @@ func sameStringSet(a, b []string) bool {
 	return true
 }
 
+// registerInstancesLocked records config instances in the project
+// instance registry. Caller holds s.mu.
+func (s *Service) registerInstancesLocked(c ProjectConfig) {
+	if s.instances[c.ProjectID] == nil {
+		s.instances[c.ProjectID] = map[string]bool{}
+	}
+	for _, inst := range c.Instances {
+		s.instances[c.ProjectID][inst] = true
+	}
+}
+
 // ProjectInstances returns the registered instance ids of a project.
 func (s *Service) ProjectInstances(projectID string) []string {
 	s.mu.Lock()
@@ -715,7 +966,11 @@ func (s *Service) ProjectInstances(projectID string) []string {
 	if c, ok := s.configs[projectID]; ok {
 		return append([]string(nil), c.Instances...)
 	}
-	return nil
+	var out []string
+	for inst := range s.instances[projectID] {
+		out = append(out, inst)
+	}
+	return out
 }
 
 // AdminProjectFromScopes resolves the admin target project only from

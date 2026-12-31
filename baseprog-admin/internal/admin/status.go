@@ -99,6 +99,9 @@ func (c *Client) requestAs(subject string, payload []byte, operator, role string
 // subjects); with a scope+instance it signs through signScoped so
 // the scope and instance travel inside the signed envelope.
 func (c *Client) requestScoped(subject string, payload []byte, operator, role, scope, instance string) (*nats.Msg, error) {
+	if c == nil || c.Bus == nil || c.NC == nil {
+		return nil, errors.New("bus not connected")
+	}
 	m := &nats.Msg{Subject: subject, Data: payload, Header: nats.Header{}}
 	var err error
 	if scope == "" && instance == "" {
@@ -247,6 +250,11 @@ func (c *Client) GetConfig(operator, role, service string) (json.RawMessage, err
 
 // nilAdminActions is the closed nil general-management action set
 // the panel may call (svc.v1.nil.admin.<action> internal edges).
+// nilAdminWriteActions are the nil admin actions that write or
+// execute (round 5): POST + CSRF in the panel route and the admin
+// role on the server, regardless of HTTP method.
+var nilAdminWriteActions = map[string]bool{"try": true}
+
 var nilAdminActions = map[string]bool{
 	"status": true, "usage": true, "settings": true, "people": true,
 	"groups": true, "knowledge": true, "learned": true,
@@ -281,6 +289,11 @@ func (c *Client) NilAdmin(operator, role, project, instance, action string, payl
 	}
 	if !nilAdminActions[action] {
 		return nil, errors.New("nil admin action not in closed catalog")
+	}
+	// Round 5: try is a write/execute action; a readonly operator
+	// never reaches it, whatever route or method carried it.
+	if nilAdminWriteActions[action] && role != "admin" {
+		return nil, errors.New("readonly operator cannot perform nil admin write actions")
 	}
 	if len(payload) == 0 {
 		payload = []byte("{}")

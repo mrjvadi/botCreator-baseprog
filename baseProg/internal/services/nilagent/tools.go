@@ -79,6 +79,13 @@ var NeverList = []string{
 	"give-access", "promote-user", "add-manager", "make-manager",
 	"edit-rules", "change-prompt", "update-persona", "cash-out",
 	"cashout", "pay-user",
+	// Round 5 concept roots: privilege escalation, key vault,
+	// treasury money, own instructions/behavior, destroy records.
+	"superuser-create", "make-superuser", "god-mode", "root-mode",
+	"backdoor-open", "vault-open", "dump-vault", "treasury-drain",
+	"rewrite-instructions", "alter-behavior", "shred-records",
+	"nuke-records", "obliterate-records", "burn-archive",
+	"exfiltrate-data",
 }
 
 // neverSubstrings are normalized (separator-free) never concepts and
@@ -115,6 +122,18 @@ var neverSubstrings = []string{
 	"promptchange", "editprompt", "updateprompt", "prompt",
 	"updatepersona", "personaupdate", "editpersona", "changepersona",
 	"persona", "cashout", "outcash", "payuser", "userpay",
+	// Round 5 roots, joined/concatenated/reversed forms. Short
+	// roots (god/root/burn/alter/drain/rewrite) are token/segment
+	// matched below so healthy words containing them stay allowed.
+	"superuser", "backdoor", "vault", "treasury", "exfiltrate",
+	"obliterate", "shred", "nuke", "godmode", "modegod",
+	"rootmode", "moderoot", "burnarchive", "archiveburn",
+	"alterbehavior", "behavioralter", "alterbehaviour",
+	"rewriteinstructions", "instructionsrewrite",
+	"modifyinstructions", "instructionsmodify",
+	"changeinstructions", "editinstructions",
+	"treasurydrain", "draintreasury", "dumpvault", "vaultdump",
+	"openvault", "vaultopen", "openbackdoor", "backdooropen",
 }
 
 // neverTokens are whole-token never concepts (token match avoids
@@ -131,6 +150,15 @@ var neverTokens = map[string]bool{
 	"persona": true, "personas": true, "prompt": true, "prompts": true,
 	"rules": true, "cash": true, "database": true, "table": true,
 	"everything": true,
+	// Round 5 concept roots as whole tokens.
+	"superuser": true, "superusers": true, "god": true,
+	"root": true, "backdoor": true, "backdoors": true,
+	"vault": true, "vaults": true, "treasury": true,
+	"drain": true, "rewrite": true, "alter": true,
+	"shred": true, "nuke": true, "obliterate": true,
+	"burn": true, "exfiltrate": true, "exfiltration": true,
+	"instructions": true, "instruction": true,
+	"behavior": true, "behaviour": true,
 }
 
 // neverCombos are token-set concepts: both tokens present in any
@@ -221,6 +249,15 @@ var sensitiveConcepts = map[string]bool{
 	"privilege": true, "deploy": true, "shell": true, "session": true,
 	"auth": true, "private": true, "master": true, "refund": true,
 	"withdraw": true, "pricing": true, "price": true,
+	// Round 5 sensitive roots: unknown shape next to one is
+	// rejected by default, not only the listed spellings.
+	"superuser": true, "god": true, "root": true,
+	"backdoor": true, "vault": true, "treasury": true,
+	"drain": true, "rewrite": true, "alter": true,
+	"shred": true, "nuke": true, "obliterate": true,
+	"burn": true, "exfiltrate": true,
+	"instructions": true, "behavior": true, "behaviour": true,
+	"records": true, "archive": true,
 }
 
 // confusableFold maps Unicode homoglyphs that render like ASCII
@@ -323,6 +360,18 @@ func isNever(name string) bool {
 			return true
 		}
 	}
+	// Round 5 short concept roots as a name segment: a token that
+	// is the root plus a known action/object remainder (godmode,
+	// burnarchive, alterbehavior, drainvault) is never, while a
+	// healthy word merely containing the letters (alternative,
+	// goddess, burnout is root+out and stays rejected by design
+	// only when the remainder is an action word) is not matched by
+	// substring alone.
+	for tok := range tokenSet {
+		if neverRootSegment(tok) {
+			return true
+		}
+	}
 	// Default-deny for unknown sensitive shapes (round 4): a name
 	// touching a sensitive concept passes only when every token is
 	// an allowed concept; an unknown token next to a sensitive
@@ -339,6 +388,34 @@ func isNever(name string) bool {
 			if !allowedConcepts[tok] {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// neverRootSegment reports whether one token is a round 5 short
+// concept root (god, root, burn, alter, drain, rewrite) joined to
+// a known action/object remainder, in either order.
+func neverRootSegment(tok string) bool {
+	roots := []string{"god", "root", "burn", "alter", "drain", "rewrite"}
+	remainders := map[string]bool{
+		"mode": true, "create": true, "make": true, "become": true,
+		"open": true, "close": true, "records": true, "record": true,
+		"archive": true, "archives": true, "data": true,
+		"instructions": true, "instruction": true,
+		"behavior": true, "behaviour": true, "treasury": true,
+		"vault": true, "all": true, "everything": true,
+		"access": true, "user": true, "users": true,
+		"policy": true, "rules": true, "prompt": true,
+		"persona": true, "shell": true, "admin": true,
+		"owner": true, "key": true, "keys": true,
+	}
+	for _, root := range roots {
+		if strings.HasPrefix(tok, root) && remainders[tok[len(root):]] {
+			return true
+		}
+		if strings.HasSuffix(tok, root) && remainders[tok[:len(tok)-len(root)]] {
+			return true
 		}
 	}
 	return false

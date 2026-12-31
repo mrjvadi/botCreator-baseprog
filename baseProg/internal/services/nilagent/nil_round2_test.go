@@ -19,6 +19,9 @@ func TestRound2ChatToolConfirmationGate(t *testing.T) {
 	tool := Tool{Name: "proj_sensitive", Description: "fake", Schema: map[string]string{}, ImplID: "proj.sensitive", ImplVersion: "1",
 		CostClass: CostFree, Risk: RiskSensitive, Timeout: time.Second, MaxOutput: 100,
 		Run: func(context.Context, map[string]string) (string, error) { ran++; return "ok", nil }}
+	if err := svc.RegisterToolImplementation(tool); err != nil {
+		t.Fatal(err)
+	}
 	un, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{tool}}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -238,6 +241,9 @@ func TestRound2SealKeyAndHasKey(t *testing.T) {
 	if _, err := noSeal.RegisterProject("proj-a", "o", "pro"); err != nil {
 		t.Fatal(err)
 	}
+	if err := noSeal.RegisterProjectInstance("proj-a", "inst-1"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := noSeal.providers.PutProvider(a, Provider{Name: "p", Kind: "chat"}, "fake-key"); !errors.Is(err, ErrSealKey) {
 		t.Fatalf("sealing without env seal key must fail: %v", err)
 	}
@@ -284,9 +290,11 @@ func TestRound2SensitiveScopeCRMAndAudit(t *testing.T) {
 		t.Fatalf("CRM write without scope: %v", err)
 	}
 	// Manifest approval bool no longer exists: empty proof = unapproved.
-	m, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{
-		{Name: "proj_tool", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10, ImplID: "proj.tool", ImplVersion: "1"},
-	}}, "true")
+	projTool := Tool{Name: "proj_tool", CostClass: CostFree, Risk: RiskRead, Timeout: time.Second, MaxOutput: 10, ImplID: "proj.tool", ImplVersion: "1"}
+	if err := svc.RegisterToolImplementation(projTool); err != nil {
+		t.Fatal(err)
+	}
+	m, err := svc.PutManifest(a, Manifest{Version: 1, Tools: []Tool{projTool}}, "true")
 	if !errors.Is(err, ErrConfirm) || m.Approved {
 		t.Fatalf("manifest bool-like proof must fail: %v %+v", err, m)
 	}
