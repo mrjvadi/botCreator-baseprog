@@ -9,7 +9,7 @@ func TestBinanceHandleMessage(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("miniTicker update stores the close price", func(t *testing.T) {
-		a := &binanceWSAgent{store: newTestStore(t)}
+		a := &binanceWSAgent{store: newTestStore(t), symbols: []string{"BTCUSDT", "ETHUSDT", "USDTTRY", "USDTBRL", "USDTZAR", "USDTAED"}}
 		a.handleMessage(ctx, []byte(`{"stream":"btcusdt@miniTicker","data":{"e":"24hrMiniTicker","E":1700000000000,"s":"BTCUSDT","c":"67543.21000000","o":"66000.00000000","h":"68000.00000000","l":"65500.00000000","v":"12345.678","q":"830000000.00"}}`))
 		q, ok, err := a.store.Get(ctx, "binance_btcusdt")
 		if err != nil {
@@ -27,7 +27,7 @@ func TestBinanceHandleMessage(t *testing.T) {
 	})
 
 	t.Run("different symbol gets its own key", func(t *testing.T) {
-		a := &binanceWSAgent{store: newTestStore(t)}
+		a := &binanceWSAgent{store: newTestStore(t), symbols: []string{"BTCUSDT", "ETHUSDT", "USDTTRY", "USDTBRL", "USDTZAR", "USDTAED"}}
 		a.handleMessage(ctx, []byte(`{"stream":"ethusdt@miniTicker","data":{"s":"ETHUSDT","c":"3521.55"}}`))
 		q, ok, err := a.store.Get(ctx, "binance_ethusdt")
 		if err != nil {
@@ -42,7 +42,7 @@ func TestBinanceHandleMessage(t *testing.T) {
 	})
 
 	t.Run("zero close price is ignored", func(t *testing.T) {
-		a := &binanceWSAgent{store: newTestStore(t)}
+		a := &binanceWSAgent{store: newTestStore(t), symbols: []string{"BTCUSDT", "ETHUSDT", "USDTTRY", "USDTBRL", "USDTZAR", "USDTAED"}}
 		a.handleMessage(ctx, []byte(`{"stream":"btcusdt@miniTicker","data":{"s":"BTCUSDT","c":"0"}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -51,7 +51,7 @@ func TestBinanceHandleMessage(t *testing.T) {
 	})
 
 	t.Run("malformed JSON does not panic", func(t *testing.T) {
-		a := &binanceWSAgent{store: newTestStore(t)}
+		a := &binanceWSAgent{store: newTestStore(t), symbols: []string{"BTCUSDT", "ETHUSDT", "USDTTRY", "USDTBRL", "USDTZAR", "USDTAED"}}
 		a.handleMessage(ctx, []byte(`not json`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -85,7 +85,7 @@ func TestBinanceCurrencyForSymbol(t *testing.T) {
 
 func TestBinanceHandleMessageTagsUSDTTRYAsTRYNotUSD(t *testing.T) {
 	store := newTestStore(t)
-	a := &binanceWSAgent{store: store, health: newHealthTracker(store.rdb, nil, nil)}
+	a := &binanceWSAgent{store: store, symbols: []string{"USDTTRY"}, health: newHealthTracker(store.rdb, nil, nil)}
 	raw := []byte(`{"stream":"usdttry@miniTicker","data":{"s":"USDTTRY","c":"48.62"}}`)
 	a.handleMessage(context.Background(), raw)
 

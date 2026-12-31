@@ -295,7 +295,7 @@ func TestConversionAgeUnknownWhenOneSourceUnknown(t *testing.T) {
 	if err := c.store.rdb.HDel(ctx, redisKey, seenField(priceField)).Err(); err != nil {
 		t.Fatal(err)
 	}
-	if _, seen, err := c.rateToIRTAt(ctx, "USD", 0, now); err != nil || seen != -1 {
+	if _, seen, _, err := c.rateToIRTAt(ctx, "USD", 0, now); err != nil || seen != -1 {
 		t.Fatalf("rateToIRTAt seen = %d, %v; want -1 (unknown), nil", seen, err)
 	}
 	res, err := c.aggregate(ctx, gramRecord(), "IRT")

@@ -65,6 +65,7 @@ func (a *nobitexWSAgent) Run(ctx context.Context) (err error) {
 		return fmt.Errorf("nobitex-ws: dial: %w", err)
 	}
 	defer conn.Close()
+	guardWSConn(conn)
 
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -79,7 +80,7 @@ func (a *nobitexWSAgent) Run(ctx context.Context) (err error) {
 	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"connect":{},"id":1}`)); err != nil {
 		return fmt.Errorf("nobitex-ws: connect: %w", err)
 	}
-	if _, _, err := conn.ReadMessage(); err != nil { // connect reply
+	if _, _, err := readWSMessage(conn); err != nil { // connect reply
 		return fmt.Errorf("nobitex-ws: connect reply: %w", err)
 	}
 
@@ -102,7 +103,7 @@ func (a *nobitexWSAgent) Run(ctx context.Context) (err error) {
 	log.Printf("nobitex-ws: connected, subscribed to %d symbols", len(a.symbols))
 
 	for {
-		_, raw, err := conn.ReadMessage()
+		_, raw, err := readWSMessage(conn)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -142,6 +143,9 @@ func (a *nobitexWSAgent) handleMessage(ctx context.Context, raw []byte) {
 		return
 	}
 	symbol := strings.TrimPrefix(env.Push.Channel, prefix)
+	if !isSubscribed(subscribedSet(a.symbols), symbol) || iranianPairCurrency(symbol) == "" {
+		return
+	}
 
 	var ob nobitexOrderbookData
 	if err := json.Unmarshal(env.Push.Pub.Data, &ob); err != nil {
@@ -161,12 +165,16 @@ func (a *nobitexWSAgent) handleMessage(ctx context.Context, raw []byte) {
 	// USD/Toman rate (~236,365) matching tgju's live price_dollar_rl/10
 	// (~235,975) to within 0.2% too. Divide by 10 so this source's
 	// Currency:"IRT" tag is actually true.
+	unit := iranianPairCurrency(symbol)
+	if unit == "IRT" {
+		price = price / 10 // raw Rial -> Toman, IRT pairs only
+	}
 	key := nobitexKey(symbol)
 	next := map[string]Quote{key: {
 		Key:       key,
-		Price:     price / 10,
+		Price:     price,
 		UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
-		Currency:  "IRT",
+		Currency:  unit,
 	}}
 	next = applyQuality(ctx, a.store, "nobitex", next, a.quality)
 	changed, err := a.store.UpsertAll(ctx, next)

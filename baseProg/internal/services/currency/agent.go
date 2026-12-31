@@ -2,9 +2,14 @@ package currency
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 )
+
+// errEmptyFetch: an empty snapshot is a provider failure, never a
+// health success (B2-P2-01).
+var errEmptyFetch = errors.New("empty fetch: no usable quotes")
 
 // Publisher lets the agent announce updates (e.g. on NATS) and reports
 // failure: a lost publish must be visible, never silently swallowed
@@ -47,7 +52,17 @@ func (a *snapshotAgent) Run(ctx context.Context) error {
 		a.health.record(ctx, a.providerID, false, time.Since(start), err.Error())
 		return err
 	}
+	if len(quotes) == 0 {
+		err := errEmptyFetch
+		a.health.record(ctx, a.providerID, false, time.Since(start), err.Error())
+		return err
+	}
 	quotes = applyQuality(ctx, a.store, a.providerID, quotes, a.quality)
+	if len(quotes) == 0 {
+		err := errEmptyFetch
+		a.health.record(ctx, a.providerID, false, time.Since(start), err.Error())
+		return err
+	}
 	changed, err := a.store.UpsertAll(ctx, quotes)
 	if err != nil {
 		a.health.record(ctx, a.providerID, false, time.Since(start), err.Error())

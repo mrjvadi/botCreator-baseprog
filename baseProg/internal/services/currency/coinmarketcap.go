@@ -2,7 +2,6 @@ package currency
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -88,16 +87,19 @@ func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, e
 		return nil, fmt.Errorf("coinmarketcap: unexpected status %d", resp.StatusCode)
 	}
 	var body coinmarketcapResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := decodeBoundedJSON(resp.Body, maxCMCBodyBytes, &body); err != nil {
 		return nil, fmt.Errorf("coinmarketcap: decode: %w", err)
 	}
 	if body.Status.ErrorCode != 0 {
 		return nil, fmt.Errorf("coinmarketcap: %s (code %d)", body.Status.ErrorMessage, body.Status.ErrorCode)
 	}
 
+	if len(body.Data) > maxUpstreamTickers {
+		return nil, fmt.Errorf("coinmarketcap: %d items exceeds cap %d", len(body.Data), maxUpstreamTickers)
+	}
 	quotes := make(map[string]Quote, len(body.Data))
 	for _, d := range body.Data {
-		if d.Slug == "" || d.Quote.USD.Price <= 0 {
+		if d.Slug == "" || !validUpstreamKey(d.Slug) || d.Quote.USD.Price <= 0 {
 			continue
 		}
 		key := "coinmarketcap_" + d.Slug

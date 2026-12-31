@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"log"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -49,8 +52,24 @@ func loadYAML(path string, dst any) {
 	_ = yaml.Unmarshal(raw, dst) // a malformed file just leaves defaults in place — validation.go catches genuinely broken required values later
 }
 
+// loadYAMLStrict is loadYAML for the currency service file: a
+// malformed file or an unknown/typo'd field is a fatal, explicit
+// startup error, never silently ignored defaults (B2-P1-14). A
+// missing file still keeps defaults.
+func loadYAMLStrict(path string, dst any) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(dst); err != nil {
+		log.Fatalf("config: %s: %v", path, err)
+	}
+}
+
 func loadServiceYAML(cfg *Config) {
-	loadYAML("config/services/currency.yaml", &cfg.Services.Currency)
+	loadYAMLStrict("config/services/currency.yaml", &cfg.Services.Currency)
 	loadYAML("config/services/news.yaml", &cfg.Services.News)
 	loadYAML("config/services/movies.yaml", &cfg.Services.Movies)
 	loadYAML("config/services/music.yaml", &cfg.Services.Music)
@@ -98,8 +117,8 @@ func envFloat(key string, def float64) float64 {
 		return def
 	}
 	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
-		return def
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return def // NaN/Inf must never silently disable a threshold (B2-P2-08)
 	}
 	return f
 }
@@ -128,8 +147,8 @@ func applyEnvOverrides(cfg *Config) {
 	c.BinanceWSURL = env.String("BINANCE_WS_URL", c.BinanceWSURL)
 	if v := os.Getenv("BINANCE_SYMBOLS"); v != "" {
 		c.BinanceSymbols = splitCSV(v)
-		c.BinanceAllMarket = env.Bool("BINANCE_ALL_MARKET", c.BinanceAllMarket)
 	}
+	c.BinanceAllMarket = env.Bool("BINANCE_ALL_MARKET", c.BinanceAllMarket)
 	c.KrakenWSURL = env.String("KRAKEN_WS_URL", c.KrakenWSURL)
 	if v := os.Getenv("KRAKEN_SYMBOLS"); v != "" {
 		c.KrakenSymbols = splitCSV(v)

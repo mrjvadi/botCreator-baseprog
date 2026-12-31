@@ -22,7 +22,6 @@ type SymbolSource struct {
 	Source   string `json:"source"`
 	Key      string `json:"key"`
 	Currency string `json:"currency,omitempty"`
-	ChangeTo string `json:"change_to,omitempty"`
 }
 
 type SymbolRecord struct {
@@ -31,6 +30,8 @@ type SymbolRecord struct {
 	Aggregate       string         `json:"aggregate,omitempty"`
 	DefaultCurrency string         `json:"default_currency,omitempty"`
 	Sources         []SymbolSource `json:"sources"`
+	Owner           string         `json:"owner,omitempty"`
+	Version         int64          `json:"version,omitempty"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
 	// Write guard fields for symbol-create/-update: currency requires

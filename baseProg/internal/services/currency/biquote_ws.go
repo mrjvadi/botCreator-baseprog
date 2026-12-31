@@ -131,6 +131,7 @@ func (a *biquoteWSAgent) Run(ctx context.Context) (err error) {
 		return fmt.Errorf("biquote-ws: dial: %w", err)
 	}
 	defer conn.Close()
+	guardWSConn(conn)
 
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -163,7 +164,7 @@ func (a *biquoteWSAgent) Run(ctx context.Context) (err error) {
 	// The handshake reply is `{}` on success and `{"error":"..."}` on
 	// failure — worth reading rather than assuming, because a rejected
 	// handshake otherwise looks like a feed that simply never ticks.
-	if _, raw, err := conn.ReadMessage(); err != nil {
+	if _, raw, err := readWSMessage(conn); err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -203,7 +204,7 @@ func (a *biquoteWSAgent) Run(ctx context.Context) (err error) {
 	log.Printf("biquote-ws: connected, subscribed to %d symbols", len(a.symbols))
 
 	for {
-		_, raw, err := conn.ReadMessage()
+		_, raw, err := readWSMessage(conn)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -374,7 +375,7 @@ func (a *biquoteWSAgent) handleMessage(ctx context.Context, raw []byte) {
 		}
 		for _, arg := range msg.Args {
 			for _, tick := range biquoteTicks(arg) {
-				if tick.Symbol == "" {
+				if tick.Symbol == "" || !isSubscribed(subscribedSet(a.symbols), tick.Symbol) || biquoteCurrencyForSymbol(tick.Symbol) == "" {
 					continue
 				}
 				price := tick.price()
@@ -513,10 +514,13 @@ func biquoteKey(symbol string) string {
 // first time a cross is added to the list.
 func biquoteCurrencyForSymbol(symbol string) string {
 	s := strings.ToUpper(strings.TrimSpace(symbol))
-	if len(s) == 6 && isBiquoteAlpha(s) {
+	if biquoteDollarCommodities[s] {
+		return "USD"
+	}
+	if len(s) == 6 && isBiquoteAlpha(s) && knownFXCodes[s[:3]] && knownFXCodes[s[3:]] {
 		return s[3:]
 	}
-	return "USD"
+	return "" // unknown instrument: never guessed USD (B2-P1-02)
 }
 
 func isBiquoteAlpha(s string) bool {

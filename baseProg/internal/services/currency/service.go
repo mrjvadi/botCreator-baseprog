@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -58,6 +59,9 @@ type Service struct {
 	// catalog_refresh_agent.go for changes made elsewhere.
 	catalog   *SymbolStore
 	symbolIdx atomic.Pointer[symbolIndex]
+	// refreshMu serializes catalog refreshes so two concurrent
+	// refreshes cannot install indexes out of order (B2-P1-05).
+	refreshMu sync.Mutex
 
 	defaultCurrency string
 }
@@ -103,6 +107,7 @@ func newHistoryCollection(ctx context.Context, db *mongo.Database) *mongo.Collec
 func gramSymbolRecord() SymbolRecord {
 	return SymbolRecord{
 		Symbol:          "gram",
+		Owner:           "seed",
 		Aggregate:       "priority",
 		DefaultCurrency: "IRT",
 		Aliases: []SymbolAlias{
@@ -147,14 +152,16 @@ func New(cfg Config) *Service {
 		log.Printf("currency: catalog unavailable (%v); /symbol and /symbols will report no symbols until this is fixed", err)
 	} else {
 		log.Printf("currency: loaded %d symbols from Redis catalog", len(records))
+		records = seedCatalogIfEmpty(context.Background(), catalog, cfg.SymbolsConfigPath, records)
 		records = ensureGramSymbol(catalog, records)
 	}
 	store := NewStore(cfg.Redis, newHistoryCollection(context.Background(), cfg.Mongo), records)
 
-	providers := loadProviderConfig(cfg.ProvidersConfigPath)
+	providers := loadProviderConfig(cfg.ProvidersConfigPath) // fatal on a configured-but-broken registry
 	providerIdx := newProviderIndex(providers)
 	validateSourceProviders(records, providerIdx)
 	health := newHealthTracker(cfg.Redis, providerIdx, cfg.Publish)
+	health.configure(cfg.HealthStaleMultiplier, cfg.HealthOfflineMultiplier, cfg.HealthDefaultInterval)
 	quality := qualityConfig{futureSkew: cfg.QualityFutureSkew, jumpPct: cfg.QualityJumpPct}
 
 	// svc (and its symbol index) is built before tgju below so tgju can
@@ -185,10 +192,9 @@ func New(cfg Config) *Service {
 		},
 	}
 
-	// Each agent is only constructed when its provider is enabled (or
-	// absent from the registry entirely, treated as enabled by default —
-	// see providerIndex.isEnabled) — this is what makes "disable a source"
-	// a config edit instead of a code change/redeploy.
+	// Each agent is only constructed when its provider is registered
+	// and enabled (absent = disabled, B2-P1-14) — this is what makes
+	// "disable a source" a config edit instead of a code change.
 	var agents []core.Agent
 	if providerIdx.isEnabled("tgju") {
 		agents = append(agents, &snapshotAgent{name: "tgju-fetcher", providerID: "tgju", fetch: tgju.fetchAll, store: store, interval: cfg.FetchInterval, publish: cfg.Publish, health: health, quality: quality})
@@ -289,15 +295,18 @@ func New(cfg Config) *Service {
 }
 
 // loadProviderConfig reads path (config.CurrencyConfig.ProvidersConfigPath).
-// A missing/broken file is logged and degrades to an empty registry —
-// /providers reports nothing, every provider is treated as enabled
-// (providerIndex.isEnabled's absent-means-enabled default), and the
-// "priority" aggregate mode simply can't rank by health.
+// A configured-but-missing/broken registry is fatal; no registry
+// configured means no provider agents (fail closed, B2-P1-14).
 func loadProviderConfig(path string) []Provider {
+	if path == "" {
+		return nil // no registry configured: no provider agents (fail closed, B2-P1-14)
+	}
 	providers, err := loadProviders(path)
 	if err != nil {
-		log.Printf("currency: %v; /providers will report no providers until this is fixed", err)
-		return nil
+		// A configured registry that is missing/malformed is an
+		// explicit fatal startup error, never an empty registry with
+		// every source silently enabled (B2-P1-14).
+		log.Fatalf("currency: provider registry %s: %v", path, err)
 	}
 	log.Printf("currency: loaded %d providers from %s", len(providers), path)
 	return providers
@@ -380,6 +389,9 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	currency, err = resolveCurrencyOrCountry(currency, country)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.converter().rateToIRT(ctx, s.resolveTargetCurrency(currency, "")); err != nil {
 		return nil, err
 	}
 	var quotes map[string]Quote
@@ -472,7 +484,17 @@ func (s *Service) convertQuote(ctx context.Context, q Quote, currency string, st
 		}
 		return q, nil
 	}
+	// Every monetary field converts by the same factor (B2-P1-02):
+	// relabeling currency while high/low/change stay in the old unit
+	// is a wrong-unit response. change_pct is unitless.
+	factor := 0.0
+	if q.Price != 0 {
+		factor = converted / q.Price
+	}
 	q.Price = converted
+	q.High *= factor
+	q.Low *= factor
+	q.Change *= factor
 	q.Currency = target
 	return q, nil
 }
@@ -513,6 +535,9 @@ func (s *Service) history(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	if body.Days < 0 || body.Hours < 0 || body.Candles < 0 {
 		return nil, fmt.Errorf("%w: \"days\"/\"hours\"/\"candles\" must be non-negative", core.ErrBadRequest)
+	}
+	if body.Hours > maxHistoryDays*24 {
+		return nil, fmt.Errorf("%w: \"hours\" must be at most %d", core.ErrBadRequest, maxHistoryDays*24)
 	}
 	if body.Days > maxHistoryDays {
 		return nil, fmt.Errorf("%w: \"days\" must be at most %d", core.ErrBadRequest, maxHistoryDays)
@@ -817,6 +842,8 @@ func (s *Service) symbol(ctx context.Context, req []byte) ([]byte, error) {
 		// unknown or older than the 5-minute money-path cap.
 		"age_seconds":          res.AgeSeconds,
 		"stale":                res.Stale,
+		"quality":              res.Quality,
+		"degraded":             res.Degraded,
 		"effective_updated_at": res.EffectiveUpdatedAt,
 		// min/max/median/deviation describe the spread across
 		// contributing sources (already converted into "currency", so

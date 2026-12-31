@@ -9,7 +9,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("orderbook push stores the last trade price, converted Rial to Toman", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		// This is a real captured push (BTCIRT, 2026-09-11) — push.pub.data
 		// is a nested JSON object, not a double-encoded string. Nobitex's
 		// own "IRT" market naming is misleading: lastTradePrice here is
@@ -33,7 +33,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	})
 
 	t.Run("connect reply is ignored", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		a.handleMessage(ctx, []byte(`{"id":1,"connect":{"client":"abc123","version":"1.0.0"}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -42,7 +42,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	})
 
 	t.Run("subscribe ack is ignored", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		a.handleMessage(ctx, []byte(`{"id":2,"subscribe":{}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -51,7 +51,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	})
 
 	t.Run("channel not matching orderbook prefix is ignored", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		a.handleMessage(ctx, []byte(`{"push":{"channel":"public:trade-BTCIRT","pub":{"data":{"price":"123"}}}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -60,7 +60,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	})
 
 	t.Run("inner data not valid JSON does not panic", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		a.handleMessage(ctx, []byte(`{"push":{"channel":"public:orderbook-BTCIRT","pub":{"data":"not an object"}}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -69,7 +69,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	})
 
 	t.Run("zero last trade price is skipped", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		a.handleMessage(ctx, []byte(`{"push":{"channel":"public:orderbook-BTCIRT","pub":{"data":{"lastTradePrice":"0"}}}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -78,7 +78,7 @@ func TestNobitexHandleMessage(t *testing.T) {
 	})
 
 	t.Run("malformed JSON does not panic", func(t *testing.T) {
-		a := &nobitexWSAgent{store: newTestStore(t)}
+		a := &nobitexWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "TRXIRT"}}
 		a.handleMessage(ctx, []byte(`not json`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {

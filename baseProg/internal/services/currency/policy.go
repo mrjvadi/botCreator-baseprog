@@ -14,10 +14,9 @@ import (
 // currency-aware, but as data changed without touching Go code or
 // rebuilding.
 type SymbolSource struct {
-	Source   string `json:"source"`              // e.g. "tgju", "wallex", "tabdeal" — deliberately exposed via Quote.Source (lineage) and the /quality endpoint's per-source breakdown, not hidden
-	Key      string `json:"key"`                 // raw Store key
-	Currency string `json:"currency"`            // this source's native unit — the fallback when the live Quote itself doesn't carry one
-	ChangeTo string `json:"change_to,omitempty"` // data only for now, nothing reads/acts on it yet: the currency this source's data is meant to eventually be normalized toward, seeding a not-yet-built base-currency-normalization feature. See ARCHITECTURE.md's currency section.
+	Source   string `json:"source"`   // e.g. "tgju", "wallex", "tabdeal" — deliberately exposed via Quote.Source (lineage) and the /quality endpoint's per-source breakdown, not hidden
+	Key      string `json:"key"`      // raw Store key
+	Currency string `json:"currency"` // this source's native unit — the fallback when the live Quote itself doesn't carry one
 }
 
 // SymbolAlias is every label a canonical Symbol is known by in one
@@ -57,8 +56,17 @@ type SymbolRecord struct {
 	Aggregate       string         `json:"aggregate,omitempty"`        // "average" (default) | "max" | "min" | "priority"
 	DefaultCurrency string         `json:"default_currency,omitempty"` // used when a request omits "currency"; falls back to CURRENCY_DEFAULT_CURRENCY if also empty
 	Sources         []SymbolSource `json:"sources"`
-	CreatedAt       time.Time      `json:"created_at"`
-	UpdatedAt       time.Time      `json:"updated_at"`
+	// Owner is who may rewrite this record: "admin", "crypto-sync",
+	// "market-sync" or "seed" (B2-P1-05). Empty is a pre-owner legacy
+	// record; the first admin edit stamps it. Sync agents never
+	// rewrite an admin-owned record.
+	Owner string `json:"owner,omitempty"`
+	// Version is the compare-and-swap counter for catalog updates:
+	// every successful update increments it, and an update based on a
+	// stale version conflicts instead of overwriting (B2-P1-05).
+	Version   int64     `json:"version,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // EffectiveAggregate returns Aggregate, defaulting to "average" when
@@ -173,7 +181,7 @@ func validateSymbol(sym SymbolRecord) (SymbolRecord, error) {
 		if name == "" || len(name) > 64 {
 			return sym, fmt.Errorf("%q: source %d: missing or oversized \"source\"", slug, j)
 		}
-		if src.Key == "" || len(src.Key) > 128 {
+		if src.Key == "" || len(src.Key) > 128 || !validUpstreamKey(src.Key) {
 			return sym, fmt.Errorf("%q: source %d: missing or oversized \"key\"", slug, j)
 		}
 		if cur := strings.ToUpper(strings.TrimSpace(src.Currency)); cur != "" && !currencyCodePattern.MatchString(cur) {
@@ -202,6 +210,11 @@ func validateSymbol(sym SymbolRecord) (SymbolRecord, error) {
 				return sym, fmt.Errorf("%q: alias %d (%s): empty or oversized label", slug, j, a.Language)
 			}
 		}
+	}
+	switch sym.Owner {
+	case "", "admin", "crypto-sync", "market-sync", "seed":
+	default:
+		return sym, fmt.Errorf("%q: invalid owner %q", slug, sym.Owner)
 	}
 	sym.Symbol = slug
 	sym.DefaultCurrency = strings.ToUpper(strings.TrimSpace(sym.DefaultCurrency))

@@ -2,7 +2,6 @@ package currency
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -46,8 +45,11 @@ func (c *bitpinClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
 		return nil, fmt.Errorf("bitpin: unexpected status %d", resp.StatusCode)
 	}
 	var tickers []bitpinTicker
-	if err := json.NewDecoder(resp.Body).Decode(&tickers); err != nil {
+	if err := decodeBoundedJSON(resp.Body, maxHTTPBodyBytes, &tickers); err != nil {
 		return nil, fmt.Errorf("bitpin: decode: %w", err)
+	}
+	if len(tickers) > maxUpstreamTickers {
+		return nil, fmt.Errorf("bitpin: %d tickers exceeds cap %d", len(tickers), maxUpstreamTickers)
 	}
 	quotes := make(map[string]Quote, len(c.symbols))
 	for _, t := range tickers {

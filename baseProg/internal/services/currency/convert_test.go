@@ -18,8 +18,8 @@ func TestRateToIRTBaseCases(t *testing.T) {
 	c := testConverter(t)
 	ctx := context.Background()
 
-	if r, err := c.rateToIRT(ctx, ""); err != nil || r != 1 {
-		t.Fatalf("rateToIRT(\"\") = %v, %v; want 1, nil", r, err)
+	if _, err := c.rateToIRT(ctx, ""); err == nil {
+		t.Fatal("rateToIRT(\"\") must error: unknown unit is never rate 1 (B2-P1-02)")
 	}
 	if r, err := c.rateToIRT(ctx, "IRT"); err != nil || r != 1 {
 		t.Fatalf("rateToIRT(IRT) = %v, %v; want 1, nil", r, err)

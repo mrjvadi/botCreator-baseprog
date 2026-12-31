@@ -50,7 +50,7 @@ type converter struct {
 // sources is both correct and guarantees this can never cycle back
 // through convert().
 func (c *converter) rateToIRT(ctx context.Context, code string) (float64, error) {
-	rate, _, err := c.rateToIRTAt(ctx, code, 0, time.Now())
+	rate, _, _, err := c.rateToIRTAt(ctx, code, 0, time.Now())
 	return rate, err
 }
 
@@ -59,26 +59,31 @@ func (c *converter) rateToIRT(ctx context.Context, code string) (float64, error)
 // involved; -1 = live source with unknown confirmation). With maxAge > 0 (money path,
 // LAW-BASEPROG-CURRENCY-31) only fresh, valid sources contribute: a
 // stale or invalid conversion rate must never silently price a payment.
-func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Duration, now time.Time) (float64, int64, error) {
+func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Duration, now time.Time) (float64, int64, bool, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	switch code {
-	case "", "IRT":
-		return 1, 0, nil
+	case "":
+		// An unknown unit is never rate 1 and never assumed Toman
+		// (B2-P1-02): the caller must skip or refuse it explicitly.
+		return 0, 0, false, fmt.Errorf("%w: unknown currency unit (empty)", core.ErrBadRequest)
+	case "IRT":
+		return 1, 0, false, nil
 	case "IRR":
-		return 0.1, 0, nil // Rial = Toman ÷ 10, always — see this session's IRR/IRT correction
+		return 0.1, 0, false, nil // Rial = Toman ÷ 10, always — see this session's IRR/IRT correction
 	}
 	sym, ok := c.symbols.find(code)
 	if !ok {
-		return 0, 0, fmt.Errorf("%w: unknown currency %q (no matching symbol to derive an exchange rate from)", core.ErrBadRequest, code)
+		return 0, 0, false, fmt.Errorf("%w: unknown currency %q (no matching symbol to derive an exchange rate from)", core.ErrBadRequest, code)
 	}
 	var sum float64
 	var n int
 	var oldestSeen int64
 	unknownSeen := false
+	degraded := false
 	for _, src := range sym.Sources {
 		q, ok, err := c.store.Get(ctx, src.Key)
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 		if !ok {
 			continue
@@ -90,11 +95,17 @@ func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Du
 		if currency != "IRT" {
 			continue // only a genuinely Toman-denominated source can serve as a base exchange rate
 		}
+		if q.Quality == "invalid" {
+			continue // invalid never prices anything, public or money (B2-P1-01)
+		}
 		if maxAge > 0 && (!quoteFreshForMoney(src.Source, q, maxAge, now) || !c.moneySourceOK(ctx, src.Source)) {
 			continue
 		}
 		if !finiteQuote(q) {
 			continue
+		}
+		if q.Quality != "" || !c.moneySourceOK(ctx, src.Source) {
+			degraded = true // warning/unhealthy: labeled public, excluded on money above
 		}
 		sum += q.Price
 		n++
@@ -108,12 +119,12 @@ func (c *converter) rateToIRTAt(ctx context.Context, code string, maxAge time.Du
 		}
 	}
 	if n == 0 {
-		return 0, 0, fmt.Errorf("%w: no Toman-denominated rate data available yet for %q", core.ErrNotFound, code)
+		return 0, 0, false, fmt.Errorf("%w: no Toman-denominated rate data available yet for %q", core.ErrNotFound, code)
 	}
 	if unknownSeen || oldestSeen == 0 {
 		oldestSeen = -1
 	}
-	return sum / float64(n), oldestSeen, nil
+	return sum / float64(n), oldestSeen, degraded, nil
 }
 
 // seenInFuture reports a received-at marker implausibly ahead of now
@@ -226,6 +237,14 @@ type aggregateResult struct {
 	Stale bool
 	// EffectiveUpdatedAt is that oldest confirmation as RFC3339 UTC.
 	EffectiveUpdatedAt string
+	// Quality is "warning" when a contributing source or conversion
+	// rate carried warning quality; empty means clean. Degraded is
+	// true when the public result relied on warning quality, stale/
+	// offline/disabled/unreadable health, or the priority fallback —
+	// labeled, never silent, until owner decision 5 (B2-P1-01). The
+	// money path never returns a degraded result: it fails closed.
+	Quality  string
+	Degraded bool
 }
 
 // sourceValue is one source's already-converted contribution to an
@@ -241,8 +260,10 @@ type sourceValue struct {
 	// contributing sources' conversion rates (B2-P1-08): a stale or
 	// unknown-age rate behind a source that did not price the result
 	// must not make the result look stale or unknown.
-	convSeen    int64
-	convUnknown bool
+	convSeen     int64
+	convUnknown  bool
+	quality      string
+	convDegraded bool
 }
 
 // prioritySourceMaxAge is how long a source may go without delivering
@@ -272,7 +293,7 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 	// rateToIRT) and must surface as one — it must never be swallowed
 	// into a per-source skip and misreported as "no data yet" once every
 	// source's conversion happens to fail for the same underlying reason.
-	targetRate, targetSeen, err := c.rateToIRTAt(ctx, targetCurrency, maxAge, now)
+	targetRate, targetSeen, targetDegraded, err := c.rateToIRTAt(ctx, targetCurrency, maxAge, now)
 	if err != nil {
 		return aggregateResult{}, err
 	}
@@ -283,8 +304,8 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		if err != nil {
 			return aggregateResult{}, err
 		}
-		if !ok || !finiteQuote(q) {
-			continue
+		if !ok || !finiteQuote(q) || q.Quality == "invalid" {
+			continue // invalid never contributes (B2-P1-01)
 		}
 		if maxAge > 0 && (!quoteFreshForMoney(src.Source, q, maxAge, now) || !c.moneySourceOK(ctx, src.Source)) {
 			continue
@@ -293,7 +314,7 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		if q.Currency != "" {
 			srcCurrency = q.Currency
 		}
-		fromRate, fromSeen, err := c.rateToIRTAt(ctx, srcCurrency, maxAge, now)
+		fromRate, fromSeen, fromDegraded, err := c.rateToIRTAt(ctx, srcCurrency, maxAge, now)
 		if err != nil {
 			continue // this one source's own native currency isn't resolvable right now; the rest still count
 		}
@@ -304,6 +325,7 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		sourceValues = append(sourceValues, sourceValue{
 			source: src.Source, value: value, updatedAt: q.UpdatedAt, seen: q.ReceivedAt,
 			convSeen: fromSeen, convUnknown: fromSeen < 0,
+			quality: q.Quality, convDegraded: fromDegraded,
 		})
 	}
 	if len(sourceValues) == 0 {
@@ -324,6 +346,7 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 	// hourly one is fresh, not as old as the hourly timestamp.
 	var price float64
 	var contributing []sourceValue
+	priorityFallback := false
 	switch sym.EffectiveAggregate() {
 	case "max":
 		price = maxOf(values)
@@ -332,9 +355,10 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		price = minOf(values)
 		contributing = []sourceValue{sourceValues[argExtreme(values, false)]}
 	case "priority":
-		chosen := c.pickPriority(ctx, sym, sourceValues)
+		chosen, fallback := c.pickPriority(ctx, sym, sourceValues)
 		price = chosen.value
 		contributing = []sourceValue{chosen}
+		priorityFallback = fallback
 	default: // "average"
 		price = average(values)
 		contributing = sourceValues
@@ -361,9 +385,21 @@ func (c *converter) aggregateAt(ctx context.Context, sym SymbolRecord, targetCur
 		price, min, max, med, dev = math.Round(price), math.Round(min), math.Round(max), math.Round(med), math.Round(dev)
 	}
 
+	quality := ""
+	degraded := targetDegraded || priorityFallback
+	for _, sv := range contributing {
+		if sv.quality != "" {
+			quality = sv.quality
+			degraded = true
+		}
+		if sv.convDegraded || !c.moneySourceOK(ctx, sv.source) {
+			degraded = true
+		}
+	}
 	res := aggregateResult{
 		Price: price, Currency: targetCurrency, SampleSize: len(values),
 		Min: min, Max: max, Median: med, StdDev: dev, Stale: true,
+		Quality: quality, Degraded: degraded,
 	}
 	// updated_at: the contributing source with the oldest confirmation;
 	// ties keep list order. Without any confirmation, fall back to the
@@ -442,7 +478,7 @@ func isWholeNumberCurrency(code string) bool {
 // mode's existing behavior — a full health outage degrades to "still
 // answer with what we have" rather than turning a working lookup into a
 // 404 the other three modes wouldn't have produced either.
-func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceValues []sourceValue) sourceValue {
+func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceValues []sourceValue) (sourceValue, bool) {
 	byName := make(map[string]sourceValue, len(sourceValues))
 	for _, sv := range sourceValues {
 		byName[sv.source] = sv
@@ -461,8 +497,8 @@ func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceVa
 		// match, since it normalizes) must not silently miss the health
 		// hash the agent actually wrote under a lowercase id.
 		providerID := strings.ToLower(strings.TrimSpace(src.Source))
-		if c.providers != nil && !c.providers.isEnabled(providerID) {
-			continue
+		if p, tracked := c.providers.find(providerID); tracked && !p.Enabled {
+			continue // registered but disabled; untracked derived sources are judged below
 		}
 		// Two kinds of source, two different staleness signals.
 		//
@@ -491,7 +527,7 @@ func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceVa
 			if age, known := quoteAge(src.Source, sv.updatedAt, now); !known || age > prioritySourceMaxAge {
 				continue
 			}
-			return v
+			return v, false
 		}
 		if c.health != nil {
 			snap, err := c.health.Snapshot(ctx, providerID)
@@ -500,14 +536,14 @@ func (c *converter) pickPriority(ctx context.Context, sym SymbolRecord, sourceVa
 			}
 			switch c.health.Status(providerID, snap) {
 			case "healthy", "degraded":
-				return v
+				return v, false
 			default:
 				continue
 			}
 		}
-		return v
+		return v, false
 	}
-	return sourceValues[0]
+	return sourceValues[0], true // public fallback, labeled degraded; money never reaches here
 }
 
 // quoteAge returns how old a quote's own timestamp is, and whether it

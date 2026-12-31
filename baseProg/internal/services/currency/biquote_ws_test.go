@@ -12,7 +12,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("a ReceiveTick invocation stores the symbol", func(t *testing.T) {
-		a := &biquoteWSAgent{store: newTestStore(t)}
+		a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 		a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[{\"symbol\":\"UKOIL\",\"bid\":99.722,\"ask\":99.748,\"mid\":99.735,\"last\":0,\"description\":\"Crude Oil Brent\"}]}\x1e"))
 		q, ok, err := a.store.Get(ctx, "biquote_ukoil")
 		if err != nil {
@@ -32,7 +32,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 	t.Run("several frames in one message are all read", func(t *testing.T) {
 		// A busy feed packs frames together; decoding the WebSocket
 		// message whole would keep the first and drop the rest.
-		a := &biquoteWSAgent{store: newTestStore(t)}
+		a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 		a.handleMessage(ctx, []byte(
 			"{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[{\"symbol\":\"UKOIL\",\"mid\":99.7}]}\x1e"+
 				"{\"type\":6}\x1e"+
@@ -49,7 +49,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 	})
 
 	t.Run("mid is preferred but bid/ask carry it when mid is absent", func(t *testing.T) {
-		a := &biquoteWSAgent{store: newTestStore(t)}
+		a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 		a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[{\"symbol\":\"XAUUSD\",\"bid\":4378.0,\"ask\":4378.4}]}\x1e"))
 		q, _, _ := a.store.Get(ctx, "biquote_xauusd")
 		if q.Price != 4378.2 {
@@ -61,7 +61,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 		// `last` is 0 on this feed for every symbol seen, so a zero
 		// price is an ordinary shape, not an error — it just must not
 		// overwrite a real one with zero.
-		a := &biquoteWSAgent{store: newTestStore(t)}
+		a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 		a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[{\"symbol\":\"UKOIL\",\"last\":0}]}\x1e"))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -70,7 +70,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 	})
 
 	t.Run("pings, completions and subscription state store nothing", func(t *testing.T) {
-		a := &biquoteWSAgent{store: newTestStore(t)}
+		a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 		a.handleMessage(ctx, []byte("{\"type\":6}\x1e"))
 		a.handleMessage(ctx, []byte("{\"type\":3,\"invocationId\":\"1\"}\x1e"))
 		a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveSubscriptionState\",\"arguments\":[[{\"symbol\":\"UKOIL\",\"state\":\"closed\",\"quoteAgeSeconds\":1275,\"seeded\":true}]]}\x1e"))
@@ -82,7 +82,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 	})
 
 	t.Run("an array argument is accepted as well as a single tick", func(t *testing.T) {
-		a := &biquoteWSAgent{store: newTestStore(t)}
+		a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 		a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[[{\"symbol\":\"XCUUSD\",\"mid\":14588.91},{\"symbol\":\"XNIUSD\",\"mid\":16259.78}]]}\x1e"))
 		if q, ok, _ := a.store.Get(ctx, "biquote_xcuusd"); !ok || q.Price != 14588.91 {
 			t.Errorf("copper = %v (stored: %v), want 14588.91", q.Price, ok)
@@ -95,7 +95,7 @@ func TestBiquoteHandleMessage(t *testing.T) {
 
 func TestBiquoteStoresEveryFieldTheTickCarries(t *testing.T) {
 	ctx := context.Background()
-	a := &biquoteWSAgent{store: newTestStore(t)}
+	a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 	a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[{\"symbol\":\"UKOIL\",\"mid\":99.735,\"high\":101.195,\"low\":98.681,\"dayDiffPercent\":-2.3474,\"direction\":\"UP\",\"spread\":0.026,\"description\":\"Crude Oil Brent\"}]}\x1e"))
 
 	q, ok, err := a.store.Get(ctx, "biquote_ukoil")
@@ -214,7 +214,7 @@ func TestBiquoteHandshakeError(t *testing.T) {
 
 func TestBiquoteRemembersAndReasserts(t *testing.T) {
 	ctx := context.Background()
-	a := &biquoteWSAgent{store: newTestStore(t)}
+	a := &biquoteWSAgent{store: newTestStore(t), symbols: []string{"UKOIL", "USOIL", "XAUUSD", "XAGUSD", "NGAS", "EURUSD", "XCUUSD", "XNIUSD"}}
 	a.handleMessage(ctx, []byte("{\"type\":1,\"target\":\"ReceiveTick\",\"arguments\":[{\"symbol\":\"UKOIL\",\"mid\":99.735}]}\x1e"))
 
 	a.mu.Lock()

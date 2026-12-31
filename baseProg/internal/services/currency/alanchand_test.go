@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // realAlanchandPage is a trimmed real capture of alanchand.com/gold-price
@@ -42,8 +43,8 @@ func TestAlanchandFetchAll(t *testing.T) {
 		if gold.Price != 24412480 || gold.Currency != "IRT" {
 			t.Errorf("expected 24412480 IRT (244124800 Rial ÷ 10), got %v %s", gold.Price, gold.Currency)
 		}
-		if gold.UpdatedAt != "2026-09-12 06:00:09" {
-			t.Errorf("expected UpdatedAt 2026-09-12 06:00:09, got %q", gold.UpdatedAt)
+		if gold.UpdatedAt == "2026-09-12 06:00:09" {
+			t.Errorf("expiry horizon must not be stamped as price time, got %q", gold.UpdatedAt)
 		}
 
 		ounce, ok := got["alanchand_usd_xau"]
@@ -98,10 +99,18 @@ func TestAlanchandSlug(t *testing.T) {
 }
 
 func TestAlanchandTimestamp(t *testing.T) {
-	if got := alanchandTimestamp("2026-09-12T06:00:09+03:30"); got != "2026-09-12 06:00:09" {
-		t.Errorf("alanchandTimestamp = %q, want 2026-09-12 06:00:09", got)
+	// priceValidUntil is an expiry horizon, not the price time: a
+	// still-valid offer stamps observation time, an expired or
+	// malformed one claims no price time (B2-P1-06).
+	future := time.Now().Add(time.Hour).Format(time.RFC3339)
+	if got := alanchandPriceTimestamp(future); got == "" || got == future[:19] {
+		t.Errorf("alanchandPriceTimestamp(valid) = %q, want observation time", got)
 	}
-	if got := alanchandTimestamp("not a timestamp"); got != "" {
-		t.Errorf("alanchandTimestamp(malformed) = %q, want empty", got)
+	past := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	if got := alanchandPriceTimestamp(past); got != "" {
+		t.Errorf("alanchandPriceTimestamp(expired) = %q, want empty", got)
+	}
+	if got := alanchandPriceTimestamp("not a timestamp"); got != "" {
+		t.Errorf("alanchandPriceTimestamp(malformed) = %q, want empty", got)
 	}
 }

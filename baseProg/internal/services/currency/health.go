@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"baseprog/internal/platform/env"
-
 	"github.com/redis/go-redis/v9"
 )
 
@@ -25,10 +23,31 @@ type healthTracker struct {
 	rdb       *redis.Client
 	providers providerIndex
 	publish   Publisher
+	// Thresholds from typed config (yaml + env override the same
+	// fields in platform config), never re-read from env here, so
+	// the yaml values actually take effect (B2-P1-14).
+	staleMul        int
+	offlineMul      int
+	defaultInterval time.Duration
 }
 
 func newHealthTracker(rdb *redis.Client, providers providerIndex, publish Publisher) *healthTracker {
-	return &healthTracker{rdb: rdb, providers: providers, publish: publish}
+	return &healthTracker{rdb: rdb, providers: providers, publish: publish,
+		staleMul: 3, offlineMul: 10, defaultInterval: time.Minute}
+}
+
+// configure applies typed-config thresholds; non-positive values are
+// rejected to the defaults, never a degenerate always-healthy gate.
+func (h *healthTracker) configure(staleMul, offlineMul int, defaultInterval time.Duration) {
+	if staleMul > 0 {
+		h.staleMul = staleMul
+	}
+	if offlineMul > h.staleMul {
+		h.offlineMul = offlineMul
+	}
+	if defaultInterval > 0 {
+		h.defaultInterval = defaultInterval
+	}
 }
 
 func healthKey(providerID string) string { return "currency:health:" + providerID }
@@ -191,12 +210,23 @@ func (h *healthTracker) deriveStatus(providerID string, snap healthSnapshot) str
 		interval = p.Interval()
 	}
 	if interval <= 0 {
-		interval = env.Duration("CURRENCY_HEALTH_DEFAULT_INTERVAL", time.Minute)
+		interval = h.defaultInterval
+		if interval <= 0 {
+			interval = time.Minute
+		}
 	}
-	staleMul := env.Int("CURRENCY_HEALTH_STALE_MULTIPLIER", 3)
-	offlineMul := env.Int("CURRENCY_HEALTH_OFFLINE_MULTIPLIER", 10)
+	staleMul, offlineMul := h.staleMul, h.offlineMul
+	if staleMul <= 0 {
+		staleMul = 3
+	}
+	if offlineMul <= staleMul {
+		offlineMul = staleMul + 1
+	}
 
 	age := time.Since(snap.LastActivity)
+	if age < -prioritySourceMaxAge {
+		return "degraded" // future activity is not proof of health
+	}
 	switch {
 	case age <= interval*time.Duration(staleMul):
 		if !snap.LastFailure.IsZero() && snap.LastFailure.After(snap.LastActivity) {

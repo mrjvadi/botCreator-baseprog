@@ -63,6 +63,7 @@ func (a *tabdealWSAgent) Run(ctx context.Context) (err error) {
 		return fmt.Errorf("tabdeal-ws: dial: %w", err)
 	}
 	defer conn.Close()
+	guardWSConn(conn)
 
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -91,14 +92,14 @@ func (a *tabdealWSAgent) Run(ctx context.Context) (err error) {
 	}
 
 	// Subscribe ack: {"result":null,"id":1}
-	if _, _, err := conn.ReadMessage(); err != nil {
+	if _, _, err := readWSMessage(conn); err != nil {
 		return fmt.Errorf("tabdeal-ws: subscribe ack: %w", err)
 	}
 	a.health.record(ctx, "tabdeal", true, time.Since(start), "")
 	log.Printf("tabdeal-ws: connected, subscribed to %d symbols", len(a.symbols))
 
 	for {
-		_, raw, err := conn.ReadMessage()
+		_, raw, err := readWSMessage(conn)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -122,6 +123,9 @@ func (a *tabdealWSAgent) handleMessage(ctx context.Context, raw []byte) {
 	var ev tabdealDepthEvent
 	if err := json.Unmarshal(raw, &ev); err != nil || ev.Data.Symbol == "" {
 		return // subscribe ack or an unrecognized frame
+	}
+	if !isSubscribed(subscribedSet(a.symbols), ev.Data.Symbol) || iranianPairCurrency(ev.Data.Symbol) == "" {
+		return // unsubscribed or unknown-unit symbol is dropped, never stored (B2-P1-04)
 	}
 	var bid, ask float64
 	if len(ev.Data.Bids) > 0 {
@@ -147,7 +151,7 @@ func (a *tabdealWSAgent) handleMessage(ctx context.Context, raw []byte) {
 		High:      ask,
 		Low:       bid,
 		UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
-		Currency:  "IRT", // Tabdeal quotes everything in Toman — confirmed against tgju's Rial values (~10x)
+		Currency:  iranianPairCurrency(ev.Data.Symbol), // IRT pairs Toman, USDT pairs USD — from the pair
 	}}
 	next = applyQuality(ctx, a.store, "tabdeal", next, a.quality)
 	changed, err := a.store.UpsertAll(ctx, next)

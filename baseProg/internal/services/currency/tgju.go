@@ -113,8 +113,11 @@ func (c *tgjuClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
 		return nil, fmt.Errorf("tgju: unexpected status %d", resp.StatusCode)
 	}
 	var body tgjuResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := decodeBoundedJSON(resp.Body, maxHTTPBodyBytes, &body); err != nil {
 		return nil, fmt.Errorf("tgju: decode: %w", err)
+	}
+	if len(body.Current) > maxUpstreamKeys {
+		return nil, fmt.Errorf("tgju: %d keys exceeds cap %d", len(body.Current), maxUpstreamKeys)
 	}
 	var keyCurrency map[string]string
 	if c.keyCurrency != nil { // nil in a bare/test-constructed client — falls back to currencyForKey's naming-pattern heuristics only
@@ -122,6 +125,9 @@ func (c *tgjuClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
 	}
 	quotes := make(map[string]Quote, len(body.Current))
 	for key, it := range body.Current {
+		if !validUpstreamKey(key) {
+			continue
+		}
 		price, ok := parseNumber(it.P)
 		if !ok {
 			continue // item without a usable price

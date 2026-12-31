@@ -224,6 +224,7 @@ func newCryptoSymbol(slug, key string) (SymbolRecord, bool) {
 	}
 	return SymbolRecord{
 		Symbol: slug,
+		Owner:  "crypto-sync",
 		Aliases: []SymbolAlias{
 			{Language: "en", Labels: []string{label}},
 		},

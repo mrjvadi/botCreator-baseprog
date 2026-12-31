@@ -57,6 +57,7 @@ func (a *krakenWSAgent) Run(ctx context.Context) (err error) {
 		return fmt.Errorf("kraken-ws: dial: %w", err)
 	}
 	defer conn.Close()
+	guardWSConn(conn)
 
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -86,7 +87,7 @@ func (a *krakenWSAgent) Run(ctx context.Context) (err error) {
 	log.Printf("kraken-ws: connected, subscribed to %d symbols", len(a.symbols))
 
 	for {
-		_, raw, err := conn.ReadMessage()
+		_, raw, err := readWSMessage(conn)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -111,8 +112,9 @@ func (a *krakenWSAgent) handleMessage(ctx context.Context, raw []byte) {
 		return // subscribe ack, heartbeat, or an unrecognized frame
 	}
 	next := make(map[string]Quote, len(msg.Data))
+	allowed := subscribedSet(a.symbols)
 	for _, d := range msg.Data {
-		if d.Symbol == "" || d.Last == 0 {
+		if d.Symbol == "" || d.Last == 0 || !isSubscribed(allowed, d.Symbol) || krakenCurrencyForSymbol(d.Symbol) == "" {
 			continue
 		}
 		key := krakenKey(d.Symbol)
@@ -120,7 +122,7 @@ func (a *krakenWSAgent) handleMessage(ctx context.Context, raw []byte) {
 			Key:       key,
 			Price:     d.Last,
 			UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
-			Currency:  "USD",
+			Currency:  krakenCurrencyForSymbol(d.Symbol),
 		}
 	}
 	if len(next) == 0 {

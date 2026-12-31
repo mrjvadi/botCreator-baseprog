@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -29,6 +30,7 @@ var (
 	ErrCatalogRedisUnavailable = errors.New("currency: catalog redis unavailable")
 	ErrSymbolNotFound          = errors.New("symbol not found")
 	ErrSymbolAlreadyExists     = errors.New("symbol already exists")
+	ErrSymbolConflict          = errors.New("symbol version conflict")
 )
 
 // catalogIndexKey is a distinct namespace ("currency:catalog:*") from
@@ -38,14 +40,28 @@ const catalogIndexKey = "currency:catalog:index"
 
 func catalogKey(id string) string { return "currency:catalog:" + id }
 
-// setScript writes a record and indexes it in one round trip — used by
-// both Create and Update, which are the same write; only the Go-level
-// existence check before calling it differs (see below). Mirrors
-// apikeys.Store's createScript / currency's own health.go recordScript:
-// bundle a record write with its index-set membership update into one
-// atomic Lua call instead of two round trips that could be observed
-// half-applied.
-var setScript = redis.NewScript(`
+// createScript is atomic create-if-absent: the existence check and the
+// write are one Lua step, so two concurrent creates cannot both win
+// (B2-P1-05).
+var createScript = redis.NewScript(`
+if redis.call('SISMEMBER', KEYS[2], ARGV[2]) == 1 then return 0 end
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+redis.call('SET', KEYS[1], ARGV[1])
+redis.call('SADD', KEYS[2], ARGV[2])
+return 1
+`)
+
+// updateScript is compare-and-swap on the record version: it writes
+// only if the stored version still equals ARGV[3] (legacy records
+// without a version count as 0). A concurrent edit bumps the version
+// and this update conflicts instead of overwriting it (B2-P1-05).
+var updateScript = redis.NewScript(`
+local cur = redis.call('GET', KEYS[1])
+if not cur then return -1 end
+local ok, decoded = pcall(cjson.decode, cur)
+local version = 0
+if ok and decoded and decoded.version then version = decoded.version end
+if version ~= tonumber(ARGV[3]) then return 0 end
 redis.call('SET', KEYS[1], ARGV[1])
 redis.call('SADD', KEYS[2], ARGV[2])
 return 1
@@ -61,31 +77,34 @@ redis.call('SREM', KEYS[2], ARGV[1])
 return 1
 `)
 
-// Create adds a new record. Fails if one with this id already exists —
-// callers wanting an upsert should use Update instead.
+// Create adds a new record atomically. Fails if one with this id
+// already exists — callers wanting an upsert should use Update.
 func (s *SymbolStore) Create(ctx context.Context, rec SymbolRecord) error {
 	if s.rdb == nil {
 		return ErrCatalogRedisUnavailable
 	}
-	exists, err := s.rdb.SIsMember(ctx, catalogIndexKey, rec.Symbol).Result()
-	if err != nil {
-		return err
-	}
-	if exists {
-		return ErrSymbolAlreadyExists
-	}
 	now := time.Now().UTC()
 	rec.CreatedAt, rec.UpdatedAt = now, now
+	rec.Version = 1
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	return setScript.Run(ctx, s.rdb, []string{catalogKey(rec.Symbol), catalogIndexKey}, data, rec.Symbol).Err()
+	res, err := createScript.Run(ctx, s.rdb, []string{catalogKey(rec.Symbol), catalogIndexKey}, data, rec.Symbol).Int64()
+	if err != nil {
+		return err
+	}
+	if res == 0 {
+		return ErrSymbolAlreadyExists
+	}
+	return nil
 }
 
-// Update replaces an existing record's fields wholesale (not a partial
-// patch — same "full replace" semantics as apikeys' Revoke). Fails if no
-// record with this id exists yet; preserves the original CreatedAt.
+// Update replaces an existing record wholesale, version-checked:
+// rec.Version is the version the caller based its edit on (0 means a
+// legacy caller with no version, based on the record as read here).
+// If the stored version moved since, ErrSymbolConflict is returned
+// and nothing is overwritten. Preserves CreatedAt; increments Version.
 func (s *SymbolStore) Update(ctx context.Context, rec SymbolRecord) error {
 	if s.rdb == nil {
 		return ErrCatalogRedisUnavailable
@@ -97,13 +116,33 @@ func (s *SymbolStore) Update(ctx context.Context, rec SymbolRecord) error {
 	if !ok {
 		return ErrSymbolNotFound
 	}
+	expected := rec.Version
+	if expected == 0 && existing.Version != 0 {
+		// Legacy caller without a version: base the CAS on the record
+		// just read, so a race after this read still conflicts. A
+		// caller that did carry a version (admin panel, sync agents)
+		// is checked against exactly that version.
+		expected = existing.Version
+	}
 	rec.CreatedAt = existing.CreatedAt
 	rec.UpdatedAt = time.Now().UTC()
+	rec.Version = expected + 1
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	return setScript.Run(ctx, s.rdb, []string{catalogKey(rec.Symbol), catalogIndexKey}, data, rec.Symbol).Err()
+	res, err := updateScript.Run(ctx, s.rdb, []string{catalogKey(rec.Symbol), catalogIndexKey}, data, rec.Symbol, expected).Int64()
+	if err != nil {
+		return err
+	}
+	switch res {
+	case 1:
+		return nil
+	case -1:
+		return ErrSymbolNotFound
+	default:
+		return ErrSymbolConflict
+	}
 }
 
 // Delete removes a record entirely.
@@ -160,16 +199,24 @@ func (s *SymbolStore) LoadAll(ctx context.Context) ([]SymbolRecord, error) {
 		return nil, err
 	}
 	out := make([]SymbolRecord, 0, len(vals))
-	for _, v := range vals {
+	corrupt := 0
+	for i, v := range vals {
 		str, ok := v.(string)
 		if !ok {
-			continue // nil entry: index/record disagreement (e.g. a stale index entry) — skip rather than fail the whole load
+			corrupt++ // index/record disagreement, counted not silent
+			log.Printf("currency: catalog record %q missing behind its index entry", ids[i])
+			continue
 		}
 		var rec SymbolRecord
 		if err := json.Unmarshal([]byte(str), &rec); err != nil {
+			corrupt++
+			log.Printf("currency: catalog record %q is corrupt and was skipped: %v", ids[i], err)
 			continue
 		}
 		out = append(out, rec)
+	}
+	if corrupt > 0 {
+		log.Printf("currency: catalog load skipped %d corrupt/missing record(s) of %d", corrupt, len(vals))
 	}
 	return out, nil
 }

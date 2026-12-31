@@ -91,7 +91,7 @@ func TestPreservingUnknownAgeStaysUnknownAndNeverRegresses(t *testing.T) {
 func TestBiquoteReassertPreservesConfirmation(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
-	a := &biquoteWSAgent{store: store}
+	a := &biquoteWSAgent{store: store, symbols: []string{"XAUUSD", "UKOIL", "USOIL"}}
 	a.handleMessage(ctx, []byte(`{"type":1,"target":"ReceiveTick","arguments":[{"symbol":"UKOIL","mid":80}]}`+"\x1e"))
 	first, ok, err := store.Get(ctx, "biquote_ukoil")
 	if err != nil || !ok || first.ReceivedAt == 0 {

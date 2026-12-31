@@ -1,4 +1,4 @@
-# رجیستری اتصال خارجی baseprog — بخش هسته و news و translation و dictionary
+# رجیستری اتصال خارجی baseprog — بخش هسته و currency و news و translation و dictionary
 
 - کلیدواژه: رجیستری اتصال خارجی، استثنای امضا | external connection registry, signature exception
 - مبنا: LAW-BASEPROG-USE-13 و حکم C5 دادگاه بررسی کل کد 2026-12-31؛ موج 0 اصلاح مجوز بازنشر خبر. هیچ secret واقعی در این سند نیست؛ فقط نام env کلید آمده است. مدل درآمد اشتراک است و مالک واسطه پول نمی‌شود. اعمال در مخزن دیگری فرض نمی‌شود.
@@ -42,9 +42,19 @@
 | safehttp فچ URL کاربر | cdn و news؛ فچ امن | فقط http/https پورت استاندارد، مقصد عمومی | ندارد؛ استثنای امضای قالب‌دار USE-13 | سقف سخت 25 MiB، حداکثر 5 redirect بدون downgrade، IP خصوصی و رزروشده بسته |
 | HTTP ورودی مصرف‌کننده | هسته؛ API مشتری | bind پیش‌فرض loopback و پشت TLS اپراتور | کلید فقط در هدر؛ ترمز تلاش ناموفق | timeout کامل، مهلت handler، سقف بدنه 1 MiB، خطای عمومی با شناسه پیگیری |
 
+## currency (موج 1 currency و پول)
+
+| اتصال | مالک و هدف | مقصد و داده | credential و چرخش | سقف و redirect |
+|---|---|---|---|---|
+| tgju و bitpin و alanchand poll | currency؛ قیمت بازار و طلا و کریپتو | URL از config تایپ‌دار؛ فقط خواندن، خروجی quote با واحد allowlist | ندارد؛ استثنای امضای قالب‌دار USE-13 | بدنه حداکثر 8 MiB، سقف تعداد کلید و شکل کلید، timeout config، redirect پیش‌فرض کلاینت بدون هدر کلید |
+| coinmarketcap poll | currency؛ پوشش پهن کریپتو و fallback gram | URL از config؛ حداکثر 5000 دارایی در هر fetch | کلید فقط از env با نام COINMARKETCAP_API_KEY در هدر؛ چرخش عملیات مالک؛ کلید در redirect بین‌host حذف و در خطا و لاگ ماسک می‌شود | بدنه حداکثر 16 MiB، سقف آیتم 5000، interval ساعتی config، نبود کلید یعنی ایجنت ساخته نمی‌شود |
+| wallex و tabdeal و nobitex و binance و kraken websocket | currency؛ قیمت زنده | URL از config؛ اشتراک فقط نمادهای config (binance all-market صریح و سقف‌دار)؛ نماد اشتراک‌نشده یا بدشکل ذخیره نمی‌شود | ندارد؛ استثنای امضای قالب‌دار | پیام حداکثر 8 MiB، مهلت خواندن اتصال ساکت 90 ثانیه و reconnect با scheduler، واحد فقط از جفت واقعی allowlist |
+| biquote SignalR websocket و negotiate | currency؛ کالا و شاخص | hub از config؛ اشتراک فقط نمادهای config | token اتصال از negotiate، فقط در URL سوکت و هرگز در خطا و لاگ و last_error (ماسک و سقف 512) | negotiate حداکثر 64 KiB، پیام حداکثر 8 MiB، مهلت خواندن 90 ثانیه، keepalive و reassert بدون تازه‌سازی ظاهری |
+| Redis و Mongo و رویداد NATS | currency؛ quote و کاتالوگ و تاریخچه و رویداد قیمت | شبکه خصوصی infra و باس با هویت جدا؛ رویداد بدون هویت منبع برای مصرف‌کننده | credential جدا هر سرویس؛ چرخش با bundle هویت | TTL و pruning و chunk انتشار 200تایی؛ کاتالوگ اتمیک و version-checked |
+
 ## کار باز صریح این رجیستری
 
 - نشانی تماس واقعی خزنده news و dictionary تصمیم مالک است (تصمیم مالک 9 دادگاه) و تا آن زمان مقدار پیش‌فرض example.invalid می‌ماند.
 - چرخش هر کلیدی که ممکن است در لاگ یا env نمونه واقعی نشسته باشد عملیات مالک است.
-- بقیه بخش‌های baseprog رجیستری اتصال خودشان را در چرخه اصلاح همان بخش می‌گیرند؛ این سند هسته و سه بخش خبر و ترجمه و لغت‌نامه را پوشش می‌دهد و کامل‌بودن کل پلتفرم ادعا نمی‌شود.
+- بقیه بخش‌های baseprog رجیستری اتصال خودشان را در چرخه اصلاح همان بخش می‌گیرند؛ این سند هسته و currency و سه بخش خبر و ترجمه و لغت‌نامه را پوشش می‌دهد و کامل‌بودن کل پلتفرم ادعا نمی‌شود.
 - credential و نقش جدا هر سرویس روی Redis و Mongo و Elasticsearch سرور واقعی و backup با restore آزموده عملیات مالک و صریح باز است.

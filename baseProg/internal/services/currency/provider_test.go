@@ -66,10 +66,10 @@ providers:
 	}
 }
 
-func TestProviderIndexIsEnabledDefaultsTrueForUnknownID(t *testing.T) {
+func TestProviderIndexIsEnabledDefaultsFalseForUnknownID(t *testing.T) {
 	idx := newProviderIndex(nil)
-	if !idx.isEnabled("tabdeal") {
-		t.Error("a provider absent from the registry must default to enabled (additive control, not a prerequisite)")
+	if idx.isEnabled("tabdeal") {
+		t.Error("a provider absent from the registry must be disabled, never silently enabled (B2-P1-14)")
 	}
 }
 

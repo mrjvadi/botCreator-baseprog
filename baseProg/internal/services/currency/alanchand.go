@@ -66,9 +66,12 @@ func (c *alanchandClient) fetchAll(ctx context.Context) (map[string]Quote, error
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("alanchand: unexpected status %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPBodyBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("alanchand: read body: %w", err)
+	}
+	if int64(len(body)) > maxHTTPBodyBytes {
+		return nil, fmt.Errorf("alanchand: body exceeds %d bytes", maxHTTPBodyBytes)
 	}
 
 	var list *alanchandItemList
@@ -86,6 +89,9 @@ func (c *alanchandClient) fetchAll(ctx context.Context) (map[string]Quote, error
 		return nil, fmt.Errorf("alanchand: no ItemList structured-data block found on the page")
 	}
 
+	if len(list.ItemListElement) > maxUpstreamTickers {
+		return nil, fmt.Errorf("alanchand: %d items exceeds cap %d", len(list.ItemListElement), maxUpstreamTickers)
+	}
 	quotes := make(map[string]Quote, len(list.ItemListElement))
 	for _, el := range list.ItemListElement {
 		price, err := strconv.ParseFloat(el.Item.Offers.Price, 64)
@@ -93,7 +99,7 @@ func (c *alanchandClient) fetchAll(ctx context.Context) (map[string]Quote, error
 			continue
 		}
 		slug := alanchandSlug(el.Item.URL)
-		if slug == "" {
+		if slug == "" || !validUpstreamKey(slug) || !currencyCodePattern.MatchString(strings.ToUpper(el.Item.Offers.PriceCurrency)) {
 			continue
 		}
 		key := "alanchand_" + slug
@@ -101,7 +107,7 @@ func (c *alanchandClient) fetchAll(ctx context.Context) (map[string]Quote, error
 			Key:       key,
 			Price:     price,
 			Currency:  strings.ToUpper(el.Item.Offers.PriceCurrency),
-			UpdatedAt: alanchandTimestamp(el.Item.Offers.PriceValidUntil),
+			UpdatedAt: alanchandPriceTimestamp(el.Item.Offers.PriceValidUntil),
 		}
 		normalizeRialToToman(&q) // alanchand tags Rial prices "IRR", same convention as tgju
 		quotes[key] = q
@@ -128,10 +134,12 @@ func alanchandSlug(url string) string {
 // "" rather than a guessed value — see convert.go's aggregate, which
 // already treats an empty UpdatedAt as "don't let this source's missing
 // timestamp override a real one."
-func alanchandTimestamp(s string) string {
+func alanchandPriceTimestamp(s string) string {
 	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		return ""
+	if err != nil || time.Now().After(t) {
+		return "" // expired or unreadable validity: no price time is claimed
 	}
-	return t.Format("2006-01-02 15:04:05")
+	// priceValidUntil is an expiry horizon, not the price time
+	// (B2-P1-06): a still-valid offer is observed now.
+	return time.Now().In(tehranLocation).Format("2006-01-02 15:04:05")
 }

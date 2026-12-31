@@ -164,6 +164,14 @@ type symbolPriceChangedV1 struct {
 	Currency      string    `json:"currency"`
 	Direction     string    `json:"direction"` // "up" | "down" — never equal, see the doc comment above
 	UpdatedAt     string    `json:"updated_at"`
+	// Age/Stale/Quality/Degraded carry the aggregate's real age and
+	// quality label (B2-P1-03): a subscriber must never have to treat
+	// an event price as fresh by default.
+	AgeSeconds         *int64 `json:"age_seconds"`
+	Stale              bool   `json:"stale"`
+	EffectiveUpdatedAt string `json:"effective_updated_at,omitempty"`
+	Quality            string `json:"quality,omitempty"`
+	Degraded           bool   `json:"degraded,omitempty"`
 	// DailyMin/DailyMax are this symbol's lowest/highest recorded price
 	// over the last 24h (see Store.DailyRange) — omitted entirely (not
 	// zero) when history is unavailable or this symbol has no recorded
@@ -198,17 +206,22 @@ func publishSymbolPriceChangedV1(publish Publisher, sym SymbolRecord, res aggreg
 		return
 	}
 	evt := symbolPriceChangedV1{
-		EventID:       newEventID(),
-		SchemaVersion: eventSchemaVersion,
-		OccurredAt:    time.Now().UTC(),
-		Symbol:        sym.Symbol,
-		Label:         sym.PrimaryLabel("fa"),
-		Price:         res.Price,
-		PreviousPrice: prevPrice,
-		Currency:      res.Currency,
-		Direction:     direction,
-		UpdatedAt:     res.UpdatedAt,
-		History:       history,
+		EventID:            newEventID(),
+		SchemaVersion:      eventSchemaVersion,
+		OccurredAt:         time.Now().UTC(),
+		Symbol:             sym.Symbol,
+		Label:              sym.PrimaryLabel("fa"),
+		Price:              res.Price,
+		PreviousPrice:      prevPrice,
+		Currency:           res.Currency,
+		Direction:          direction,
+		UpdatedAt:          res.UpdatedAt,
+		AgeSeconds:         res.AgeSeconds,
+		Stale:              res.Stale,
+		EffectiveUpdatedAt: res.EffectiveUpdatedAt,
+		Quality:            res.Quality,
+		Degraded:           res.Degraded,
+		History:            history,
 	}
 	if haveDailyRange {
 		evt.DailyMin, evt.DailyMax = dailyMin, dailyMax

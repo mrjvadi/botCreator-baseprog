@@ -1167,6 +1167,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `policy_test.go` (16 تست)
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- اصلاحیه 2026-12-31 (موج 1 currency، فقط commit محلی و بدون push؛ Rule): Catalog writes are bounded and validated (1..16 sources, 1..8 alias groups, non-empty bounded source/key/label, valid currency codes, no duplicate source or key inside a record, and no raw key claimed by another symbol through the admin write path). Create is atomic in Redis and update is version-checked (compare-and-swap): a concurrent admin edit is never silently overwritten by a sync agent, and a conflict is an explicit error. Records carry an explicit owner (admin, crypto-sync, market-sync, seed); sync agents only rewrite records they own, with the pre-owner shape treated as legacy only until its first admin edit stamps ownership. Corrupt catalog records are counted and logged on load, never silently dropped. Catalog refresh is serialized so two refreshes cannot install indexes out of order.
 - کلیدواژه: اسلاگ، ترتیب اولویت، اعتبارسنجی نماد | slug, source order, symbol validation
 
 ### LAW-BASEPROG-CURRENCY-05 — تجمیع: اول تبدیل واحد، بعد ترکیب
@@ -1178,6 +1179,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `convert_test.go:TestAggregateComputesMinMaxMedianStdDev` و تست‌های aggregate همان فایل، `symbol_test.go:TestSymbolHandlerConvertsAndAggregates`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): A quote flagged quality=invalid never contributes to any aggregate or conversion rate, public or money. Warning quality and stale/offline health never price money (fail-closed until owner decision 5); on the public path they may still answer only with explicit quality/degraded labeling in the response, never silently. The owner options remain: (a) exclude warning/stale from both paths, or (b) exclude only from money and label on public; this amendment does not decide that policy.
 - کلیدواژه: تجمیع، میانگین، پراکندگی | aggregate, average, sample_size, deviation
 
 ### LAW-BASEPROG-CURRENCY-06 — حالت priority و بازگشت fail-open
@@ -1189,6 +1191,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `convert_test.go` تست‌های `TestAggregatePriority*` (7 تست) و `TestQuoteAge`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): The priority fallback to the first available value is public-path only and is labeled degraded; on the money path there is no fail-open fallback at all. Health that cannot be read is not health proven in either path's ranking.
 - کلیدواژه: اولویت منبع، منبع سالم، بازگشت به اولین داده | priority aggregate, fail-open, healthy source
 
 ### LAW-BASEPROG-CURRENCY-07 — تبدیل واحد از هاب IRT با نرخ زنده خود پلتفرم
@@ -1211,6 +1214,7 @@
 - استثنا: استثنای نقض‌کننده در کد: در `aggregate` اگر واحد منبع خالی باشد `rateToIRT("")` مقدار 1 می‌دهد و عملاً تومان فرض می‌شود (نقص D-05)؛
 - تست و مدرک: `country_currency_test.go` (2 تست)، `convert_test.go:TestConvertUnknownTargetIsBadRequest`، `symbol_test.go:TestItemHandlerOptionalCurrencyConversion`، `TestLatestHandlerCountryResolution`
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): An empty unit is never rate 1 and never assumed Toman: aggregate sources with unknown unit are skipped, conversion of an unknown-unit quote is refused or left explicitly unconverted only on the raw item/latest surface, and an unknown target currency is an explicit request error on every surface including latest.
 - کلیدواژه: حدس نزدن واحد، کشور به واحد | never guess unit, unknown currency, country currency
 
 ### LAW-BASEPROG-CURRENCY-09 — قیمت تومان/ریال در خروجی تجمیعی عدد صحیح است
@@ -1222,6 +1226,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد تست مستقیم گرد کردن IRT در فهرست تست‌ها دیده نشد.
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): Converting a quote converts every monetary field together (price, high, low, change) by the same factor; change_pct is unitless and unchanged. A response never relabels currency while leaving fields in the old unit.
 - کلیدواژه: گرد کردن تومان، عدد صحیح | whole number currency, rounding
 
 ### LAW-BASEPROG-CURRENCY-10 — رجیستری منابع و خاموش/روشن کردن با config
@@ -1233,6 +1238,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `provider_test.go` (9 تست، از جمله خواندن فایل واقعی config)
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): A configured provider registry that is missing or malformed is a fatal, explicit startup error, never an empty registry with every source silently enabled; a source absent from a successfully loaded registry is disabled, not enabled. Dead config is removed or wired: the symbols seed path seeds an empty catalog (including gram, still draft until live proof), health multipliers come from typed config (yaml and env override the same fields), and malformed or typo'd currency yaml is a fatal explicit error. External inputs are bounded: websocket message size and silent-connection read deadline, HTTP body size, item/key counts, symbol/key shape, and subscription allowlists; unsubscribed or malformed upstream symbols are dropped, never stored. Connection registry for currency lives in laws/EXTERNAL-CONNECTIONS.md.
 - کلیدواژه: رجیستری منبع، غیرفعال کردن منبع | provider registry, disable source
 
 ### LAW-BASEPROG-CURRENCY-11 — ایجنت‌های دریافت: snapshot دوره‌ای و WebSocket زنده
@@ -1255,6 +1261,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `tgju_test.go:TestNormalizeRialToToman`، `TestFetchAllReReadsKeyCurrencyOnEveryCall`، `bitpin_test.go:TestBitpinKeyAndCurrency`، `binance_ws_test.go:TestBinanceCurrencyForSymbol`، `TestBinanceHandleMessageTagsUSDTTRYAsTRYNotUSD`، `biquote_ws_test.go:TestBiquoteCurrencyForSymbol`
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): Unit labels come only from the actual pair/quote asset through an allowlist, never from a blanket assumption: wallex/tabdeal/nobitex IRT pairs are Toman (nobitex raw Rial divided by 10), their USDT pairs are USD, binance USDT-quoted pairs are USD and the verified USDT-fiat list keeps its fiat unit, kraken uses its explicit quote asset, biquote uses a known FX quote or a known dollar commodity, and anything else is unknown-unit or dropped, never mislabeled USD or IRT.
 - کلیدواژه: نرمال‌سازی ریال به تومان، واحد بومی | unit normalization, Rial to Toman, USDT as USD
 
 ### LAW-BASEPROG-CURRENCY-13 — کیفیت داده: حذف صفر/منفی، پرچم بقیه
@@ -1266,6 +1273,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `quality_test.go` (10 تست)
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): NaN and positive/negative Inf in price, high, low, change or change_pct are rejected at ingestion, quality and store boundaries; one corrupt quote never drops a healthy batch. Invalid quality is excluded from aggregation and conversion (see CURRENCY-05 amendment); warning remains labeled on public reads and fail-closed on money until owner decision 5. Float64 precision and change tolerance remain owner decision 6: options are float64 with explicit tolerance or decimal at the money boundary; no silent change is made here.
 - کلیدواژه: کیفیت داده، جهش قیمت، قیمت نامعتبر | data quality, jump threshold, invalid quote
 
 ### LAW-BASEPROG-CURRENCY-14 — زمان quote باید منطقه زمانی و معنای یکسان داشته باشد

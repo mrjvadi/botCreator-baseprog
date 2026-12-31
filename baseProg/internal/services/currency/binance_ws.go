@@ -95,6 +95,7 @@ func (a *binanceWSAgent) Run(ctx context.Context) (err error) {
 		return fmt.Errorf("binance-ws: dial: %w", err)
 	}
 	defer conn.Close()
+	guardWSConn(conn)
 
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -114,7 +115,7 @@ func (a *binanceWSAgent) Run(ctx context.Context) (err error) {
 	}
 
 	for {
-		_, raw, err := conn.ReadMessage()
+		_, raw, err := readWSMessage(conn)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -164,9 +165,10 @@ func (a *binanceWSAgent) handleMessage(ctx context.Context, raw []byte) {
 		return
 	}
 	tickers := ev.tickers()
-	if len(tickers) == 0 {
+	if len(tickers) == 0 || len(tickers) > maxUpstreamTickers {
 		return
 	}
+	allowed := subscribedSet(a.symbols)
 	// One store write per push, not one per symbol: the all-market stream
 	// carries a couple of thousand tickers every second, and upserting
 	// them individually would be that many Redis round trips a second for
@@ -174,7 +176,7 @@ func (a *binanceWSAgent) handleMessage(ctx context.Context, raw []byte) {
 	now := time.Now().Format("2006-01-02 15:04:05")
 	next := make(map[string]Quote, len(tickers))
 	for _, t := range tickers {
-		if t.Symbol == "" {
+		if t.Symbol == "" || !validUpstreamSymbol(t.Symbol) || (!a.allMarket && !isSubscribed(allowed, t.Symbol)) {
 			continue
 		}
 		price, err := strconv.ParseFloat(t.Close, 64)
@@ -239,5 +241,10 @@ func binanceCurrencyForSymbol(symbol string) string {
 	if fiat, ok := binanceUSDTFiatPairs[strings.ToLower(symbol)]; ok {
 		return fiat
 	}
-	return "USD"
+	// Only USDT-quoted pairs are USD here; BTCETH and friends are
+	// unknown-unit, never mislabeled USD (B2-P1-02).
+	if strings.HasSuffix(strings.ToUpper(symbol), "USDT") {
+		return "USD"
+	}
+	return ""
 }

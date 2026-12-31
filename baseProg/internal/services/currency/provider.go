@@ -92,14 +92,12 @@ func (idx providerIndex) find(id string) (Provider, bool) {
 	return p, ok
 }
 
-// isEnabled reports whether id is both present in the registry and
-// enabled. An id absent from the registry (e.g. the registry file is
-// missing/broken, or hasn't been updated for a new source yet) is
-// treated as enabled — the registry is additive control, not a
-// prerequisite for a source to run; see New()'s call sites.
+// isEnabled reports whether id is present in the registry and
+// enabled. An absent id is disabled, never silently enabled
+// (B2-P1-14): a new source runs only once it is registered.
 func (idx providerIndex) isEnabled(id string) bool {
 	p, ok := idx.find(id)
-	return !ok || p.Enabled
+	return ok && p.Enabled
 }
 
 // validateSourceProviders logs a non-fatal warning for every source in

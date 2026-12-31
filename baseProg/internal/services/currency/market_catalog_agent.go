@@ -136,6 +136,7 @@ func (m marketSymbol) record() (SymbolRecord, bool) {
 		DefaultCurrency: strings.ToUpper(strings.TrimSpace(m.QuoteIn)),
 		Aliases:         aliases,
 		Sources:         sources,
+		Owner:           "market-sync",
 	}
 	if len(sources) > 1 {
 		// First healthy source wins, in the order the file lists them —
@@ -220,6 +221,7 @@ func (a *marketCatalogAgent) Run(ctx context.Context) error {
 			if !ownedByCryptoSync(current) && !ownedByMarketSync(current, rec) {
 				continue
 			}
+			rec.Version = current.Version
 			if err := a.svc.catalog.Update(ctx, rec); err != nil {
 				log.Printf("currency: market-catalog-sync: reclaiming %s: %v", rec.Symbol, err)
 				continue

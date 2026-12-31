@@ -46,12 +46,16 @@ func decodeCatalogWrite(req []byte) (SymbolRecord, error) {
 	if err != nil {
 		return SymbolRecord{}, fmt.Errorf("%w: %v", core.ErrBadRequest, err)
 	}
+	rec.Owner = "admin" // an admin write stamps ownership, whatever the body claimed
 	return rec, nil
 }
 
 func (s *Service) symbolCreate(ctx context.Context, req []byte) ([]byte, error) {
 	rec, err := decodeCatalogWrite(req)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkKeyConflict(rec); err != nil {
 		return nil, err
 	}
 	if err := s.catalog.Create(ctx, rec); err != nil {
@@ -71,7 +75,13 @@ func (s *Service) symbolUpdate(ctx context.Context, req []byte) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkKeyConflict(rec); err != nil {
+		return nil, err
+	}
 	if err := s.catalog.Update(ctx, rec); err != nil {
+		if errors.Is(err, ErrSymbolConflict) {
+			return nil, fmt.Errorf("%w: symbol %q was changed concurrently; reload and retry", core.ErrBadRequest, rec.Symbol)
+		}
 		if errors.Is(err, ErrSymbolNotFound) {
 			return nil, fmt.Errorf("%w: symbol %q not found", core.ErrNotFound, rec.Symbol)
 		}
@@ -125,7 +135,29 @@ func (s *Service) symbolGet(ctx context.Context, req []byte) ([]byte, error) {
 // refreshCatalog rebuilds the in-memory read-hot cache from Redis —
 // called synchronously after every local write, and on a timer by
 // catalog_refresh_agent.go for changes made elsewhere.
+// checkKeyConflict rejects a catalog write whose raw source key is
+// already claimed by a different symbol: one raw key, one owner
+// symbol, or store addressing becomes ambiguous (B2-P1-05).
+func (s *Service) checkKeyConflict(rec SymbolRecord) error {
+	idx := s.symbolIndexSnapshot()
+	for _, other := range idx {
+		if other.Symbol == rec.Symbol {
+			continue
+		}
+		for _, osrc := range other.Sources {
+			for _, src := range rec.Sources {
+				if osrc.Key == src.Key {
+					return fmt.Errorf("%w: source key %q already belongs to symbol %q", core.ErrBadRequest, src.Key, other.Symbol)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) refreshCatalog(ctx context.Context) error {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 	records, err := s.catalog.LoadAll(ctx)
 	if err != nil {
 		return err

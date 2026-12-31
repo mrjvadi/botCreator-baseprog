@@ -9,7 +9,7 @@ func TestHandleMessage(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("both sides present", func(t *testing.T) {
-		a := &tabdealWSAgent{store: newTestStore(t)}
+		a := &tabdealWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "BTCUSDT", "ETHUSDT"}}
 		a.handleMessage(ctx, []byte(`{"stream":"btcirt@depth@2000ms","data":{"e":"depthUpdate","E":123,"s":"BTCIRT","b":[["12090673558","0.0005"]],"a":[["12094074303","0.001"]]}}`))
 		q, ok, err := a.store.Get(ctx, "tabdeal_btcirt")
 		if err != nil {
@@ -31,7 +31,7 @@ func TestHandleMessage(t *testing.T) {
 	})
 
 	t.Run("bid only", func(t *testing.T) {
-		a := &tabdealWSAgent{store: newTestStore(t)}
+		a := &tabdealWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "BTCUSDT", "ETHUSDT"}}
 		a.handleMessage(ctx, []byte(`{"stream":"btcirt@depth@2000ms","data":{"s":"BTCIRT","b":[["100","1"]],"a":[]}}`))
 		q, ok, err := a.store.Get(ctx, "tabdeal_btcirt")
 		if err != nil {
@@ -46,7 +46,7 @@ func TestHandleMessage(t *testing.T) {
 	})
 
 	t.Run("ask only", func(t *testing.T) {
-		a := &tabdealWSAgent{store: newTestStore(t)}
+		a := &tabdealWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "BTCUSDT", "ETHUSDT"}}
 		a.handleMessage(ctx, []byte(`{"stream":"btcirt@depth@2000ms","data":{"s":"BTCIRT","b":[],"a":[["200","1"]]}}`))
 		q, ok, err := a.store.Get(ctx, "tabdeal_btcirt")
 		if err != nil {
@@ -61,7 +61,7 @@ func TestHandleMessage(t *testing.T) {
 	})
 
 	t.Run("both empty stores nothing", func(t *testing.T) {
-		a := &tabdealWSAgent{store: newTestStore(t)}
+		a := &tabdealWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "BTCUSDT", "ETHUSDT"}}
 		a.handleMessage(ctx, []byte(`{"stream":"btcirt@depth@2000ms","data":{"s":"BTCIRT","b":[],"a":[]}}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -70,7 +70,7 @@ func TestHandleMessage(t *testing.T) {
 	})
 
 	t.Run("subscribe ack is ignored", func(t *testing.T) {
-		a := &tabdealWSAgent{store: newTestStore(t)}
+		a := &tabdealWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "BTCUSDT", "ETHUSDT"}}
 		a.handleMessage(ctx, []byte(`{"result":null,"id":1}`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {
@@ -79,7 +79,7 @@ func TestHandleMessage(t *testing.T) {
 	})
 
 	t.Run("malformed JSON does not panic", func(t *testing.T) {
-		a := &tabdealWSAgent{store: newTestStore(t)}
+		a := &tabdealWSAgent{store: newTestStore(t), symbols: []string{"BTCIRT", "ETHIRT", "USDTIRT", "BTCUSDT", "ETHUSDT"}}
 		a.handleMessage(ctx, []byte(`not json`))
 		keys, _ := a.store.Keys(ctx)
 		if len(keys) != 0 {

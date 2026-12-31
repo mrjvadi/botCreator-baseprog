@@ -68,6 +68,7 @@ func (a *wallexWSAgent) Run(ctx context.Context) (err error) {
 		return fmt.Errorf("wallex-ws: dial: %w", err)
 	}
 	defer conn.Close()
+	guardWSConn(conn)
 
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -79,13 +80,13 @@ func (a *wallexWSAgent) Run(ctx context.Context) (err error) {
 		}
 	}()
 
-	if _, _, err := conn.ReadMessage(); err != nil { // "0{...}" open packet
+	if _, _, err := readWSMessage(conn); err != nil { // "0{...}" open packet
 		return fmt.Errorf("wallex-ws: open packet: %w", err)
 	}
 	if err := conn.WriteMessage(websocket.TextMessage, []byte("40")); err != nil {
 		return fmt.Errorf("wallex-ws: connect: %w", err)
 	}
-	if _, _, err := conn.ReadMessage(); err != nil { // "40{...}" connect ack
+	if _, _, err := readWSMessage(conn); err != nil { // "40{...}" connect ack
 		return fmt.Errorf("wallex-ws: connect ack: %w", err)
 	}
 	sub := `42["subscribe",{"channel":"all@price"}]`
@@ -96,7 +97,7 @@ func (a *wallexWSAgent) Run(ctx context.Context) (err error) {
 	log.Printf("wallex-ws: connected, subscribed to all@price")
 
 	for {
-		_, raw, err := conn.ReadMessage()
+		_, raw, err := readWSMessage(conn)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil // clean shutdown, not a failure
@@ -151,6 +152,9 @@ func (a *wallexWSAgent) handleEvent(ctx context.Context, jsonArray string) {
 	case p.Change24h < 0:
 		direction = "low"
 	}
+	if !validUpstreamSymbol(p.Symbol) || iranianPairCurrency(p.Symbol) == "" {
+		return // unknown unit or malformed symbol: never mislabel IRT (B2-P1-02/04)
+	}
 	key := wallexKey(p.Symbol)
 	next := map[string]Quote{key: {
 		Key:       key,
@@ -158,7 +162,7 @@ func (a *wallexWSAgent) handleEvent(ctx context.Context, jsonArray string) {
 		ChangePct: p.Change24h,
 		Direction: direction,
 		UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
-		Currency:  "IRT", // Wallex quotes everything in Toman — verified against tgju's Rial values (~10x)
+		Currency:  iranianPairCurrency(p.Symbol), // TMN pairs Toman, USDT pairs USD — from the pair, not assumed
 	}}
 	next = applyQuality(ctx, a.store, "wallex", next, a.quality)
 	changed, err := a.store.UpsertAll(ctx, next)

@@ -64,9 +64,9 @@ func fetchBitpinCurrencies(ctx context.Context, url string, client *http.Client)
 		return nil
 	}
 	var list []bitpinCurrency
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
+	if err != nil || int64(len(body)) > 8<<20 {
+		return nil // oversized/truncated list is explicit no-names, never partial
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
 		return nil
@@ -159,6 +159,11 @@ func withPersianName(rec SymbolRecord, names persianNames) (SymbolRecord, bool) 
 // ethereum, tether and tron all aggregate several real-time exchanges —
 // fails it, and is therefore never modified by the backfill below.
 func ownedByCryptoSync(rec SymbolRecord) bool {
+	if rec.Owner != "" {
+		return rec.Owner == "crypto-sync"
+	}
+	// Legacy pre-owner record: the narrow shape test, until its first
+	// admin edit stamps ownership. CAS still protects a concurrent edit.
 	return len(rec.Sources) == 1 && rec.Sources[0].Source == "coinmarketcap"
 }
 
