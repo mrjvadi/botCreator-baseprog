@@ -301,9 +301,9 @@ func (s *Service) Endpoints() []core.Endpoint {
 
 		// Catalog writes — these define the source mapping itself, and a
 		// customer API key was never meant to reach them.
-		{Name: "symbol-create", Handler: s.symbolCreate, Internal: true},
-		{Name: "symbol-update", Handler: s.symbolUpdate, Internal: true},
-		{Name: "symbol-delete", Handler: s.symbolDelete, Internal: true},
+		{Name: "symbol-create", Write: true, Handler: s.symbolCreate, Internal: true},
+		{Name: "symbol-update", Write: true, Handler: s.symbolUpdate, Internal: true},
+		{Name: "symbol-delete", Write: true, Handler: s.symbolDelete, Internal: true},
 		{Name: "symbol-get", Handler: s.symbolGet, Internal: true},
 	}
 }

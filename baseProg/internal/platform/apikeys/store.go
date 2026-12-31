@@ -35,6 +35,8 @@ var (
 	ErrKeyExists        = errors.New("apikeys: key already exists")
 	ErrKeyNotFound      = errors.New("apikeys: key not found")
 	ErrLegacyClosed     = errors.New("apikeys: legacy key path is closed")
+	ErrQuotaExceeded    = errors.New("apikeys: rate limit exceeded")
+	ErrSameKey          = errors.New("apikeys: new key must differ from the legacy key")
 )
 
 // PlanQuotas is the only plan catalogue. An unknown plan is rejected
@@ -178,6 +180,19 @@ func (s *Store) LookupIdentity(key string) (Identity, bool) {
 			return Identity{}, false // fail-closed: outage never revives fallback
 		}
 		if len(fields) > 0 {
+			// A non-version-2 record is legacy wherever it lives: the
+			// durable close flag rejects it even if it is outside
+			// apikeys:index (lost index, hand-written record, or a
+			// migration stamp racing CloseLegacy). LAW-BASEPROG-AUTH-06.
+			if fields["version"] != "2" {
+				if s.legacyClosedEnv() {
+					return Identity{}, false
+				}
+				closed, err := s.rdb.Exists(ctx, legacyClosedKey).Result()
+				if err != nil || closed > 0 {
+					return Identity{}, false // fail-closed on flag read error
+				}
+			}
 			id, ok := s.identityFromFields(HashID(key), fields)
 			if !ok {
 				return Identity{}, false
@@ -229,6 +244,49 @@ func (s *Store) identityFromFields(keyID string, f map[string]string) (Identity,
 	}
 	return Identity{KeyID: keyID, Owner: "legacy", Scopes: []string{"*"},
 		Plan: f["plan"], Quota: quota, Legacy: true}, true
+}
+
+var quotaScript = redis.NewScript(`
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], 60) end
+return n
+`)
+
+// ConsumeQuota charges one request against the identity's plan budget in
+// the single shared fixed-window counter ratelimit:<hash>:<unix/60>.
+// Every customer transport (HTTP JSON, public NATS, cdn upload) charges
+// the same counter, so switching transport cannot reset or bypass the
+// free 30/min or pro 600/min cap (LAW-BASEPROG-QUOTA-01/02). The limit
+// always comes from PlanQuotas, never from the caller. A Redis error
+// mid-request fails closed; a nil Redis (unreachable at startup) is the
+// one explicit fail-open QUOTA-02 records, identical on all transports.
+func (s *Store) ConsumeQuota(ctx context.Context, id Identity) error {
+	limit, ok := ValidPlan(id.Plan)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrUnknownPlan, id.Plan)
+	}
+	if s.rdb == nil {
+		return nil
+	}
+	return ConsumeQuotaWithLimit(ctx, s.rdb, id.KeyID, limit, s.now())
+}
+
+// ConsumeQuotaWithLimit is the shared counter primitive behind
+// ConsumeQuota and the HTTP rate-limit middleware (which may carry its
+// own limit table in tests). keyID is the hashed key id, never raw.
+func ConsumeQuotaWithLimit(ctx context.Context, rdb *redis.Client, keyID string, limit int, now time.Time) error {
+	if limit <= 0 {
+		return fmt.Errorf("%w: non-positive limit", ErrUnknownPlan)
+	}
+	windowKey := fmt.Sprintf("ratelimit:%s:%d", keyID, now.Unix()/60)
+	count, err := quotaScript.Run(ctx, rdb, []string{windowKey}).Int64()
+	if err != nil {
+		return err
+	}
+	if count > int64(limit) {
+		return ErrQuotaExceeded
+	}
+	return nil
 }
 
 func (s *Store) touchLastUsed(ctx context.Context, keyID string, f map[string]string) {
@@ -392,6 +450,13 @@ func (s *Store) MigrateLegacy(ctx context.Context, legacyKey string, in CreateIn
 	if legacyKey == "" || deadline.IsZero() || !deadline.After(s.now()) {
 		return Record{}, errors.New("apikeys: legacy key and a future migration deadline are required")
 	}
+	// The destination must be a separate value (LAW-BASEPROG-AUTH-06):
+	// reusing the legacy value would mint a version 2 record for the
+	// same secret, which would then survive the deadline and
+	// close-legacy — the old value must die with the legacy path.
+	if in.Key == legacyKey {
+		return Record{}, ErrSameKey
+	}
 	if closed, err := s.rdb.Exists(ctx, legacyClosedKey).Result(); err != nil {
 		return Record{}, err
 	} else if closed > 0 {
@@ -423,14 +488,39 @@ func (s *Store) MigrateLegacy(ctx context.Context, legacyKey string, in CreateIn
 }
 
 // CloseLegacy permanently closes the legacy path: sets the durable flag
-// (static API_KEYS fallback rejected from then on) and disables every
-// non-version-2 record. Version 2 keys are untouched.
+// (static API_KEYS fallback and every non-version-2 record rejected from
+// then on, in or out of the index — LookupIdentity checks the flag) and
+// disables every non-version-2 record it can find, scanning apikeys:* so
+// records outside apikeys:index are disabled and indexed too, not just
+// index members. Version 2 keys are untouched.
 func (s *Store) CloseLegacy(ctx context.Context) (int, error) {
 	if s.rdb == nil {
 		return 0, ErrRedisUnavailable
 	}
-	ids, err := s.rdb.SMembers(ctx, indexSetKey).Result()
+	seen := map[string]bool{}
+	var ids []string
+	add := func(id string) {
+		if isHashID(id) && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	members, err := s.rdb.SMembers(ctx, indexSetKey).Result()
 	if err != nil {
+		return 0, err
+	}
+	for _, id := range members {
+		add(id)
+	}
+	iter := s.rdb.Scan(ctx, 0, "apikeys:*", 0).Iterator()
+	for iter.Next(ctx) {
+		k := iter.Val()
+		if k == indexSetKey || k == legacyClosedKey {
+			continue
+		}
+		add(strings.TrimPrefix(k, "apikeys:"))
+	}
+	if err := iter.Err(); err != nil {
 		return 0, err
 	}
 	closed := 0
@@ -443,6 +533,7 @@ func (s *Store) CloseLegacy(ctx context.Context) (int, error) {
 		}
 		if ver != "2" {
 			pipe.HSet(ctx, recordKeyByID(id), "enabled", "0", "status", "legacy_closed")
+			pipe.SAdd(ctx, indexSetKey, id)
 			closed++
 		}
 	}

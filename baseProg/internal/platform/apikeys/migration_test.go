@@ -142,3 +142,69 @@ func TestRevokeImmediateAndRotateAndAudit(t *testing.T) {
 		t.Fatal("audit leaks raw key")
 	}
 }
+
+// Checkpoint 13 P1: a legacy record outside apikeys:index must not
+// survive close-legacy, and neither may one written after the close.
+func TestLegacyRecordOutsideIndexRejectedAfterClose(t *testing.T) {
+	ctx := context.Background()
+	rdb := newTestRedis(t)
+	// Legacy v1 record deliberately NOT added to apikeys:index.
+	if err := rdb.HSet(ctx, recordKey("orphan-legacy"), "plan", "free", "enabled", "1", "created_at", 1).Err(); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(rdb, nil)
+	if id, ok := s.LookupIdentity("orphan-legacy"); !ok || !id.Legacy {
+		t.Fatal("orphan legacy key should work before close-legacy")
+	}
+	if _, err := s.CloseLegacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.LookupIdentity("orphan-legacy"); ok {
+		t.Fatal("legacy record outside index must be rejected after close-legacy")
+	}
+	// A legacy record written after the close (racing migration stamp
+	// or hand-written) is rejected by the flag at lookup time.
+	if err := rdb.HSet(ctx, recordKey("late-legacy"), "plan", "pro", "enabled", "1",
+		"status", "migrated", "legacy_until", time.Now().Add(time.Hour).Unix()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.LookupIdentity("late-legacy"); ok {
+		t.Fatal("legacy record written after close-legacy must be rejected")
+	}
+	// Version 2 keys are untouched by the close.
+	if _, err := s.CreateV2(ctx, CreateInput{Key: "v2-after", Owner: "o", Plan: "free", Scopes: []string{"currency"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.LookupIdentity("v2-after"); !ok {
+		t.Fatal("version 2 key must work after close-legacy")
+	}
+}
+
+// Checkpoint 13 P2: migrating to the same value is rejected, for both
+// legacy origins, so the old value cannot live on as a version 2 key.
+func TestMigrateLegacySameValueRejected(t *testing.T) {
+	ctx := context.Background()
+	rdb := newTestRedis(t)
+	if err := rdb.HSet(ctx, recordKey("old-redis-same"), "plan", "free", "enabled", "1").Err(); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(rdb, map[string]string{"old-static-same": "free"})
+	deadline := time.Now().Add(24 * time.Hour)
+	for _, legacy := range []string{"old-redis-same", "old-static-same"} {
+		_, err := s.MigrateLegacy(ctx, legacy,
+			CreateInput{Key: legacy, Owner: "o", Plan: "free", Scopes: []string{"currency"}}, deadline)
+		if err == nil {
+			t.Fatalf("migrate %q to itself must be rejected", legacy)
+		}
+	}
+	// The rejected same-value migration minted no version 2 record:
+	// after close-legacy the old values are dead.
+	if _, err := s.CloseLegacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, legacy := range []string{"old-redis-same", "old-static-same"} {
+		if _, ok := s.LookupIdentity(legacy); ok {
+			t.Fatalf("legacy %q must be rejected after close-legacy", legacy)
+		}
+	}
+}

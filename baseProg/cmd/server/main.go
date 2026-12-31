@@ -314,6 +314,37 @@ func adminAuthorized(m *nats.Msg) (string, bool) {
 	return op, op != ""
 }
 
+// auditor is satisfied by apikeys.Store (durable Redis admin:audit).
+type auditor interface {
+	Audit(ctx context.Context, operator, action, target, result string) error
+}
+
+var errAuditUnavailable = errors.New("audit unavailable")
+
+// runAudited is the one audit contract for admin writes and config
+// reads (LAW-BASEPROG-ADMIN-14): durable audit before the operation
+// (its failure means the operation never runs) and audit after the
+// result; a failed audit-after is returned as an error, never reported
+// as success. Operator identity is mandatory.
+func runAudited(store auditor, operator, action, target string, op func() (any, error)) (any, error) {
+	if strings.TrimSpace(operator) == "" {
+		return nil, errors.New("operator identity required")
+	}
+	if err := store.Audit(context.Background(), operator, action, target, "requested"); err != nil {
+		return nil, errAuditUnavailable
+	}
+	v, err := op()
+	result := "applied"
+	if err != nil {
+		result = "error: " + err.Error()
+	}
+	if aerr := store.Audit(context.Background(), operator, action, target, result); aerr != nil {
+		log.Printf("%s: audit-after failed for %s: %v", action, target, aerr)
+		return nil, errAuditUnavailable
+	}
+	return v, err
+}
+
 func subscribeAdminControl(nc *nats.Conn, store *apikeys.Store, subject string, apply func(service, agent string) bool) {
 	if _, err := nc.Subscribe(subject, func(m *nats.Msg) {
 		op, ok := adminAuthorized(m)
@@ -327,17 +358,16 @@ func subscribeAdminControl(nc *nats.Conn, store *apikeys.Store, subject string, 
 			return
 		}
 		target := req.Service + "/" + req.Agent
-		if err := store.Audit(context.Background(), op, subject, target, "requested"); err != nil {
-			log.Printf("%s: audit unavailable, not applying: %v", subject, err)
-			return
+		_, err := runAudited(store, op, subject, target, func() (any, error) {
+			if !apply(req.Service, req.Agent) {
+				log.Printf("%s: no such agent %s", subject, target)
+				return nil, errors.New("no_such_agent")
+			}
+			return nil, nil
+		})
+		if err != nil {
+			log.Printf("%s: not applied or audit failed: %v", subject, err)
 		}
-		applied := apply(req.Service, req.Agent)
-		result := "applied"
-		if !applied {
-			result = "no_such_agent"
-			log.Printf("%s: no such agent %s", subject, target)
-		}
-		_ = store.Audit(context.Background(), op, subject, target, result)
 	}); err != nil {
 		log.Printf("%s: subscribe failed: %v", subject, err)
 	}
@@ -354,24 +384,18 @@ func subscribeAdminKeys(nc *nats.Conn, store *apikeys.Store) {
 		}
 	}
 	respondErr := func(m *nats.Msg, err error) { respond(m, map[string]string{"error": err.Error()}) }
-	// audited runs one write op: audit-before (abort on failure), op, audit-after.
+	// audited runs one write op under the runAudited contract.
 	audited := func(m *nats.Msg, action, target string, op func() (any, error)) {
 		operator, ok := adminAuthorized(m)
 		if !ok {
 			respondErr(m, errors.New("unauthorized admin caller"))
 			return
 		}
-		if err := store.Audit(context.Background(), operator, action, target, "requested"); err != nil {
-			respondErr(m, errors.New("audit unavailable"))
-			return
-		}
-		v, err := op()
+		v, err := runAudited(store, operator, action, target, op)
 		if err != nil {
-			_ = store.Audit(context.Background(), operator, action, target, "error: "+err.Error())
 			respondErr(m, err)
 			return
 		}
-		_ = store.Audit(context.Background(), operator, action, target, "applied")
 		respond(m, v)
 	}
 	sub := func(subject string, h func(*nats.Msg)) {
@@ -485,6 +509,28 @@ func subscribeAdminKeys(nc *nats.Conn, store *apikeys.Store) {
 	})
 }
 
+// adminConfigGet reads one service config under the runAudited
+// contract (LAW-BASEPROG-ADMIN-14): operator identity plus durable
+// audit before and after; without either, no config is returned.
+func adminConfigGet(store auditor, operator, service string, serviceConfigs map[string]any) ([]byte, error) {
+	v, err := runAudited(store, operator, "admin.config.get", service, func() (any, error) {
+		cfg, ok := serviceConfigs[service]
+		if !ok {
+			return nil, errors.New("unknown service " + service)
+		}
+		cfgJSON, err := friendlyConfigJSON(cfg)
+		if err != nil {
+			return nil, err
+		}
+		svcJSON, _ := json.Marshal(service)
+		return []byte(`{"service":` + string(svcJSON) + `,"config":` + string(cfgJSON) + `}`), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]byte), nil
+}
+
 func subscribeAdminConfig(nc *nats.Conn, store *apikeys.Store, serviceConfigs map[string]any) {
 	if _, err := nc.Subscribe("admin.config.get", func(m *nats.Msg) {
 		op, ok := adminAuthorized(m)
@@ -497,24 +543,11 @@ func subscribeAdminConfig(nc *nats.Conn, store *apikeys.Store, serviceConfigs ma
 			m.Respond([]byte(`{"error":"body must be {\"service\":\"..\"}"}`))
 			return
 		}
-		if err := store.Audit(context.Background(), op, "admin.config.get", req.Service, "requested"); err != nil {
-			m.Respond([]byte(`{"error":"audit unavailable"}`))
-			return
-		}
-		v, ok := serviceConfigs[req.Service]
-		if !ok {
-			data, _ := json.Marshal(map[string]string{"error": "unknown service " + req.Service})
-			m.Respond(data)
-			return
-		}
-		cfgJSON, err := friendlyConfigJSON(v)
+		data, err := adminConfigGet(store, op, req.Service, serviceConfigs)
 		if err != nil {
-			data, _ := json.Marshal(map[string]string{"error": err.Error()})
-			m.Respond(data)
-			return
+			data, _ = json.Marshal(map[string]string{"error": err.Error()})
 		}
-		svcJSON, _ := json.Marshal(req.Service)
-		m.Respond([]byte(`{"service":` + string(svcJSON) + `,"config":` + string(cfgJSON) + `}`))
+		m.Respond(data)
 	}); err != nil {
 		log.Printf("admin.config.get: subscribe failed: %v", err)
 	}

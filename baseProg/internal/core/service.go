@@ -37,6 +37,13 @@ type Endpoint struct {
 	// a price came from). Consumers get the canonical, source-free
 	// surface instead — symbols and symbol events.
 	Internal bool
+
+	// Write marks an internal endpoint that mutates state (symbol
+	// create/update/delete, chart invalidate). The NATS transport
+	// refuses it without an operator identity (X-Operator-Id) and a
+	// durable audit entry before and after the handler runs
+	// (LAW-BASEPROG-ADMIN-14): no operator or no audit, no write.
+	Write bool
 }
 
 // Service is a self-contained capability (currency, news, movies, ...).

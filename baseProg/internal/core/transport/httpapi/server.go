@@ -16,10 +16,8 @@ import (
 	"baseprog/internal/platform/env"
 )
 
-// defaultPlanLimits is requests-per-minute per plan name. No env var for
-// this yet — add one if a plan needs it configurable; today it's small
-// enough to hardcode.
-var defaultPlanLimits = PlanLimits{"free": 30, "pro": 600}
+// Plan limits live in DefaultPlanLimits (ratelimit.go), derived from
+// apikeys.PlanQuotas — one catalogue for HTTP, NATS and cdn upload.
 
 // New builds an http.Server exposing every registered endpoint as
 // /{version}/{service}/{endpoint}. Query parameters are folded into the
@@ -55,7 +53,7 @@ func New(addr string, reg *core.Registry) *http.Server {
 			pattern := "/" + svc.Version() + "/" + svc.Name() + "/" + ep.Name
 			var h http.Handler = handle(ep.Handler)
 			h = MeteringMiddleware(rdb)(h)
-			h = RateLimitMiddleware(rdb, defaultPlanLimits)(h)
+			h = RateLimitMiddleware(rdb, DefaultPlanLimits)(h)
 			h = AuthMiddlewareScoped(keys, svc.Name(), ep.Name)(h)
 			mux.Handle(pattern, h)
 			log.Printf("http: %s", pattern)

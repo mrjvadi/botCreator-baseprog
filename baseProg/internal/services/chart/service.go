@@ -176,7 +176,7 @@ func (s *Service) Endpoints() []core.Endpoint {
 		// traffic, and invalidate lets anything drop a chart it knows is
 		// wrong. None of that belongs behind a customer API key.
 		{Name: "stats", Handler: s.stats, Internal: true},
-		{Name: "invalidate", Handler: s.invalidate, Internal: true},
+		{Name: "invalidate", Handler: s.invalidate, Internal: true, Write: true},
 	}
 }
 

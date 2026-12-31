@@ -43,9 +43,13 @@ func NewRawServer(addr string, store *Store, maxUploadBytes int64, rdb *redis.Cl
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.Handle("POST /upload", httpapi.AuthMiddlewareScoped(keys, "cdn", "upload")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handleUpload(w, r, store, maxUploadBytes)
-	})))
+	// Upload charges the same shared plan quota counter as the JSON
+	// gateway and public NATS (LAW-BASEPROG-QUOTA-01/02): a free key
+	// cannot bypass its 30/min cap by switching to this listener.
+	mux.Handle("POST /upload", httpapi.AuthMiddlewareScoped(keys, "cdn", "upload")(
+		httpapi.RateLimitMiddleware(rdb, httpapi.DefaultPlanLimits)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handleUpload(w, r, store, maxUploadBytes)
+		}))))
 	// Serving is deliberately public — no auth — since an unguessable id
 	// is what makes a link usable as a CDN URL at all (a subscriber's
 	// browser or Cloudflare's own edge cache can't attach an API key).
