@@ -5,7 +5,7 @@
 - مدل: پروژه کامل چندبخشی؛ 13 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده) و پنل عملیات جدا baseprog-admin
 - زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
 - مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
-- شمار قوانین خاص این رجیستری: 299 قانون؛ 260 approved و 39 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 355 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- شمار قوانین خاص این رجیستری: 300 قانون؛ 261 approved و 39 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 356 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
 - تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
 
 ## ترتیب خواندن
@@ -125,6 +125,7 @@
 - LAW-BASEPROG-AUTH-05 — ساخت و لغو کلید runtime و اتمیک با Lua — approved
 - LAW-BASEPROG-AUTH-06 — مهاجرت کلید قدیمی به رکورد نسخه 2 بدون قطعی و بستن مسیر قدیمی — approved
 - LAW-BASEPROG-AUTH-07 — لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند — approved
+- LAW-BASEPROG-AUTH-08 — کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys — approved
 - LAW-BASEPROG-QUOTA-01 — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه — approved
 - LAW-BASEPROG-QUOTA-02 — plan ناشناخته رد و سهمیه نامحدود ممنوع؛ خطای Redis fail-closed — approved
 - LAW-BASEPROG-QUOTA-03 — metering روزانه به‌ازای کلید و endpoint، بدون TTL و بدون اثر بر پاسخ — approved
@@ -163,7 +164,7 @@
 - LAW-BASEPROG-DEPLOY-01 — ایمیج دو مرحله‌ای، باینری استاتیک، کاربر nonroot — approved
 - LAW-BASEPROG-DEPLOY-02 — همه پورت‌های compose فقط روی localhost و سقف منابع هر سرویس — approved
 - LAW-BASEPROG-DEPLOY-03 — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند — approved
-- LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند — approved
+- LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build — approved
 - LAW-BASEPROG-DEPLOY-05 — secret از git و docker و tar بیرون است — approved
 - LAW-BASEPROG-CURRENCY-01 — دو سطح مجزا: مصرف‌کننده فقط نماد کانونیک — approved
 - LAW-BASEPROG-CURRENCY-02 — هویت منبع هرگز به مصرف‌کننده نمی‌رسد — approved
@@ -667,6 +668,18 @@
 - اشتباه نیازمند اصلاح: ACL سمت سرور NATS و هویت per-service رویدادها کار باز P0 جداست.
 - کلیدواژه: لغو کلید، لغو فوری، چرخش کلید | key revocation, immediate revoke, key rotation
 
+### LAW-BASEPROG-AUTH-08 — کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys
+- وضعیت: approved — تاریخ: 2026-12-31؛ موج 0 اصلاح حکم دادگاه بررسی کل کد.
+- دامنه: کلید legacy ثابت `API_KEYS`، کلید اپراتور پنل `ADMIN_API_KEYS` و توکن‌های `BASEPROG_ADMIN_TOKEN` و `BASEPROG_INTERNAL_TOKEN` در مثال تنظیم، سند، شروع سرویس و deploy.
+- قانون (Rule): Example configuration and documentation must never carry a usable credential value; they show an empty value or a value-less placeholder only. Process startup and deploy must reject a retired sample value, a placeholder-looking value, and any of these credentials shorter than 32 characters, before serving or building. Required credentials for the deployed operation must be present and strong, so a deploy cannot report success while panel or admin operations are guaranteed to fail closed. No real secret value is written in the repository, law, or report; only its location and severity are recorded, and rotation of any credential that may have been seeded from a sample is an owner operation.
+- توضیح (Explanation): Copying an example file must not mint a full-scope legacy key or an operator key. The retired sample values are recognised by hash, not stored as values, and the minimum length rejects short operator-chosen values for these bootstrap credentials. Customer keys created at runtime keep their own law (AUTH-02, AUTH-05, AUTH-06); this law governs bootstrap and operator credentials.
+- جای زندگی: `baseProg/.env.example`، `baseprog-admin/.env.example`، `baseProg/internal/platform/apikeys/`، `baseProg/cmd/server/main.go`، `baseprog-admin/internal/admin/auth.go`، هر دو `scripts/deploy.sh`
+- چرا و منبع: حکم دادگاه بررسی کل کد، نقص یکتای P0 کلید نمونه legacy و اپراتور (A2-P0-03 و F2-P0-02) و F2-P1-01 برای تنظیم اجباری ناقص در همین فایل‌ها.
+- استثنا: ندارد؛ مقدار نمونه و پیش‌فرض ناامن استثنا ندارد.
+- تست و مدرک: تست منفی شروع و deploy با مقدار نمونه و کوتاه و placeholder، اسکن مخزن و سندها برای مقدار نمونه، و شروع سالم با کلید تصادفی بلند.
+- اشتباه نیازمند اصلاح: چرخش هر کلیدی که ممکن است در محیط واقعی از مقدار نمونه ساخته شده باشد عملیات مالک است و از این مخزن اثبات نمی‌شود.
+- کلیدواژه: کلید نمونه، پیش‌فرض ناامن، کلید اپراتور، تنظیم اجباری | sample key, unsafe default key, operator key, required configuration
+
 ## بخش QUOTA
 
 ### LAW-BASEPROG-QUOTA-01 — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه
@@ -729,13 +742,13 @@
 ### LAW-BASEPROG-ADMIN-03 — احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
-- قانون: هر سه request-reply با پاسخ JSON و خطای `{"error":...}`؛ create بدنه `{"key":..,"plan":..}` و revoke بدنه `{"key":..}` می‌خواهد و خالی‌بودن هرکدام خطاست؛ list فقط رکوردهای Redis را با key_id هش‌شده می‌دهد و کلیدهای fallback در آن نیستند؛ در هر نقشی (حتی api) با دروازه ADMIN-01 فعال است.
-- جای زندگی: `baseProg/cmd/server/main.go`
+- قانون: احراز هویت پنل fail-closed است: بدون نشست سروری معتبر هیچ مسیر `/api/` پنل پاسخ نمی‌گیرد و plan مشتری در آن نقشی ندارد؛ سازوکار نشست و کوکی و CSRF و قفل ورود در LAW-BASEPROG-ADMIN-19 است و کلید اپراتور نمونه یا کوتاه طبق LAW-BASEPROG-AUTH-08 شروع را رد می‌کند.
+- جای زندگی: `baseprog-admin/internal/admin/auth.go`، `baseprog-admin/internal/admin/handlers.go`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در F و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: مدیریت کلید ادمین | admin.keys
+- کلیدواژه: احراز هویت پنل، fail-closed | panel authentication, fail closed
 
 ### LAW-BASEPROG-ADMIN-04 — probe وضعیت باید سلامت واقعی را از پاسخ خطا جدا کند
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: معنای probe فعلی (هر پاسخ یعنی بالا) برای عملیات قابل اتکا نیست؛ قرارداد سلامت باید اصلاح و تست شود.
@@ -1084,16 +1097,17 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: سرور مشترک، ناتس مشترک | shared server, shared NATS
 
-### LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند
+### LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: استقرار و ایمیج و زیرساخت baseProg و پنل. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: `deploy.sh` با tar و excludeهای secret (`.env*` و `*.pem` و `*.key` و `id_rsa*` و session) هم هنگام پک هم هنگام extract روی سرور، `.env` سرور را دست نمی‌زند؛ قبل از build فقط غیرخالی‌بودن `API_KEYS` در `.env` سرور را چک و در نبودش abort می‌کند؛ stack را با فهرست صریح `dragonfly mongo app` و `--no-deps` بالا می‌آورد و build/up را تا 3 بار retry می‌کند؛ بعد از up هیچ health check یا rollback ندارد.
 - جای زندگی: `baseProg/scripts/deploy.sh`
 - چرا و منبع: برگه منشی A؛ حکم نهایی در A و مبنای کد commit 4045039 است. approved یعنی هنجار از همین حالا حاکم است و نبود پیاده‌سازی نقص است، نه مجوز رفتار فعلی.
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
-- تست و مدرک: ندارد.
-- اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: دیپلوی، دست‌نخوردن راز | deploy, never sync env
+- تست و مدرک: اعتبارسنج deploy با env جعلی نمونه و کوتاه و placeholder رد و با تنظیم کامل قوی قبول شد (موج 0).
+- اشتباه نیازمند اصلاح: health check و rollback بعد از up کار موج deploy جداست (F2-P1-02).
+- اصلاحیه موج 0 (Rule): Before packing, transferring, or building, each deploy validates the server's existing .env on the server without printing values: required credentials must be present, at least 32 characters, and not sample/placeholder values, and mandatory operation settings must be set (LAW-BASEPROG-AUTH-08). A failed check aborts the deploy; the .env is still never synced or written by the script.
+- کلیدواژه: دیپلوی، دست‌نخوردن راز، تنظیم اجباری | deploy, never sync env, required configuration
 
 ### LAW-BASEPROG-DEPLOY-05 — secret از git و docker و tar بیرون است
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -3724,8 +3738,9 @@
 - چرا و منبع: حکم C3 و C8 دادگاه و LAW-PANELGEN-25 و LAW-PANELGEN-22.
 - استثنا: فقط با قالب دلیل و تصویب دادگاه و کنترل جبرانی و حداکثر مدت و تاریخ بازبینی؛ تک‌فایل و sessionStorage استثنای دائمی نیست.
 - تست و مدرک: تست منفی CSRF و XSS و دزدی نشست و CORS نام‌برده‌نشده و ورود پیاپی و نقش فقط‌خواندنی؛ نبود کلید در URL و لاگ.
-- اشتباه نیازمند اصلاح: نشست فعلی پنل و فونت بیرونی و تک‌فایل بودن، طبق حکم دادگاه.
-- کلیدواژه: نشست امن پنل، دامنه پنل عملیات | secure panel session, operations panel domain
+- اشتباه نیازمند اصلاح: فونت بیرونی و تک‌فایل بودن و بازنویسی پنل طبق C3 چرخه بعد است؛ نشست در موج 0 اصلاح شد.
+- اصلاحیه موج 0 (Rule): The operator key is presented once to the login endpoint and is never stored by the page, sent as a header on panel API calls, or placed in a URL query, including the SSE stream. The server issues an opaque session in an HttpOnly, Secure, SameSite=Strict cookie, keeps the session server-side with absolute and idle expiry and server-side logout, and requires a per-session CSRF token header on every state-changing request. Repeated failed logins are locked out with a delay. The session carries the operator identity and role from the operator credential (`key:operator` or `key:operator:readonly`); a readonly operator is rejected by the server for every mutation, and downstream admin audit keeps the operator identity. The panel listens on localhost by default; wider exposure requires a TLS reverse proxy.
+- کلیدواژه: نشست امن پنل، دامنه پنل عملیات، کوکی امن، قفل ورود | secure panel session, operations panel domain, secure cookie, login lockout, CSRF
 
 ### LAW-BASEPROG-NEWS-22 — ماتریس اجرای مجوز بازنشر خبر
 - وضعیت: approved — تاریخ: 2026-12-31

@@ -11,12 +11,12 @@ import (
 //go:embed static/index.html
 var staticFS embed.FS
 
-// NewMux builds the admin HTTP server's full route table. keys may be
-// empty (no ADMIN_API_KEYS configured) — every /api/ route still requires
-// a valid key in that case, meaning the panel is simply unusable until
-// keys are set, not silently open (same "no configured keys means no
-// one is authorized yet" default as the main gateway).
-func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Handler {
+// NewMux builds the admin HTTP server's full route table. Every /api/
+// route requires a server-side session (LAW-BASEPROG-ADMIN-19): the
+// operator key is exchanged once at /api/login for an HttpOnly Secure
+// SameSite cookie, mutations need the per-session CSRF token, and SSE
+// authenticates with the same cookie — never a key in a header or URL.
+func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler {
 	mux := http.NewServeMux()
 
 	index, err := fs.Sub(staticFS, "static")
@@ -24,7 +24,7 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Hand
 		mux.Handle("/", http.FileServer(http.FS(index)))
 	}
 
-	mux.Handle("/api/status", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/api/status", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		statuses := client.Probe(4 * time.Second)
 		writeJSON(w, map[string]any{
 			"checked_at":         time.Now().UTC(),
@@ -35,7 +35,7 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Hand
 		})
 	})))
 
-	mux.Handle("/api/config", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/api/config", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		service := r.URL.Query().Get("service")
 		if service == "" {
 			writeJSONError(w, http.StatusBadRequest, "?service= is required")
@@ -49,11 +49,11 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Hand
 		writeJSON(w, map[string]any{"service": service, "config": cfg})
 	})))
 
-	mux.Handle("/api/status/history", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/api/status/history", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"history": history.Snapshot()})
 	})))
 
-	mux.Handle("/api/currency/symbols", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/api/currency/symbols", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			list, err := client.ListSymbols(operatorFromContext(r.Context()))
@@ -80,7 +80,7 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Hand
 
 	// One route for get/update/delete of a single symbol, addressed by
 	// ?symbol= — same method-switch shape as /api/keys above.
-	mux.Handle("/api/currency/symbol", keys.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/api/currency/symbol", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			symbol := r.URL.Query().Get("symbol")
@@ -121,9 +121,9 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Hand
 		}
 	})))
 
-	mux.Handle("/api/trigger", keys.RequireAPIKey(agentControlHandler("triggered", client.Trigger)))
-	mux.Handle("/api/pause", keys.RequireAPIKey(agentControlHandler("paused", client.Pause)))
-	mux.Handle("/api/resume", keys.RequireAPIKey(agentControlHandler("resumed", client.Resume)))
+	mux.Handle("/api/trigger", auth.RequireSession(agentControlHandler("triggered", client.Trigger)))
+	mux.Handle("/api/pause", auth.RequireSession(agentControlHandler("paused", client.Pause)))
+	mux.Handle("/api/resume", auth.RequireSession(agentControlHandler("resumed", client.Resume)))
 
 	keysHandler := func(action string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -216,14 +216,16 @@ func NewMux(client *Client, hub *Hub, history *History, keys KeyStore) http.Hand
 			}
 		}
 	}
-	mux.Handle("/api/keys", keys.RequireAPIKey(keysHandler("list")))
-	mux.Handle("/api/keys/rotate", keys.RequireAPIKey(keysHandler("rotate")))
-	mux.Handle("/api/keys/migrate", keys.RequireAPIKey(keysHandler("migrate")))
-	mux.Handle("/api/keys/close-legacy", keys.RequireAPIKey(keysHandler("close-legacy")))
+	mux.Handle("/api/keys", auth.RequireSession(keysHandler("list")))
+	mux.Handle("/api/keys/rotate", auth.RequireSession(keysHandler("rotate")))
+	mux.Handle("/api/keys/migrate", auth.RequireSession(keysHandler("migrate")))
+	mux.Handle("/api/keys/close-legacy", auth.RequireSession(keysHandler("close-legacy")))
 
-	mux.HandleFunc("/api/events", func(w http.ResponseWriter, r *http.Request) {
-		keys.RequireAPIKey(http.HandlerFunc(hub.ServeSSE)).ServeHTTP(w, r)
-	})
+	mux.Handle("/api/events", auth.RequireSession(http.HandlerFunc(hub.ServeSSE)))
+
+	mux.HandleFunc("/api/login", auth.LoginHandler)
+	mux.HandleFunc("/api/session", auth.SessionHandler)
+	mux.Handle("/api/logout", auth.RequireSession(http.HandlerFunc(auth.LogoutHandler)))
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
@@ -243,6 +245,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
 }

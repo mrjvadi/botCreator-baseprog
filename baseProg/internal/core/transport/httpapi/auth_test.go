@@ -52,15 +52,31 @@ func TestAuthMiddleware(t *testing.T) {
 }
 
 func TestLoadStaticKeyStore(t *testing.T) {
-	t.Setenv("API_KEYS", "devkey123:pro, other:free")
-	store := loadStaticKeyStore()
-	if plan, ok := store.Lookup("devkey123"); !ok || plan != "pro" {
-		t.Fatalf("expected devkey123 -> pro, got %q, %v", plan, ok)
+	strong1 := "0123456789abcdef0123456789abcdef"
+	strong2 := "fedcba9876543210fedcba9876543210"
+	t.Setenv("API_KEYS", strong1+":pro, "+strong2+":free")
+	store, err := loadStaticKeyStore()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if plan, ok := store.Lookup("other"); !ok || plan != "free" {
-		t.Fatalf("expected other -> free, got %q, %v", plan, ok)
+	if plan, ok := store.Lookup(strong1); !ok || plan != "pro" {
+		t.Fatalf("expected strong key -> pro, got %q, %v", plan, ok)
+	}
+	if plan, ok := store.Lookup(strong2); !ok || plan != "free" {
+		t.Fatalf("expected strong key -> free, got %q, %v", plan, ok)
 	}
 	if _, ok := store.Lookup("nope"); ok {
 		t.Fatal("unknown key should not be found")
+	}
+}
+
+// LAW-BASEPROG-AUTH-08 negative: a short/sample-shaped legacy key must
+// abort loading instead of becoming a full-scope key.
+func TestLoadStaticKeyStoreRejectsWeakKey(t *testing.T) {
+	for _, raw := range []string{"short:pro", "0123456789abcdef0123456789abcdef:enterprise", "no-plan-suffix"} {
+		t.Setenv("API_KEYS", raw)
+		if _, err := loadStaticKeyStore(); err == nil {
+			t.Fatalf("API_KEYS %q must be rejected", raw)
+		}
 	}
 }

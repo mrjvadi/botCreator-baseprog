@@ -26,7 +26,20 @@ func main() {
 	loadDotEnv(".env")
 
 	natsURL := getenv("NATS_URL", nats.DefaultURL)
-	addr := getenv("ADMIN_ADDR", ":8091")
+	addr := getenv("ADMIN_ADDR", "127.0.0.1:8091")
+
+	// LAW-BASEPROG-AUTH-08 + required configuration: a sample/weak/missing
+	// operator key or shared token aborts startup instead of serving a
+	// panel whose operations are guaranteed to fail closed.
+	keys, err := admin.LoadKeyStore()
+	if err != nil {
+		log.Fatalf("admin: %v", err)
+	}
+	for _, name := range []string{"BASEPROG_ADMIN_TOKEN", "BASEPROG_INTERNAL_TOKEN"} {
+		if err := admin.ValidateSharedToken(name, os.Getenv(name)); err != nil {
+			log.Fatalf("admin: %v", err)
+		}
+	}
 
 	nc, err := nats.Connect(natsURL, nats.Name("baseprog-admin"))
 	if err != nil {
@@ -39,11 +52,6 @@ func main() {
 		log.Fatalf("admin: subscribe to event subjects: %v", err)
 	}
 
-	keys := admin.LoadKeyStore()
-	if len(keys) == 0 {
-		log.Println("admin: WARNING — no ADMIN_API_KEYS configured, every /api/ request will be rejected")
-	}
-
 	client := &admin.Client{NC: nc, AdminToken: os.Getenv("BASEPROG_ADMIN_TOKEN"), InternalToken: os.Getenv("BASEPROG_INTERNAL_TOKEN")}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -52,8 +60,8 @@ func main() {
 	history := admin.NewHistory()
 	go history.Run(ctx, client, 30*time.Second)
 
-	mux := admin.NewMux(client, hub, history, keys)
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	mux := admin.NewMux(client, hub, history, admin.NewAuth(keys))
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
 
 	go func() {
 		log.Printf("admin: listening on %s", addr)

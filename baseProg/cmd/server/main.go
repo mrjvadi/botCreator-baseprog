@@ -38,6 +38,7 @@ import (
 )
 
 func main() {
+	validateBootstrapSecrets()
 	cfg := config.Load()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -325,24 +326,36 @@ func main() {
 	cdnRaw.Shutdown(shutCtx)
 }
 
-// staticAPIKeys parses API_KEYS="key1:plan1,key2:plan2" from the
-// environment — the exact same format/parsing httpapi.New's own
-// (unexported) loadStaticKeyStore applies for srv above, duplicated
-// here rather than exported across a package boundary for one shared
-// helper: cdn's raw server takes its fallback as a plain map, matching
-// apikeys.NewStore's own parameter type.
+// validateBootstrapSecrets aborts startup on a sample, placeholder, or
+// short bootstrap credential (LAW-BASEPROG-AUTH-08) before any transport
+// or agent starts, so a copied example env can never mint a full-scope
+// legacy key or a guessable admin/internal token. API_KEYS may be empty
+// (legacy path migrated/closed); the shared tokens may be unset only
+// while admin NATS is disabled — enabling it makes both mandatory, so
+// the panel's operations cannot be silently guaranteed to fail.
+func validateBootstrapSecrets() {
+	if _, err := apikeys.ParseStaticKeys(os.Getenv("API_KEYS")); err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	adminNATS := os.Getenv("BASEPROG_ENABLE_ADMIN_NATS") == "1"
+	for _, name := range []string{"BASEPROG_ADMIN_TOKEN", "BASEPROG_INTERNAL_TOKEN"} {
+		v := os.Getenv(name)
+		if v == "" && !adminNATS {
+			continue
+		}
+		if err := apikeys.ValidateBootstrapSecret(name, v); err != nil {
+			log.Fatalf("config: %v", err)
+		}
+	}
+}
+
+// staticAPIKeys parses API_KEYS with the shared validator
+// (apikeys.ParseStaticKeys, LAW-BASEPROG-AUTH-08). validateBootstrapSecrets
+// has already aborted on any invalid entry before this is reached.
 func staticAPIKeys() map[string]string {
-	store := make(map[string]string)
-	for pair := range strings.SplitSeq(os.Getenv("API_KEYS"), ",") {
-		pair = strings.TrimSpace(pair)
-		if pair == "" {
-			continue
-		}
-		k, v, ok := strings.Cut(pair, ":")
-		if !ok {
-			continue
-		}
-		store[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	store, err := apikeys.ParseStaticKeys(os.Getenv("API_KEYS"))
+	if err != nil {
+		log.Fatalf("config: %v", err)
 	}
 	return store
 }

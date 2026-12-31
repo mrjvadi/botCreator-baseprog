@@ -15,7 +15,8 @@ deployment that shares a NATS server with it and just work.
 ## Running it
 
 ```
-cp .env.example .env   # then edit NATS_URL / ADMIN_API_KEYS
+cp .env.example .env   # then set NATS_URL, ADMIN_API_KEYS (32+ random chars per key),
+                       # BASEPROG_ADMIN_TOKEN and BASEPROG_INTERNAL_TOKEN (required, 32+)
 go run ./cmd/admin
 ```
 
@@ -25,8 +26,17 @@ or via Docker:
 docker compose up -d --build
 ```
 
-Open `http://localhost:8091` (or whatever `ADMIN_ADDR` you set) and enter
-one of the keys from `ADMIN_API_KEYS`.
+Open `http://localhost:8091` (or whatever `ADMIN_ADDR` you set; localhost
+by default) and enter one of the keys from `ADMIN_API_KEYS` once. The key
+is exchanged for a server-side session in an HttpOnly, Secure,
+SameSite=Strict cookie (LAW-BASEPROG-ADMIN-19): it is never stored by the
+page, sent on panel API calls, or put in a URL — SSE uses the cookie too.
+Mutations need the per-session CSRF token, repeated failed logins lock
+out, sessions expire (idle and absolute) and logout is server-side. An
+operator entry may carry a role: `key:operator` (admin) or
+`key:operator:readonly` (server rejects mutations). A sample, short, or
+missing operator key or shared token aborts startup and deploy
+(LAW-BASEPROG-AUTH-08).
 
 ## How it talks to baseProg
 

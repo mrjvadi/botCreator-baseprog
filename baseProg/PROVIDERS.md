@@ -90,8 +90,8 @@ providers:
 ### اندپوینت `providers`
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/providers"
-curl -H "X-API-Key: devkey" -d '{"id":"tgju"}' "localhost:8080/v1/currency/providers"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/providers"
+curl -H "X-API-Key: <your-api-key>" -d '{"id":"tgju"}' "localhost:8080/v1/currency/providers"
 ```
 
 جزئیات درخواست/پاسخ کامل در [API.md](API.md#getpost-v1currencyproviders).

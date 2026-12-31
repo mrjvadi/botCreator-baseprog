@@ -116,8 +116,7 @@ bash scripts/deploy.sh
 
 این اسکریپت — دقیقاً مثل معادلش تو پروژه‌ی antispam — **هیچ‌وقت `.env` رو
 sync نمی‌کنه**، نه موقع پک‌کردن، نه موقع extract روی سرور؛ فقط چک می‌کنه
-`.env` سمت سرور از قبل هست و کلیدهای لازم (`TELEGRAM_BOT_TOKEN`،
-`TELEGRAM_CHAT_ID`، `API_KEYS`) پرن. اولین بار که روی یک سرور جدید دیپلوی
+`.env` سمت سرور از قبل هست و کلیدهای لازم (`API_KEYS` و `BASEPROG_ADMIN_TOKEN` و `BASEPROG_INTERNAL_TOKEN` با مقدار قوی دست‌کم 32 نویسه و `BASEPROG_ENABLE_ADMIN_NATS=1` و `NATS_CREDS_FILE`) درستن؛ مقدار نمونه یا کوتاه deploy را پیش از build رد می‌کنه (LAW-BASEPROG-AUTH-08). اولین بار که روی یک سرور جدید دیپلوی
 می‌کنی، باید همون `.env` واقعی رو یک‌بار، خارج از این اسکریپت، مستقیم از
 stdin به سرور پایپ کنی (نه به‌عنوان آرگومان command، که تو تاریخچه/process
 list می‌مونه):
@@ -131,9 +130,9 @@ cat .env | bash ~/.deploy/ssh_XXXXX.sh "cat > /opt/baseprog/.env"
 ## HTTP Gateway (auth، rate limit، متر مصرف)
 
 هر endpoint‌ی HTTP (به‌جز `/healthz`) نیاز به هدر `X-API-Key` داره — بدون
-کلید یا با کلید نامعتبر، `401` برمی‌گرده. کلیدها از `API_KEYS` خونده می‌شن
-(فرمت `key:plan,key:plan`؛ `.env` از قبل یک کلید توسعه داره:
-`devkey:pro`). هر پلن یک سقف درخواست در دقیقه داره (`free`: ۳۰، `pro`:
+کلید یا با کلید نامعتبر، `401` برمی‌گرده. کلیدهای قدیمی از `API_KEYS` خونده می‌شن
+(فرمت `key:plan,key:plan`؛ هیچ مقدار نمونه‌ای در `.env.example` نیست و هر کلید
+دست‌کم 32 نویسه تصادفی است — مقدار نمونه یا کوتاه شروع را رد می‌کند). هر پلن یک سقف درخواست در دقیقه داره (`free`: ۳۰، `pro`:
 ۶۰۰) که با Redis (`REDIS_URL`) اجرا می‌شه — رد شدن از سقف `429` با هدر
 `Retry-After` برمی‌گردونه. هر درخواست مجاز هم در Redis شمارش می‌شه
 (`usage:{key}:{service}/{endpoint}:{تاریخ}`) برای صورتحساب آینده.
@@ -144,7 +143,7 @@ Redis نباید ترافیک واقعی رو مسدود کنه، وقتی auth 
 انجام داده.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/latest"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/latest"
 ```
 
 NATS همچنان بدون auth می‌مونه — این gateway فقط روی HTTP اعمال می‌شه،
@@ -294,16 +293,16 @@ redis-cli -h 127.0.0.1 -p 6479 --scan --pattern 'currency:fx:*' | wc -l
 
 ```sh
 # قیمت دلار
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/item?key=price_dollar_rl"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/item?key=price_dollar_rl"
 
 # چند قلم انتخابی
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/latest?items=price_dollar_rl,price_eur,geram18,sekee"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/latest?items=price_dollar_rl,price_eur,geram18,sekee"
 
 # همه‌ی قیمت‌ها
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/latest"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/latest"
 
 # فهرست کلیدهای خام (هر منبع با کلید خودش)
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/keys"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/keys"
 ```
 
 ### نمادها (یک قیمت تمیز، به هر واحدی که بخوای)
@@ -327,19 +326,19 @@ YAML اعلام می‌کنه؛ وقتی درخواست میاد، قیمت هر
 
 ```sh
 # فهرست نمادها (فقط تعداد منبع، بدون اسم منبع)
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbols"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbols"
 
 # bitcoin به تومان (پیش‌فرض همین نماد) — {"symbol":"bitcoin","price":...,"currency":"IRT",...}
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbol?symbol=bitcoin"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbol?symbol=bitcoin"
 
 # همون bitcoin، این‌بار به دلار — بدون هیچ تنظیم اضافه
-curl -H "X-API-Key: devkey" -d '{"symbol":"bitcoin","currency":"USD"}' "localhost:8080/v1/currency/symbol"
+curl -H "X-API-Key: <your-api-key>" -d '{"symbol":"bitcoin","currency":"USD"}' "localhost:8080/v1/currency/symbol"
 
 # یا به یوان
-curl -H "X-API-Key: devkey" -d '{"symbol":"bitcoin","currency":"CNY"}' "localhost:8080/v1/currency/symbol"
+curl -H "X-API-Key: <your-api-key>" -d '{"symbol":"bitcoin","currency":"CNY"}' "localhost:8080/v1/currency/symbol"
 
 # حتی یک کلید خام تکی هم قابل تبدیله (نه فقط نمادهای چندمنبعی)
-curl -H "X-API-Key: devkey" -d '{"key":"price_dollar_rl","currency":"USD"}' "localhost:8080/v1/currency/item"
+curl -H "X-API-Key: <your-api-key>" -d '{"key":"price_dollar_rl","currency":"USD"}' "localhost:8080/v1/currency/item"
 ```
 
 منابعی که واحد بومی‌شون فرق داره (مثلاً bitcoin: tgju دلاری، Wallex/Tabdeal
@@ -350,7 +349,7 @@ curl -H "X-API-Key: devkey" -d '{"key":"price_dollar_rl","currency":"USD"}' "loc
 
 **۱۷۸ نماد** — تقریباً همه‌چیزِ tgju (طلا، سکه، تقریباً همه‌ی ارزهای دنیا) به‌علاوه
 ۶ نماد کریپتوی چندمنبعی (`bitcoin`, `ethereum`, `tether`, `tron`, `paxg`, `ounce`).
-فهرست کامل: `curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbols"`.
+فهرست کامل: `curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbols"`.
 
 بخش tgju‌ی این کاتالوگ **دستی نوشته نشده** — قبلاً همین‌جوری بود (۱۲ تا
 نماد که خودم یکی‌یکی از سر کلیدهای tgju حدس زده بودم، مثلاً برای طلا فقط
@@ -442,7 +441,7 @@ Redis فقط «آخرین قیمت» هر کلید رو نگه می‌داره �
 پیش‌فرض ۱۰۰ و حداکثر ۱۰۰۰ است:
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/history?key=tabdeal_btcirt&limit=20"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/history?key=tabdeal_btcirt&limit=20"
 nats request svc.v1.currency.history '{"key":"tabdeal_btcirt","limit":20}'
 ```
 
@@ -466,9 +465,9 @@ paywall، login، CAPTCHA یا robots هرگز دور زده نمی‌شوند؛
 شرایط ناشر است.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/news/latest?limit=5"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/news/search?q=economy&language=en&limit=20"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/news/item?id=<sha256-id>"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/latest?limit=5"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/search?q=economy&language=en&limit=20"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/item?id=<sha256-id>"
 ```
 
 ```sh
@@ -521,9 +520,9 @@ upcoming stale نمانند. اگر token تنظیم نشده باشد ingestion
 endpointهای local روی داده موجود همچنان کار می‌کنند.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/movies/latest?region=US&limit=10"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/movies/search?q=matrix&person=Keanu"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/movies/item?id=603"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/movies/latest?region=US&limit=10"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/movies/search?q=matrix&person=Keanu"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/movies/item?id=603"
 nats request svc.v1.movies.trending '{"region":"US","limit":10}'
 nats subscribe events.movies.updated
 ```
@@ -566,9 +565,9 @@ MusicBrainz یک کاتالوگ community-maintained با نرخ محدود (پ�
 می‌شود.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/music/latest?country=US&limit=10"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/music/search?q=fixture&artist=Fixture"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/music/release?id=<mbid>"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/music/latest?country=US&limit=10"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/music/search?q=fixture&artist=Fixture"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/music/release?id=<mbid>"
 nats request svc.v1.music.artist '{"id":"<mbid>"}'
 nats subscribe events.music.updated
 ```
@@ -621,10 +620,10 @@ nats subscribe events.music.updated
 `random`/`categories` بدون تغییر کار می‌کنند چون فقط Mongo می‌خوانند.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/random?language=en&count=3"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/search?q=chicken&language=en"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/item?id=<content-id>"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/categories"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/random?language=en&count=3"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/search?q=chicken&language=en"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/item?id=<content-id>"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/categories"
 nats request svc.v1.jokes.random '{"language":"fa","count":1}'
 nats subscribe events.jokes.updated
 ```
@@ -669,10 +668,10 @@ nats subscribe events.jokes.updated
 تصمیم سرنوشت‌سازی. این فیلد هیچ‌وقت حذف نمی‌شه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/hafez"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/daily" -d '{"seed":"my-anon-id"}'
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/item?id=ganjoor-1"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/about"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/hafez"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/daily" -d '{"seed":"my-anon-id"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/item?id=ganjoor-1"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/about"
 nats request svc.v1.fortune.hafez '{}'
 ```
 
@@ -713,9 +712,9 @@ fail-open است: بدون کش، هر درخواست مستقیم و تازه �
 > `current`/`forecast`).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/geocode?name=Tehran"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/current?lat=35.7&lon=51.4"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/forecast?lat=35.7&lon=51.4&days=5"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/geocode?name=Tehran"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/current?lat=35.7&lon=51.4"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/forecast?lat=35.7&lon=51.4&days=5"
 nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}'
 ```
 
@@ -773,11 +772,11 @@ sync پس‌زمینه اختیاریه (`DICTIONARY_SYNC_WORDS` خالی یعن
 گرفته و در Mongo/Redis ذخیره می‌شه. قطعیِ Redis fail-open است.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/lookup" -d '{"word":"cat","language":"en"}'
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/lookup" -d '{"word":"گربه","language":"fa"}'
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/search?q=cat&limit=10"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/languages"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/related" -d '{"word":"cat","language":"en"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/lookup" -d '{"word":"cat","language":"en"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/lookup" -d '{"word":"گربه","language":"fa"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/search?q=cat&limit=10"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/languages"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/related" -d '{"word":"cat","language":"en"}'
 nats request svc.v1.dictionary.lookup '{"word":"cat","language":"en"}'
 nats subscribe events.dictionary.updated
 ```
@@ -841,12 +840,12 @@ lookup هیچ‌وقت با کش یک related یا یک provider دیگه قاط
   metadata (نه متن خام) کش می‌شه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/translate" \
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/translate" \
   -d '{"text":"Hello","source":"en","target":"fa"}'
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/translate" \
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/translate" \
   -d '{"texts":["Hello","Goodbye"],"target":"fa"}'
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/detect" -d '{"text":"Bonjour"}'
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/languages"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/detect" -d '{"text":"Bonjour"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/languages"
 ```
 
 - **`translate`**: دقیقاً یکی از `text` (تکی) یا `texts` (دسته‌ای) —

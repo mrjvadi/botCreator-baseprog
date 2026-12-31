@@ -800,6 +800,16 @@
       "source": "LAWS.md"
     },
     {
+      "id": "LAW-BASEPROG-AUTH-08",
+      "kind": "law",
+      "title": "کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys",
+      "title_fa": "کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys",
+      "title_en": "",
+      "keywords": "کلید نمونه، پیش‌فرض ناامن، کلید اپراتور، تنظیم اجباری | sample key, unsafe default key, operator key, required configuration",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
       "id": "LAW-BASEPROG-QUOTA-01",
       "kind": "law",
       "title": "سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه",
@@ -855,7 +865,7 @@
       "title": "احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد",
       "title_fa": "احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد",
       "title_en": "",
-      "keywords": "مدیریت کلید ادمین | admin.keys",
+      "keywords": "احراز هویت پنل، fail-closed | panel authentication, fail closed",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1172,10 +1182,10 @@
     {
       "id": "LAW-BASEPROG-DEPLOY-04",
       "kind": "law",
-      "title": "دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند",
-      "title_fa": "دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند",
+      "title": "دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build",
+      "title_fa": "دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build",
       "title_en": "",
-      "keywords": "دیپلوی، دست‌نخوردن راز | deploy, never sync env",
+      "keywords": "دیپلوی، دست‌نخوردن راز، تنظیم اجباری | deploy, never sync env, required configuration",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3525,7 +3535,7 @@
       "title": "نشست امن و دامنه پنل عملیات سطح بالاتر",
       "title_fa": "نشست امن و دامنه پنل عملیات سطح بالاتر",
       "title_en": "",
-      "keywords": "نشست امن پنل، دامنه پنل عملیات | secure panel session, operations panel domain",
+      "keywords": "نشست امن پنل، دامنه پنل عملیات، کوکی امن، قفل ورود | secure panel session, operations panel domain, secure cookie, login lockout, CSRF",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3900,6 +3910,11 @@
     },
     {
       "from": "LAW-BASEPROG-AUTH-07",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-AUTH-08",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -5935,6 +5950,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-AUTH-08",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-CDN-01",
       "kind": "governed_by"
     },
@@ -7715,6 +7735,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-AUTH-08",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-CDN-01",
       "kind": "includes_law"
     },
@@ -9270,9 +9295,9 @@
     }
   ],
   "counts": {
-    "nodes": 369,
-    "edges": 1118,
-    "laws": 355,
+    "nodes": 370,
+    "edges": 1121,
+    "laws": 356,
     "skills": 11
   }
 }

@@ -43,8 +43,13 @@ func New(addr string, reg *core.Registry) *http.Server {
 }
 
 func NewWithTraffic(addr string, reg *core.Registry, rec *traffic.Recorder) *http.Server {
+	staticKeys, err := loadStaticKeyStore()
+	if err != nil {
+		// LAW-BASEPROG-AUTH-08: a sample/weak legacy key aborts startup.
+		log.Fatalf("httpapi: %v", err)
+	}
 	rdb := newRedisClient()
-	keys := apikeys.NewStore(rdb, loadStaticKeyStore())
+	keys := apikeys.NewStore(rdb, staticKeys)
 	if rec == nil && rdb != nil {
 		rec = traffic.NewRecorder(traffic.NewRedisStore(rdb))
 	}

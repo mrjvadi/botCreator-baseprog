@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 369
-- قانون: 355
+- گره: 370
+- قانون: 356
 - اسکیل: 11
-- یال: 1118
+- یال: 1121
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
@@ -86,6 +86,7 @@
 - `LAW-BASEPROG-AUTH-05` (law) — ساخت و لغو کلید runtime و اتمیک با Lua
 - `LAW-BASEPROG-AUTH-06` (law) — مهاجرت کلید قدیمی به رکورد نسخه 2 بدون قطعی و بستن مسیر قدیمی
 - `LAW-BASEPROG-AUTH-07` (law) — لغو کلید فوری در HTTP و NATS و داخلی؛ کش و نشست لغوشده را قبول نمی‌کند
+- `LAW-BASEPROG-AUTH-08` (law) — کلید نمونه و پیش‌فرض ناامن هرگز کلید واقعی نمی‌شود | sample and unsafe default keys never become real keys
 - `LAW-BASEPROG-QUOTA-01` (law) — سقف نرخ بر اساس plan: free برابر 30 و pro برابر 600 در دقیقه
 - `LAW-BASEPROG-QUOTA-02` (law) — plan ناشناخته رد و سهمیه نامحدود ممنوع؛ خطای Redis fail-closed
 - `LAW-BASEPROG-QUOTA-03` (law) — metering روزانه به‌ازای کلید و endpoint، بدون TTL و بدون اثر بر پاسخ
@@ -123,7 +124,7 @@
 - `LAW-BASEPROG-DEPLOY-01` (law) — ایمیج دو مرحله‌ای، باینری استاتیک، کاربر nonroot
 - `LAW-BASEPROG-DEPLOY-02` (law) — همه پورت‌های compose فقط روی localhost و سقف منابع هر سرویس
 - `LAW-BASEPROG-DEPLOY-03` (law) — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند
-- `LAW-BASEPROG-DEPLOY-04` (law) — دیپلوی هرگز .env را sync نمی‌کند و فقط API_KEYS را چک می‌کند
+- `LAW-BASEPROG-DEPLOY-04` (law) — دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build
 - `LAW-BASEPROG-DEPLOY-05` (law) — secret از git و docker و tar بیرون است
 - `LAW-BASEPROG-CURRENCY-01` (law) — دو سطح مجزا: مصرف‌کننده فقط نماد کانونیک
 - `LAW-BASEPROG-CURRENCY-02` (law) — هویت منبع هرگز به مصرف‌کننده نمی‌رسد

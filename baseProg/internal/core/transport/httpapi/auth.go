@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"baseprog/internal/platform/apikeys"
 	"baseprog/internal/platform/env"
@@ -46,24 +45,16 @@ func (s StaticKeyStore) LookupIdentity(key string) (apikeys.Identity, bool) {
 }
 
 // loadStaticKeyStore parses API_KEYS="key1:plan1,key2:plan2" from the
-// environment. A key with no ":plan" suffix or an empty API_KEYS yields
-// an empty store — every request then gets 401, which is the safe default
-// (no configured keys means no one is authorized yet, not "let everyone in").
-func loadStaticKeyStore() StaticKeyStore {
-	store := make(StaticKeyStore)
-	raw := env.String("API_KEYS", "")
-	for pair := range strings.SplitSeq(raw, ",") {
-		pair = strings.TrimSpace(pair)
-		if pair == "" {
-			continue
-		}
-		k, v, ok := strings.Cut(pair, ":")
-		if !ok {
-			continue
-		}
-		store[strings.TrimSpace(k)] = strings.TrimSpace(v)
+// environment. An empty API_KEYS yields an empty store — every legacy
+// request then gets 401, which is the safe default. A sample, placeholder,
+// short, or malformed entry is an error (LAW-BASEPROG-AUTH-08): startup
+// aborts instead of letting a copied example mint a full-scope key.
+func loadStaticKeyStore() (StaticKeyStore, error) {
+	parsed, err := apikeys.ParseStaticKeys(env.String("API_KEYS", ""))
+	if err != nil {
+		return nil, err
 	}
-	return store
+	return StaticKeyStore(parsed), nil
 }
 
 type ctxKeyPlan struct{}

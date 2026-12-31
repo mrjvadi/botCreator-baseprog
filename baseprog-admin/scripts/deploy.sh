@@ -37,36 +37,117 @@ EXCLUDES=(
 	--exclude='.claude'
 )
 
-REQUIRED_ENV_KEYS=(NATS_URL ADMIN_API_KEYS)
+# Everything the panel operation needs: NATS, strong operator keys, and
+# both shared tokens. Missing/weak aborts before packing/building
+# instead of a green deploy whose operations all fail closed
+# (LAW-BASEPROG-AUTH-08).
+REQUIRED_ENV_SPECS=(
+	"plain:NATS_URL"
+	"keylist:ADMIN_API_KEYS"
+	"strong:BASEPROG_ADMIN_TOKEN"
+	"strong:BASEPROG_INTERNAL_TOKEN"
+)
+
+# Required-configuration gate (LAW-BASEPROG-AUTH-08): runs ON the server
+# against its existing .env before anything is packed, transferred, or
+# built, and never prints a value. A sample/placeholder/short credential
+# or a missing mandatory setting aborts the deploy here instead of
+# producing a green deploy whose operations all fail closed.
+# Specs: strong:NAME (>=32 chars, no placeholder), keylist:NAME
+# (comma list of key:... with each key strong), plain:NAME (non-empty),
+# equals:NAME=VALUE.
+validate_remote_env() {
+	local validator
+	validator=$(cat <<'VALIDATOR'
+dir="$1"; shift
+env_file="$dir/.env"
+fail=0
+if [ ! -f "$env_file" ]; then
+	echo "    !! $env_file does not exist"
+	exit 1
+fi
+get() {
+	sed -n "s/^$1=//p" "$env_file" | tail -n 1 | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+check_strong_value() {
+	name="$1"; v="$2"
+	lower=$(printf '%s' "$v" | tr 'A-Z' 'a-z')
+	case "$lower" in
+	*example*|*sample*|*change-me*|*placeholder*|*replace*|*your-*|*your_*|*todo*|*xxxx*)
+		echo "    !! $name looks like a placeholder/sample value"
+		fail=1
+		return
+		;;
+	esac
+	if [ "${#v}" -lt 32 ]; then
+		echo "    !! $name is missing or shorter than 32 characters"
+		fail=1
+	fi
+}
+for spec in "$@"; do
+	kind="${spec%%:*}"
+	rest="${spec#*:}"
+	case "$kind" in
+	strong)
+		check_strong_value "$rest" "$(get "$rest")"
+		;;
+	keylist)
+		v="$(get "$rest")"
+		if [ -z "$v" ]; then
+			echo "    !! $rest is missing or empty"
+			fail=1
+		else
+			old_ifs="$IFS"; IFS=','
+			for pair in $v; do
+				key="${pair%%:*}"
+				key=$(printf '%s' "$key" | tr -d ' \t')
+				check_strong_value "$rest" "$key"
+			done
+			IFS="$old_ifs"
+		fi
+		;;
+	plain)
+		if [ -z "$(get "$rest")" ]; then
+			echo "    !! $rest is missing or empty"
+			fail=1
+		fi
+		;;
+	equals)
+		name="${rest%%=*}"; want="${rest#*=}"
+		if [ "$(get "$name")" != "$want" ]; then
+			echo "    !! $name must be set to $want"
+			fail=1
+		fi
+		;;
+	esac
+done
+exit "$fail"
+VALIDATOR
+)
+	printf '%s\n' "$validator" | bash "$SERVER_SSH_WRAPPER" "bash -s -- '$REMOTE_DIR' $*"
+}
 
 TMPTAR="$(mktemp /tmp/baseprog-admin-deploy-XXXXXX.tar.gz)"
 trap 'rm -f "$TMPTAR"' EXIT
 
-echo "==> Packing $LOCAL_DIR (secrets excluded) into $TMPTAR"
-tar czf "$TMPTAR" "${EXCLUDES[@]}" -C "$LOCAL_DIR" .
-
 echo "==> Ensuring $REMOTE_DIR exists"
 ssh_run "mkdir -p $REMOTE_DIR"
+
+echo "==> Verifying required .env configuration on the server (values never printed)"
+if ! validate_remote_env "${REQUIRED_ENV_SPECS[@]}"; then
+	echo "==> ABORTING: $REMOTE_DIR/.env is missing or weak required configuration."
+	echo "    Seed/fix it first (see .env.example) — this script deliberately never writes it."
+	exit 1
+fi
+
+echo "==> Packing $LOCAL_DIR (secrets excluded) into $TMPTAR"
+tar czf "$TMPTAR" "${EXCLUDES[@]}" -C "$LOCAL_DIR" .
 
 echo "==> Transferring"
 cat "$TMPTAR" | bash "$SERVER_SSH_WRAPPER" "cat > /tmp/baseprog-admin-deploy.tar.gz"
 
 echo "==> Extracting on server (still excluding .env — defense in depth)"
 ssh_run "cd $REMOTE_DIR && tar xzf /tmp/baseprog-admin-deploy.tar.gz --exclude='.env' --exclude='.env.*' && rm -f /tmp/baseprog-admin-deploy.tar.gz"
-
-echo "==> Verifying required .env keys are present, non-empty"
-FAILED=0
-for key in "${REQUIRED_ENV_KEYS[@]}"; do
-	if ! ssh_run "grep -qE '^${key}=.+' $REMOTE_DIR/.env 2>/dev/null"; then
-		echo "    !! ${key} is missing or empty in the server's .env"
-		FAILED=1
-	fi
-done
-if [ "$FAILED" -ne 0 ]; then
-	echo "==> ABORTING: $REMOTE_DIR/.env is missing required keys."
-	echo "    Seed it first (see README) — this script deliberately never writes it."
-	exit 1
-fi
 
 echo "==> Building the admin image and starting the panel"
 # One combined remote command, retried as a whole on failure — not two

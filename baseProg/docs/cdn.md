@@ -122,7 +122,7 @@ Content-Type از هدر پاسخِ مبدأ خونده می‌شه؛ اگه م�
 
 ```sh
 curl -X POST \
-  -H "X-API-Key: devkey" \
+  -H "X-API-Key: <your-api-key>" \
   -F "file=@/path/to/photo.jpg" \
   https://cdn.ir404.site/upload
 ```

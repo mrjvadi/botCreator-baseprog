@@ -422,7 +422,7 @@
     <div class="login-mark">bP</div>
     <h1>پنل عملیات baseProg</h1>
     <p>برای دسترسی، کلید عملیاتی ادمین (ADMIN_API_KEYS) را وارد کنید.</p>
-    <label for="apiKey">X-API-Key</label>
+    <label for="apiKey">کلید اپراتور</label>
     <input id="apiKey" type="password" placeholder="کلید امنیتی خود را بنویسید" autocomplete="off" autofocus>
     <button type="submit" id="loginSubmit">ورود به پنل</button>
     <div class="login-error" id="loginError"></div>
@@ -638,8 +638,11 @@
   if (mobileBtn) mobileBtn.onclick = () => toggleSidebar(true);
   if (mobileOverlay) mobileOverlay.onclick = () => toggleSidebar(false);
 
-  let currentKey = '';
-  function apiKey() { return currentKey; }
+  // LAW-BASEPROG-ADMIN-19: the raw operator key is sent once to
+  // /api/login and never stored by the page. The browser holds only the
+  // HttpOnly session cookie; the CSRF token lives in memory only.
+  let csrfToken = '';
+  let loggedIn = false;
 
   function showToast(message, type, duration) {
     const el = document.createElement('div');
@@ -659,10 +662,11 @@
   }
 
   async function api(path, opts = {}) {
-    const res = await fetch(path, {
-      ...opts,
-      headers: { ...(opts.headers || {}), 'X-API-Key': apiKey(), 'Content-Type': 'application/json' },
-    });
+    const method = (opts.method || 'GET').toUpperCase();
+    const headers = { ...(opts.headers || {}), 'Content-Type': 'application/json' };
+    if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = csrfToken;
+    const res = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
+    if (res.status === 401) { loggedIn = false; csrfToken = ''; showLogin('نشست تمام شده، دوباره وارد شوید'); }
     if (!res.ok) throw new Error((await res.json().catch(() => ({error: res.statusText}))).error || res.statusText);
     return res.json();
   }
@@ -689,11 +693,18 @@
     loginSubmit.disabled = true;
     loginError.textContent = '';
     try {
-      const res = await fetch('/api/status', { headers: { 'X-API-Key': key } });
+      const res = await fetch('/api/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key }),
+      });
+      loginKeyInput.value = '';
       if (res.status === 401) throw new Error('کلید نامعتبره');
+      if (res.status === 429) throw new Error('تلاش ناموفق زیاد بوده؛ کمی بعد دوباره امتحان کنید');
       if (!res.ok) throw new Error('خطای سرور: ' + res.status);
-      currentKey = key;
-      sessionStorage.setItem('admin_api_key', key);
+      const sess = await res.json();
+      csrfToken = sess.csrf_token || '';
+      loggedIn = true;
       showApp();
     } catch (e) {
       loginError.textContent = e.message || 'اتصال برقرار نشد';
@@ -702,9 +713,22 @@
     }
   }
   loginForm.onsubmit = (e) => { e.preventDefault(); const key = loginKeyInput.value.trim(); if (key) tryLogin(key); };
-  $('logout').onclick = () => { currentKey = ''; sessionStorage.removeItem('admin_api_key'); showLogin(); };
-  const savedKey = sessionStorage.getItem('admin_api_key') || '';
-  if (savedKey) tryLogin(savedKey);
+  $('logout').onclick = async () => {
+    try { await api('/api/logout', { method: 'POST', body: '{}' }); } catch (e) { /* session may already be gone */ }
+    loggedIn = false; csrfToken = ''; showLogin();
+  };
+  // Restore an existing server-side session after a page reload without
+  // ever holding the raw operator key.
+  (async () => {
+    try {
+      const res = await fetch('/api/session', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const sess = await res.json();
+      csrfToken = sess.csrf_token || '';
+      loggedIn = true;
+      showApp();
+    } catch (e) { /* stay on the login screen */ }
+  })();
 
   // ================= nav / pages =================
   const pageMeta = {
@@ -727,7 +751,7 @@
   $('topRefresh').onclick = () => refreshCurrentPage(true);
 
   function refreshCurrentPage(force) {
-    if (!apiKey()) return;
+    if (!loggedIn) return;
     if (currentPage === 'dashboard') loadDashboard();
     else if (currentPage === 'services') loadServiceDetail(force);
     else if (currentPage === 'keys') loadKeys();
@@ -1165,8 +1189,9 @@
   let es = null;
   function connectEvents() {
     if (es) es.close();
-    if (!apiKey()) return;
-    es = new EventSource('/api/events?key=' + encodeURIComponent(apiKey()));
+    if (!loggedIn) return;
+    // Same-origin cookie authenticates SSE; no key in the URL.
+    es = new EventSource('/api/events');
     es.onopen = () => { connEl.className = 'conn live'; connLabel.textContent = 'متصل'; };
     es.onerror = () => { connEl.className = 'conn down'; connLabel.textContent = 'قطع — تلاش مجدد…'; };
     es.onmessage = (msg) => {

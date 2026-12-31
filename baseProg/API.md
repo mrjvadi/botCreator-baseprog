@@ -146,7 +146,7 @@ Tabdeal) که روی یک cache مشترک (Redis) می‌نویسن. جزئیا
 مثال:
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/latest?items=price_dollar_rl,price_eur"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/latest?items=price_dollar_rl,price_eur"
 ```
 
 ```sh
@@ -179,8 +179,8 @@ nats request svc.v1.currency.latest '{"items":"price_dollar_rl,price_eur"}'
 نرخ تبدیلش نباشه).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/item?key=price_dollar_rl"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/item?key=price_dollar_rl&currency=IRT"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/item?key=price_dollar_rl"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/item?key=price_dollar_rl&currency=IRT"
 ```
 
 ### `GET/POST /v1/currency/history`
@@ -218,7 +218,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/item?key=price_dollar_rl
 ```
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/history?key=price_dollar_rl&limit=20"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/history?key=price_dollar_rl&limit=20"
 nats request svc.v1.currency.history '{"key":"price_dollar_rl","limit":20}'
 ```
 
@@ -240,7 +240,7 @@ nats request svc.v1.currency.history '{"key":"price_dollar_rl","limit":20}'
 ```
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/keys"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/keys"
 ```
 
 ### `GET/POST /v1/currency/symbols`
@@ -314,9 +314,9 @@ tgju به دلار، صرافی‌ها به تومان) اول با نرخ ار�
 حدس زدن به یکی دیگه تبدیل نمی‌شه).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbol?symbol=bitcoin"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbol?symbol=bitcoin&currency=USD"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbol?symbol=bitcoin&currency=CNY"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbol?symbol=bitcoin"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbol?symbol=bitcoin&currency=USD"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbol?symbol=bitcoin&currency=CNY"
 ```
 
 ۱۷۸ نماد موجوده — تقریباً همه‌ی طلا/سکه/ارزهای tgju به‌علاوه ۶ نماد کریپتوی
@@ -358,8 +358,8 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/symbol?symbol=bitcoin&cu
 **خطا**: `404` اگه `id` خواسته‌شده در رجیستری نباشه؛ `400` اگه JSON نامعتبر باشه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/providers"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/providers?id=wallex"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/providers"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/providers?id=wallex"
 ```
 
 ### `GET/POST /v1/currency/quality`
@@ -391,8 +391,8 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/providers?id=wallex"
 **خطا**: `404` کلید/نماد ناشناخته؛ `400` نه `key` نه `symbol` داده نشده.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/quality?key=price_dollar_rl"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/quality?symbol=bitcoin"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/quality?key=price_dollar_rl"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/quality?symbol=bitcoin"
 ```
 
 ---
@@ -438,7 +438,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/quality?symbol=bitcoin"
 ```
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/news/latest?limit=5"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/latest?limit=5"
 ```
 
 ```sh
@@ -453,7 +453,7 @@ nats request svc.v1.news.latest '{"limit":5}'
 summary در `latest` را دارد و متن کامل را برنمی‌گرداند.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/news/search?q=economy&language=en&has_content=true"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/search?q=economy&language=en&has_content=true"
 nats request svc.v1.news.search '{"q":"economy","language":"en","has_content":true}'
 ```
 
@@ -474,7 +474,7 @@ nats request svc.v1.news.search '{"q":"economy","language":"en","has_content":tr
 **خطا**: `404` اگه شناسه وجود نداشته باشه؛ `400` اگه `id` غایب باشه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/news/item?id=49187256"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/item?id=49187256"
 ```
 
 ---
@@ -525,7 +525,7 @@ sub, _ := nc.Subscribe("events.currency.updated", func(m *nats.Msg) {
 و `trending` پرچم local متناظر را فیلتر می‌کنند.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/movies/trending?region=US&limit=10"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/movies/trending?region=US&limit=10"
 nats request svc.v1.movies.upcoming '{"region":"US","limit":10}'
 ```
 
@@ -573,8 +573,8 @@ URL متادیتای کاور از Cover Art Archive نگه‌داری می‌ش
 (تاریخ `YYYY-MM-DD`/`YYYY-MM`/`YYYY`)، `limit` (حداکثر ۲۰۰) و `skip`.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/music/latest?country=US&limit=10"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/music/search?artist=Fixture&isrc=USFX10000001"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/music/latest?country=US&limit=10"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/music/search?artist=Fixture&isrc=USFX10000001"
 nats request svc.v1.music.latest '{"country":"US","limit":10}'
 ```
 
@@ -643,7 +643,7 @@ ISRCها، هنرمندان، آلبوم). MBID نامعتبر `400` و recordin
 **پاسخ** `200`: `{"count": N, "jokes": [Joke, ...]}`.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/random?language=en&count=3"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/random?language=en&count=3"
 nats request svc.v1.jokes.random '{"language":"fa","count":1}'
 ```
 
@@ -659,7 +659,7 @@ nats request svc.v1.jokes.random '{"language":"fa","count":1}'
 دسترس نباشه یا خطای غیرمنتظره بده.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/search?q=chicken&language=en"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/search?q=chicken&language=en"
 ```
 
 ### `GET/POST /v1/jokes/item`
@@ -673,7 +673,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/search?q=chicken&language=e
 خطای «پیدا نشد» است، نه یک خطای دسترسی جدا، تا وجود جوک ناامن هم لو نره.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/item?id=<content-id>"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/item?id=<content-id>"
 ```
 
 ### `GET/POST /v1/jokes/categories`
@@ -683,7 +683,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/item?id=<content-id>"
 **پاسخ** `200`: `{"count": N, "categories": ["pun", "programming", ...]}`.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/jokes/categories"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/categories"
 ```
 
 ### شکل `Joke`
@@ -731,7 +731,7 @@ Mongo/Redis محلی رو می‌خونن. جزئیات معماری در
 **خطا**: `404` اگه corpus هنوز خالیه (sync اولیه هنوز تموم نشده).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/hafez"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/hafez"
 ```
 
 ### `GET/POST /v1/fortune/daily`
@@ -748,7 +748,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/hafez"
 corpus هنوز خالیه.
 
 ```sh
-curl -H "X-API-Key: devkey" -d '{"seed":"my-anon-id"}' "localhost:8080/v1/fortune/daily"
+curl -H "X-API-Key: <your-api-key>" -d '{"seed":"my-anon-id"}' "localhost:8080/v1/fortune/daily"
 nats request svc.v1.fortune.daily '{"seed":"my-anon-id"}'
 ```
 
@@ -764,7 +764,7 @@ nats request svc.v1.fortune.daily '{"seed":"my-anon-id"}'
 **خطا**: `400` اگه `id` غایب باشه؛ `404` اگه شناسه وجود نداشته باشه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/item?id=ganjoor-1"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/item?id=ganjoor-1"
 ```
 
 ### `GET/POST /v1/fortune/about`
@@ -773,7 +773,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/item?id=ganjoor-1"
 تفسیر (`interpretation_note`).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/about"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/about"
 ```
 
 ### شکل `Fortune`
@@ -819,7 +819,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/fortune/about"
 **پاسخ** `200`: `{"count": N, "locations": [Location, ...]}`.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/geocode?name=Tehran"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/geocode?name=Tehran"
 ```
 
 ### `GET/POST /v1/weather/current`
@@ -835,7 +835,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/geocode?name=Tehran"
 هم)، مختصات خارج از بازه، یا واحد نامعتبر.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/current?lat=35.7&lon=51.4"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/current?lat=35.7&lon=51.4"
 nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}'
 ```
 
@@ -850,7 +850,7 @@ nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}'
 فقط فیلدهای واقعاً درخواستی پر می‌شن.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/forecast?lat=35.7&lon=51.4&days=5"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/forecast?lat=35.7&lon=51.4&days=5"
 ```
 
 ### `GET/POST /v1/weather/air-quality`
@@ -863,7 +863,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/forecast?lat=35.7&lon=51.
 **پاسخ** `200`: کیفیت هوای لحظه‌ای (شاخص‌های استاندارد + `disclaimer`).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/air-quality?lat=35.7&lon=51.4"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/air-quality?lat=35.7&lon=51.4"
 ```
 
 ### کش
@@ -914,7 +914,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/weather/air-quality?lat=35.7&lon=
 هیچ‌وقت حدس از یک زبان/معنای دیگه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/lookup" -d '{"word":"cat","language":"en"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/lookup" -d '{"word":"cat","language":"en"}'
 nats request svc.v1.dictionary.lookup '{"word":"cat","language":"en"}'
 ```
 
@@ -929,7 +929,7 @@ nats request svc.v1.dictionary.lookup '{"word":"cat","language":"en"}'
 واژه‌ی پیداشده بدون related، لیست خالی برمی‌گردونه، نه خطا.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/related" -d '{"word":"cat","language":"en"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/related" -d '{"word":"cat","language":"en"}'
 ```
 
 ### `GET/POST /v1/dictionary/search`
@@ -945,7 +945,7 @@ action رسمی `list=search` خودِ MediaWiki (نه scraping صفحه)؛ `lim
 `mediawiki` غیرفعال باشه (`DICTIONARY_PROVIDERS`).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/search?q=cat&limit=10"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/search?q=cat&limit=10"
 ```
 
 ### `GET/POST /v1/dictionary/languages`
@@ -954,7 +954,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/search?q=cat&limit=10"
 همون مجموعه‌ای که `lookup`/`related` قبول می‌کنن (`DICTIONARY_LANGUAGES`).
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/dictionary/languages"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/languages"
 ```
 
 ### شکل `Entry`
@@ -1037,7 +1037,7 @@ Redis کش می‌شن — کلید کش شامل نوع endpoint، زبان، �
 خطای provider هیچ‌وقت بدنه‌ی خام provider رو echo نمی‌کنه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/translate" -d '{"text":"Hello","source":"en","target":"fa"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/translate" -d '{"text":"Hello","source":"en","target":"fa"}'
 nats request svc.v1.translation.translate '{"text":"Hello","target":"fa"}'
 ```
 
@@ -1050,7 +1050,7 @@ nats request svc.v1.translation.translate '{"text":"Hello","target":"fa"}'
 **خطا**: `400` اگه `text` خالی باشه.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/detect" -d '{"text":"Bonjour"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/detect" -d '{"text":"Bonjour"}'
 ```
 
 ### `GET/POST /v1/translation/languages`
@@ -1063,7 +1063,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/detect" -d '{"text":"
 **پاسخ** `200`: `{"provider","languages":[{"code","name"},...]}`.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/languages"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/languages"
 ```
 
 این سرویس هیچ‌وقت رویدادی روی NATS منتشر نمی‌کنه — هیچ عملیات
@@ -1135,7 +1135,7 @@ curl -H "X-API-Key: devkey" "localhost:8080/v1/translation/languages"
 بهتری از خطاست.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/chart/get" -d '{"symbol":"usd"}'
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/chart/get" -d '{"symbol":"usd"}'
 nats request svc.v1.chart.get '{"symbol":"usd"}'
 ```
 

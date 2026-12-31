@@ -87,8 +87,8 @@ QualityReason string `json:"quality_reason,omitempty"`
 برای همون ۹۹٪ موردِ بدون مشکل بزرگ می‌کرد.
 
 ```sh
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/quality?key=price_dollar_rl"
-curl -H "X-API-Key: devkey" "localhost:8080/v1/currency/quality?symbol=bitcoin"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/quality?key=price_dollar_rl"
+curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/quality?symbol=bitcoin"
 ```
 
 جزئیات کامل پاسخ در [API.md](API.md#getpost-v1currencyquality).
