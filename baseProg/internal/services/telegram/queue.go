@@ -115,9 +115,14 @@ type queue struct {
 	bots    *mongo.Collection
 	jobs    *mongo.Collection
 	blocked *mongo.Collection
-	sender  Sender
-	sealKey []byte
-	now     func() time.Time
+	locks   *mongo.Collection
+	// diskCapBytes is the disk estimate cap; zero means the
+	// shared diskcap.CapBytes. Tests lower it to probe the
+	// near-cap concurrency path without seeding gigabytes.
+	diskCapBytes int64
+	sender       Sender
+	sealKey      []byte
+	now          func() time.Time
 
 	mu       sync.Mutex
 	lastChat map[string]time.Time // bot|chat -> last send (pacing)
@@ -216,6 +221,7 @@ func newQueue(cfg Config) *queue {
 		q.bots = cfg.Mongo.Collection("telegram_bots")
 		q.jobs = cfg.Mongo.Collection("telegram_send_jobs")
 		q.blocked = cfg.Mongo.Collection("telegram_blocked_chats")
+		q.locks = cfg.Mongo.Collection("telegram_cap_locks")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_, _ = q.bots.Indexes().CreateMany(ctx, []mongo.IndexModel{
@@ -321,6 +327,30 @@ func (q *queue) diskEstimate(ctx context.Context) (int64, error) {
 	return used, nil
 }
 
+func (q *queue) diskCap() int64 {
+	if q.diskCapBytes > 0 {
+		return q.diskCapBytes
+	}
+	return diskcap.CapBytes
+}
+
+// acquireCapLock takes the one queue cap lock (round 3): bot
+// count, queue count and the disk estimate are read and the
+// record is inserted inside this section, so concurrent
+// requests cannot all pass a count-then-insert check. Counts
+// come from the real records, so bot delete and job terminal
+// or cancelled states free space with no counter to drift.
+func (q *queue) acquireCapLock(ctx context.Context) (*diskcap.MongoLock, error) {
+	lock, err := diskcap.AcquireMongoLock(ctx, q.locks, "telegram:create", 0, 0)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	return lock, nil
+}
+
 // botRegister stores one consumer bot token sealed. The token is
 // write-only: the response carries only the bot_id.
 func (q *queue) botRegister(ctx context.Context, req []byte) ([]byte, error) {
@@ -343,6 +373,24 @@ func (q *queue) botRegister(ctx context.Context, req []byte) ([]byte, error) {
 	if len(q.sealKey) != 32 {
 		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
 	}
+	sealed, err := q.seal([]byte(in.BotToken))
+	if err != nil {
+		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
+	}
+	id, err := randomID()
+	if err != nil {
+		return nil, err
+	}
+	// Cap and disk check and insert are one atomic section
+	// (round 3): every retained bot record of this owner counts
+	// (no TTL; bot-delete frees the slot). The unit quota is
+	// charged only inside the section after both caps pass, so
+	// a cap loser is never charged; an insert failure refunds.
+	lock, err := q.acquireCapLock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
 	botCount, err := q.bots.CountDocuments(ctx, bson.M{"owner_instance": inst})
 	if err != nil {
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
@@ -354,23 +402,17 @@ func (q *queue) botRegister(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
-	if err := diskcap.Check(used, botRecordBytes); err != nil {
+	if err := diskcap.CheckCap(q.diskCap(), used, botRecordBytes); err != nil {
 		return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
 	}
 	if _, err := q.quota.Reserve(ctx, "telegram", caller, 1, q.cfg.DailyUnitCap); err != nil {
 		return nil, unitquota.Coded(err)
 	}
-	sealed, err := q.seal([]byte(in.BotToken))
-	if err != nil {
-		q.quota.Refund(ctx, "telegram", caller, 1)
-		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
-	}
-	id, err := randomID()
-	if err != nil {
-		q.quota.Refund(ctx, "telegram", caller, 1)
-		return nil, err
-	}
 	doc := botDoc{BotID: id, OwnerInstance: inst, SealedToken: sealed, CreatedAt: q.now().UTC()}
+	if lock.Lost() {
+		q.quota.Refund(ctx, "telegram", caller, 1)
+		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
 	if _, err := q.bots.InsertOne(ctx, doc); err != nil {
 		q.quota.Refund(ctx, "telegram", caller, 1)
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
@@ -486,6 +528,11 @@ return next
 func (q *queue) refundStars(ctx context.Context, inst string, milli int64) {
 	if milli <= 0 || q.redis == nil {
 		return
+	}
+	if ctx.Err() != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 	}
 	day := q.now().UTC().Format("2006-01-02")
 	sum := sha256.Sum256([]byte(inst))
@@ -612,23 +659,6 @@ func (q *queue) send(ctx context.Context, req []byte) ([]byte, error) {
 				return nil, &core.CodedError{Code: "chat_blocked", Status: 409}
 			}
 		}
-		queued, err := q.jobs.CountDocuments(ctx, bson.M{
-			"owner_instance": inst,
-			"status":         bson.M{"$in": bson.A{"claiming", "queued", "sending"}},
-		})
-		if err != nil {
-			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-		}
-		if queued >= q.cfg.MaxQueuePerOwner {
-			return nil, &core.CodedError{Code: "queue_cap_exceeded", Status: 429}
-		}
-		used, err := q.diskEstimate(ctx)
-		if err != nil {
-			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-		}
-		if err := diskcap.Check(used, jobRecordBytes); err != nil {
-			return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
-		}
 		id, err := randomID()
 		if err != nil {
 			return nil, err
@@ -643,16 +673,39 @@ func (q *queue) send(ctx context.Context, req []byte) ([]byte, error) {
 			CreatedAt: now, UpdatedAt: now,
 			ExpiresAt: now.AddDate(0, 0, retention),
 		}
-		if _, err := q.jobs.InsertOne(ctx, doc); err != nil {
-			if mongo.IsDuplicateKeyError(err) {
-				continue // lost the claim race; wait for the winner
+		// Queue cap, disk estimate and the claim insert are one
+		// atomic section (round 3). The idempotency key is
+		// rechecked inside the section first, so a concurrent
+		// replay that waited for the lock returns the winner's
+		// job instead of a cap error even when the queue is
+		// now full. Only claiming/queued/sending jobs count;
+		// terminal and cancelled jobs free the slot.
+		claimed, replayDoc, err := q.insertClaimLocked(ctx, &doc, retention)
+		if err != nil {
+			return nil, err
+		}
+		if !claimed {
+			if replayDoc == nil {
+				continue // duplicate claim race; wait for the winner
 			}
-			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+			if replayDoc.Status != "claiming" {
+				return json.Marshal(jobView(*replayDoc, true))
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(15 * time.Millisecond):
+			}
+			continue
 		}
 		// Winner only: charge unit quota, then stars. Any
 		// failure releases the claim and refunds what was taken.
 		release := func() {
-			_, _ = q.jobs.DeleteOne(ctx, bson.M{"job_id": id, "status": "claiming"})
+			// Fresh context: a cancelled request must not leak
+			// its claim (round 3).
+			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = q.jobs.DeleteOne(rctx, bson.M{"job_id": id, "status": "claiming"})
 		}
 		if _, err := q.quota.Reserve(ctx, "telegram", caller, 1, q.cfg.DailyUnitCap); err != nil {
 			release()
@@ -676,6 +729,61 @@ func (q *queue) send(ctx context.Context, req []byte) ([]byte, error) {
 		return json.Marshal(jobView(doc, false))
 	}
 	return nil, &core.CodedError{Code: "idempotency_in_progress", Status: 503}
+}
+
+// insertClaimLocked inserts the claiming job under the cap
+// lock. It returns claimed=true for the winner, a non-nil
+// replayDoc when the idempotency key already exists (checked
+// inside the lock, before the caps), and claimed=false with a
+// nil replayDoc on a duplicate-key race the caller retries.
+func (q *queue) insertClaimLocked(ctx context.Context, doc *jobDoc, retention int) (bool, *jobDoc, error) {
+	lock, err := q.acquireCapLock(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	defer lock.Release()
+	var existing jobDoc
+	err = q.jobs.FindOne(ctx, bson.M{
+		"owner_instance": doc.OwnerInstance, "idempotency_key": doc.IdempotencyKey,
+	}).Decode(&existing)
+	if err == nil {
+		return false, &existing, nil
+	}
+	if err != mongo.ErrNoDocuments {
+		return false, nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	queued, err := q.jobs.CountDocuments(ctx, bson.M{
+		"owner_instance": doc.OwnerInstance,
+		"status":         bson.M{"$in": bson.A{"claiming", "queued", "sending"}},
+	})
+	if err != nil {
+		return false, nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	if queued >= q.cfg.MaxQueuePerOwner {
+		return false, nil, &core.CodedError{Code: "queue_cap_exceeded", Status: 429}
+	}
+	used, err := q.diskEstimate(ctx)
+	if err != nil {
+		return false, nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	if err := diskcap.CheckCap(q.diskCap(), used, jobRecordBytes); err != nil {
+		return false, nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
+	}
+	if lock.Lost() {
+		return false, nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	// Claim lease starts at insert, not before the lock wait.
+	now := q.now().UTC()
+	doc.NextAt, doc.LeaseUntil = now, now.Add(30*time.Second)
+	doc.CreatedAt, doc.UpdatedAt = now, now
+	doc.ExpiresAt = now.AddDate(0, 0, retention)
+	if _, err := q.jobs.InsertOne(ctx, *doc); err != nil {
+		if mongo.IsDuplicateKeyError(err) {
+			return false, nil, nil
+		}
+		return false, nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	return true, nil, nil
 }
 
 func jobView(doc jobDoc, replay bool) map[string]any {
@@ -932,13 +1040,8 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 	}
 	var apiErr *telegramapi.APIError
 	if errors.As(sendErr, &apiErr) && apiErr.Blocked {
-		if q.blocked != nil && q.blockedRecordFits(ctx, doc.BotID, doc.ChatID) {
-			_, _ = q.blocked.UpdateOne(ctx,
-				bson.M{"bot_id": doc.BotID, "chat_id": doc.ChatID},
-				bson.M{"$setOnInsert": bson.M{
-					"bot_id": doc.BotID, "chat_id": doc.ChatID,
-					"expires_at": now.AddDate(0, 0, 90),
-				}}, options.UpdateOne().SetUpsert(true))
+		if q.blocked != nil {
+			q.writeBlockedRecord(ctx, doc.BotID, doc.ChatID, now)
 		}
 		finish("blocked", "chat_blocked_bot", now)
 		return true, nil
@@ -965,23 +1068,39 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// blockedRecordFits reports whether a new blocked-chat record
-// fits the disk estimate; an existing record always fits. When
-// the estimate is over the cap the job still ends blocked, only
-// the retained record is skipped.
-func (q *queue) blockedRecordFits(ctx context.Context, botID, chatID string) bool {
+// writeBlockedRecord stores a new blocked-chat record under
+// the cap lock (round 3): the disk estimate check and the
+// insert are atomic, so concurrent blocked jobs near the cap
+// cannot both write past it. An existing record needs no new
+// space. Over the cap the job still ends blocked, only the
+// retained record is skipped.
+func (q *queue) writeBlockedRecord(ctx context.Context, botID, chatID string, now time.Time) {
 	n, err := q.blocked.CountDocuments(ctx, bson.M{"bot_id": botID, "chat_id": chatID})
-	if err != nil {
-		return false
+	if err != nil || n > 0 {
+		return
 	}
-	if n > 0 {
-		return true
+	lock, err := q.acquireCapLock(ctx)
+	if err != nil {
+		return
+	}
+	defer lock.Release()
+	n, err = q.blocked.CountDocuments(ctx, bson.M{"bot_id": botID, "chat_id": chatID})
+	if err != nil || n > 0 {
+		return
 	}
 	used, err := q.diskEstimate(ctx)
-	if err != nil {
-		return false
+	if err != nil || diskcap.CheckCap(q.diskCap(), used, blockedRecordBytes) != nil {
+		return
 	}
-	return diskcap.Check(used, blockedRecordBytes) == nil
+	if lock.Lost() {
+		return
+	}
+	_, _ = q.blocked.UpdateOne(ctx,
+		bson.M{"bot_id": botID, "chat_id": chatID},
+		bson.M{"$setOnInsert": bson.M{
+			"bot_id": botID, "chat_id": chatID,
+			"expires_at": now.AddDate(0, 0, 90),
+		}}, options.UpdateOne().SetUpsert(true))
 }
 
 func (q *queue) runWorker(ctx context.Context) error {

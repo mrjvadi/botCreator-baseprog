@@ -161,17 +161,18 @@ func (s *Service) normalize(ctx context.Context, req []byte) ([]byte, error) {
 // --- offline validation (never identity verification) ---
 
 // digitsOnly extracts digits strictly (round 2): only digits
-// (English, Persian or Arabic-Indic), space and hyphen
-// separators and one leading + are allowed. Any other
-// character makes the value invalid instead of being silently
-// dropped, so a national code with a trailing letter is not
-// counted valid.
+// (English, Persian or Arabic-Indic) and space and hyphen
+// separators are allowed. Any other character makes the value
+// invalid instead of being silently dropped, so a national
+// code with a trailing letter is not counted valid. A leading
+// + is a country-code marker for mobile numbers only
+// (round 3): national code, card and postal code reject it.
 func digitsOnly(s string) string {
-	d, _ := strictDigits(s)
+	d, _ := strictDigits(s, false)
 	return d
 }
 
-func strictDigits(s string) (string, bool) {
+func strictDigits(s string, allowPlus bool) (string, bool) {
 	s = NormalizeDigits(strings.TrimSpace(s))
 	var b strings.Builder
 	for i, r := range s {
@@ -180,8 +181,8 @@ func strictDigits(s string) (string, bool) {
 			b.WriteRune(r)
 		case r == ' ' || r == '-':
 			// separator
-		case r == '+' && i == 0:
-			// leading country-code marker
+		case r == '+' && i == 0 && allowPlus:
+			// leading country-code marker, mobile only
 		default:
 			return "", false
 		}
@@ -191,7 +192,7 @@ func strictDigits(s string) (string, bool) {
 
 // ValidNationalCode checks the 10-digit checksum only.
 func ValidNationalCode(s string) bool {
-	d, ok := strictDigits(s)
+	d, ok := strictDigits(s, false)
 	if !ok {
 		return false
 	}
@@ -249,7 +250,7 @@ func ValidIBAN(s string) bool {
 
 // ValidCard checks the Luhn checksum of a 16-digit card number.
 func ValidCard(s string) bool {
-	d, ok := strictDigits(s)
+	d, ok := strictDigits(s, false)
 	if !ok {
 		return false
 	}
@@ -272,7 +273,7 @@ func ValidCard(s string) bool {
 
 // NormalizeMobile returns the +98 form of an Iranian mobile number.
 func NormalizeMobile(s string) (string, bool) {
-	d, ok := strictDigits(s)
+	d, ok := strictDigits(s, true)
 	if !ok {
 		return "", false
 	}
@@ -289,7 +290,7 @@ func NormalizeMobile(s string) (string, bool) {
 
 // ValidPostalCode checks the 10-digit Iranian postal code shape.
 func ValidPostalCode(s string) bool {
-	d, ok := strictDigits(s)
+	d, ok := strictDigits(s, false)
 	return ok && len(d) == 10 && d[0] != '0'
 }
 

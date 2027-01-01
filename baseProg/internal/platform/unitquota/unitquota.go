@@ -125,6 +125,13 @@ func (q *Quota) Refund(ctx context.Context, service string, caller core.Caller, 
 	if !ok {
 		return
 	}
+	if ctx.Err() != nil {
+		// A cancelled request must not leak its reservation:
+		// refund on a fresh bounded context (round 3).
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+	}
 	day := q.now().UTC().Format("2006-01-02")
 	key := "unitquota:" + service + ":" + hashID(inst) + ":" + day
 	_ = refundScript.Run(ctx, q.rdb, []string{key}, units).Err()

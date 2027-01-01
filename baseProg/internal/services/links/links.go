@@ -46,7 +46,12 @@ type Service struct {
 	quota *unitquota.Quota
 	coll  *mongo.Collection
 	stats *mongo.Collection
+	locks *mongo.Collection
 	now   func() time.Time
+	// diskCapBytes is the disk estimate cap; zero means the
+	// shared diskcap.CapBytes. Tests lower it to probe the
+	// near-cap concurrency path without seeding gigabytes.
+	diskCapBytes int64
 }
 
 func New(cfg Config) *Service {
@@ -61,6 +66,7 @@ func New(cfg Config) *Service {
 	if cfg.Mongo != nil {
 		s.coll = cfg.Mongo.Collection("links")
 		s.stats = cfg.Mongo.Collection("link_click_stats")
+		s.locks = cfg.Mongo.Collection("links_cap_locks")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_, _ = s.coll.Indexes().CreateMany(ctx, []mongo.IndexModel{
@@ -296,6 +302,30 @@ func (s *Service) diskEstimate(ctx context.Context) (int64, error) {
 	return used, nil
 }
 
+func (s *Service) diskCap() int64 {
+	if s.diskCapBytes > 0 {
+		return s.diskCapBytes
+	}
+	return diskcap.CapBytes
+}
+
+// acquireCapLock takes the one links cap lock (round 3): the
+// per-owner record count, the disk estimate and the insert are
+// one atomic section in the same store, so concurrent creates
+// cannot all pass a count-then-insert check. Counts come from
+// the real records, so TTL expiry frees space with no counter
+// to drift; disabling a link keeps its record and frees none.
+func (s *Service) acquireCapLock(ctx context.Context) (*diskcap.MongoLock, error) {
+	lock, err := diskcap.AcquireMongoLock(ctx, s.locks, "links:create", 0, 0)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	return lock, nil
+}
+
 func (s *Service) create(ctx context.Context, req []byte) ([]byte, error) {
 	inst, caller, err := callerInstance(ctx)
 	if err != nil {
@@ -318,23 +348,37 @@ func (s *Service) create(ctx context.Context, req []byte) ([]byte, error) {
 	if err := s.charge(ctx, caller); err != nil {
 		return nil, err
 	}
+	// Every failure after the charge refunds the unit, so a
+	// cap loser or a failed insert is never charged (round 3).
+	refund := func() { s.quota.Refund(ctx, "links", caller, 1) }
+	lock, err := s.acquireCapLock(ctx)
+	if err != nil {
+		refund()
+		return nil, err
+	}
+	defer lock.Release()
 	count, err := s.coll.CountDocuments(ctx, bson.M{"owner_instance": inst})
 	if err != nil {
+		refund()
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
 	if count >= s.cfg.MaxLinksPerOwner {
+		refund()
 		return nil, &core.CodedError{Code: "link_cap_exceeded", Status: 429}
 	}
 	used, err := s.diskEstimate(ctx)
 	if err != nil {
+		refund()
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
-	if err := diskcap.Check(used, linkRecordBytes); err != nil {
+	if err := diskcap.CheckCap(s.diskCap(), used, linkRecordBytes); err != nil {
+		refund()
 		return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
 	}
 	code := strings.TrimSpace(in.Code)
 	if code != "" {
 		if !codePattern.MatchString(code) || reservedCodes[strings.ToLower(code)] {
+			refund()
 			return nil, &core.CodedError{Code: "invalid_code", Status: 400}
 		}
 	}
@@ -344,6 +388,7 @@ func (s *Service) create(ctx context.Context, req []byte) ([]byte, error) {
 		if c == "" {
 			c, err = randomCode()
 			if err != nil {
+				refund()
 				return nil, err
 			}
 		}
@@ -355,18 +400,25 @@ func (s *Service) create(ctx context.Context, req []byte) ([]byte, error) {
 			exp := now.Add(time.Duration(in.ExpiresHours) * time.Hour)
 			doc.ExpiresAt = &exp
 		}
+		if lock.Lost() {
+			refund()
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
 		_, err = s.coll.InsertOne(ctx, doc)
 		if err == nil {
 			return json.Marshal(s.view(doc))
 		}
 		if mongo.IsDuplicateKeyError(err) {
 			if code != "" {
+				refund()
 				return nil, &core.CodedError{Code: "code_taken", Status: 409}
 			}
 			continue
 		}
+		refund()
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
+	refund()
 	return nil, &core.CodedError{Code: "code_taken", Status: 409}
 }
 
@@ -681,24 +733,56 @@ func (s *Service) abuseEnable(ctx context.Context, req []byte) ([]byte, error) {
 	return s.abuseSet(ctx, req, "active")
 }
 
-// statsRecordFits reports whether today's stats bucket may be
-// written under the disk estimate; an existing bucket always
-// fits. Over the cap the redirect still happens, only the
-// stats write is skipped.
-func (s *Service) statsRecordFits(ctx context.Context, code string, now time.Time) bool {
+// writeStatsBucket counts one aggregate click in today's
+// bucket. An existing bucket is incremented atomically with no
+// new space; a new bucket is created under the cap lock
+// (round 3) so the disk estimate check and the insert are
+// atomic and concurrent first clicks near the cap cannot both
+// write past it. Over the cap the redirect still happens, only
+// the stats write is skipped.
+func (s *Service) writeStatsBucket(ctx context.Context, code string, now time.Time) {
+	retention := s.cfg.StatsRetentionDays
+	if retention <= 0 {
+		retention = 90
+	}
 	day := now.Format("2006-01-02")
 	n, err := s.stats.CountDocuments(ctx, bson.M{"code": code, "day": day})
 	if err != nil {
-		return false
+		return
 	}
 	if n > 0 {
-		return true
+		_, _ = s.stats.UpdateOne(ctx,
+			bson.M{"code": code, "day": day},
+			bson.M{"$inc": bson.M{"clicks": 1}})
+		return
+	}
+	lock, err := s.acquireCapLock(ctx)
+	if err != nil {
+		return
+	}
+	defer lock.Release()
+	n, err = s.stats.CountDocuments(ctx, bson.M{"code": code, "day": day})
+	if err != nil {
+		return
+	}
+	if n > 0 {
+		_, _ = s.stats.UpdateOne(ctx,
+			bson.M{"code": code, "day": day},
+			bson.M{"$inc": bson.M{"clicks": 1}})
+		return
 	}
 	used, err := s.diskEstimate(ctx)
-	if err != nil {
-		return false
+	if err != nil || diskcap.CheckCap(s.diskCap(), used, statsRecordBytes) != nil {
+		return
 	}
-	return diskcap.Check(used, statsRecordBytes) == nil
+	if lock.Lost() {
+		return
+	}
+	_, _ = s.stats.UpdateOne(ctx,
+		bson.M{"code": code, "day": day},
+		bson.M{"$inc": bson.M{"clicks": 1},
+			"$setOnInsert": bson.M{"expires_at": now.AddDate(0, 0, retention)}},
+		options.UpdateOne().SetUpsert(true))
 }
 
 // RedirectHandler serves GET /r/<code>: the public short-link
@@ -736,17 +820,8 @@ func (s *Service) RedirectHandler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if s.stats != nil && s.statsRecordFits(ctx, code, now) {
-			retention := s.cfg.StatsRetentionDays
-			if retention <= 0 {
-				retention = 90
-			}
-			day := now.Format("2006-01-02")
-			_, _ = s.stats.UpdateOne(ctx,
-				bson.M{"code": code, "day": day},
-				bson.M{"$inc": bson.M{"clicks": 1},
-					"$setOnInsert": bson.M{"expires_at": now.AddDate(0, 0, retention)}},
-				options.UpdateOne().SetUpsert(true))
+		if s.stats != nil {
+			s.writeStatsBucket(ctx, code, now)
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, doc.Target, http.StatusFound)
