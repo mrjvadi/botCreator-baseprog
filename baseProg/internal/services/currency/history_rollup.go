@@ -16,6 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"baseprog/internal/core"
+	"baseprog/internal/platform/diskcap"
 )
 
 // Tiered retention for the price_history collection.
@@ -844,6 +845,12 @@ func (h *historyRoller) rollWindowFrom(ctx context.Context, rep *rollupReport, d
 		// 1. rollups first ...
 		for i := 0; i < len(toWrite); i += rollupWriteChunk {
 			j := min(i+rollupWriteChunk, len(toWrite))
+			// LAW-BASEPROG-DISK-01: a rollup write that would cross
+			// the cap is rejected before writing; originals stay
+			// untouched, exactly like a BulkWrite failure.
+			if err := diskcap.CheckMongoCached(ctx, h.coll.Database(), int64(j-i)*512); err != nil {
+				return false, fmt.Errorf("writing rollups (originals left untouched): %w", err)
+			}
 			res, err := h.coll.BulkWrite(ctx, toWrite[i:j], options.BulkWrite().SetOrdered(false))
 			if err != nil {
 				return false, fmt.Errorf("writing rollups (originals left untouched): %w", err)

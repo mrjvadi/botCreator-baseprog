@@ -2,8 +2,16 @@
 # only the dedicated external bus network (TLS NATS endpoint), never
 # another project's shared network. Creating that network and the
 # credentials on the real server is an explicit owner operation.
+# LAW-BASEPROG-DISK-01: bounded logs, identical to docker-compose.yml.
+x-logging: &diskcap-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   admin:
+    logging: *diskcap-logging
     networks: [default, bus]
     environment:
       NATS_URL: "${NATS_URL:?NATS_URL (tls://...) is required}"

@@ -10,6 +10,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"baseprog/internal/platform/diskcap"
 )
 
 type Store struct{ movies, changes, cursors *mongo.Collection }
@@ -31,6 +33,14 @@ func NewStore(ctx context.Context, db *mongo.Database) (*Store, error) {
 }
 
 func (s *Store) UpsertAll(ctx context.Context, movies map[int64]Movie) (map[int64]Movie, error) {
+	// LAW-BASEPROG-DISK-01: reject before writing past the cap.
+	var incoming int64
+	for _, m := range movies {
+		incoming += diskcap.EstimateBytes(m)
+	}
+	if err := diskcap.CheckMongoCached(ctx, s.movies.Database(), incoming); err != nil {
+		return nil, err
+	}
 	changed := make(map[int64]Movie, len(movies))
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, movie := range movies {
@@ -162,6 +172,9 @@ func (s *Store) RecordChanges(ctx context.Context, changed map[int64]Movie) erro
 		kind := "updated"
 		docs = append(docs, ChangeRecord{ID: fmt.Sprintf("%d:%d", id, now.UnixNano()), MovieID: id, Kind: kind, Movie: m.Summary(), CreatedAt: now})
 	}
+	if err := diskcap.CheckMongoCached(ctx, s.changes.Database(), int64(len(docs))*1024); err != nil {
+		return err
+	}
 	_, err := s.changes.InsertMany(ctx, docs)
 	if err != nil {
 		return fmt.Errorf("movies store: record changes: %w", err)
@@ -201,6 +214,9 @@ func (s *Store) Cursor(ctx context.Context) (time.Time, bool, error) {
 	return doc.At, true, nil
 }
 func (s *Store) SetCursor(ctx context.Context, at time.Time) error {
+	if err := diskcap.CheckMongoCached(ctx, s.cursors.Database(), 512); err != nil {
+		return err
+	}
 	_, err := s.cursors.UpdateOne(ctx, bson.M{"_id": "tmdb"}, bson.M{"$set": bson.M{"at": at.UTC()}}, options.UpdateOne().SetUpsert(true))
 	return err
 }

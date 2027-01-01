@@ -16,6 +16,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/elastic/go-elasticsearch/v8"
+
+	"baseprog/internal/platform/diskcap"
 )
 
 // Store is the MongoDB-backed joke catalog — jokes' equivalent of news's
@@ -51,6 +53,10 @@ func NewStore(ctx context.Context, coll *mongo.Collection, es *elasticsearch.Cli
 // FindOneAndReplace(...).Before pattern as news.Store.UpsertAll and
 // movies.Store.UpsertAll.
 func (s *Store) UpsertAll(ctx context.Context, jokes map[string]Joke) (map[string]Joke, error) {
+	// LAW-BASEPROG-DISK-01: reject before writing past the cap.
+	if err := diskcap.CheckMongoCached(ctx, s.coll.Database(), diskcap.EstimateMapBytes(jokes)); err != nil {
+		return nil, err
+	}
 	changed := make(map[string]Joke, len(jokes))
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, j := range jokes {

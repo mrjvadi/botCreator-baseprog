@@ -8,6 +8,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"baseprog/internal/platform/diskcap"
 )
 
 // Store is the MongoDB-backed Hafez corpus — fortune's equivalent of
@@ -36,6 +38,10 @@ func NewStore(ctx context.Context, coll *mongo.Collection) (*Store, error) {
 // same single-round-trip pattern news/movies use to avoid a separate
 // read-compare-write race window.
 func (s *Store) UpsertAll(ctx context.Context, items map[string]Fortune) (map[string]Fortune, error) {
+	// LAW-BASEPROG-DISK-01: reject before writing past the cap.
+	if err := diskcap.CheckMongoCached(ctx, s.coll.Database(), diskcap.EstimateMapBytes(items)); err != nil {
+		return nil, err
+	}
 	changed := make(map[string]Fortune, len(items))
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, f := range items {

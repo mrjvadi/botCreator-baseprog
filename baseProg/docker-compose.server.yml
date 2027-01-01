@@ -10,8 +10,23 @@
 # and proven, publication on the shared bus/network stays closed.
 # Elasticsearch is deliberately never started on this server (RAM);
 # jokes search degrades gracefully without it.
+#
+# LAW-BASEPROG-DISK-01 disk settings live here too, identical to
+# docker-compose.yml and to the server override
+# /opt/baseprog/compose.disk-cap.yml: bounded logs on every service,
+# bounded Mongo diagnostic data, and the Dragonfly command carries
+# BOTH --requirepass and --maxmemory. A compose `command:` replaces
+# the whole command, so an override with only --maxmemory silently
+# drops authentication (round 2 regression); never split them.
+x-logging: &diskcap-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
+    logging: *diskcap-logging
     networks: [edge, infra, bus]
     environment:
       NATS_URL: "${NATS_URL:?NATS_URL (tls://...) is required}"
@@ -19,11 +34,26 @@ services:
       BASEPROG_BUS_TLS_CA_FILE: "/run/bus-identities/ca.pem"
       REDIS_URL: "redis://:${DRAGONFLY_PASSWORD:?DRAGONFLY_PASSWORD is required}@dragonfly:6379/0"
       MONGO_URL: "mongodb://baseprog-app:${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}@mongo:27017/baseprog?authSource=baseprog"
+      NEWS_MEDIA_RETENTION_DAYS: "7"
     volumes:
       - ${BASEPROG_BUS_IDENTITY_DIR_HOST:?BASEPROG_BUS_IDENTITY_DIR_HOST is required}:/run/bus-identities:ro
     depends_on:
       - dragonfly
       - mongo
+
+  dragonfly:
+    logging: *diskcap-logging
+    command: ["--requirepass", "${DRAGONFLY_PASSWORD:?DRAGONFLY_PASSWORD is required}", "--maxmemory", "256mb"]
+
+  mongo:
+    logging: *diskcap-logging
+    command: ["--setParameter", "diagnosticDataCollectionDirectorySizeMB=50"]
+
+  nats:
+    logging: *diskcap-logging
+
+  elasticsearch:
+    logging: *diskcap-logging
 
 networks:
   bus:

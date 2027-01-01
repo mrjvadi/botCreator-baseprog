@@ -65,8 +65,9 @@ func (m Meta) EffectiveOwner() string {
 // raw listener and chart (injected by main); there is no second
 // store over the same directory.
 type Store struct {
-	dir   string
-	quota int64
+	dir     string
+	quota   int64
+	diskCap int64 // LAW-BASEPROG-DISK-01 service cap; tests shrink it
 
 	// mu guards only the small in-memory state (quota, in-flight
 	// reservations, source index). It is never held across a file
@@ -83,7 +84,7 @@ func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("cdn: create storage dir: %w", err)
 	}
-	s := &Store{dir: dir, quota: DefaultOwnerQuotaBytes, index: map[string]Meta{}, reserved: map[string]int64{}}
+	s := &Store{dir: dir, quota: DefaultOwnerQuotaBytes, diskCap: diskcap.CapBytes, index: map[string]Meta{}, reserved: map[string]int64{}}
 	if n, err := s.SweepOrphans(time.Hour); err != nil {
 		log.Printf("cdn: orphan sweep: %v", err)
 	} else if n > 0 {
@@ -187,14 +188,28 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 	if owner == "" {
 		owner = PlatformOwner
 	}
-	// Reserve quota up front when the size is known; the copy
-	// itself runs with no store lock held.
+	// Reserve up front, before any byte lands on disk; the copy
+	// itself runs with no store lock held. A known size reserves
+	// exactly itself. An unknown size reserves a capped allowance
+	// (the smaller of the owner's remaining quota and the service
+	// disk cap's remaining bytes, counting every other in-flight
+	// reservation) and the copy is limited to that allowance, so a
+	// crossing stream is rejected before writing past the cap,
+	// never copied first and deleted after (LAW-BASEPROG-DISK-01).
 	reserved := int64(0)
+	allowance := knownSize
 	if knownSize >= 0 {
 		if err := s.reserveQuota(owner, knownSize); err != nil {
 			return Meta{}, err
 		}
 		reserved = knownSize
+	} else {
+		allow, err := s.reserveAllowance(owner)
+		if err != nil {
+			return Meta{}, err
+		}
+		allowance = allow
+		reserved = allow
 	}
 	release := func() {
 		if reserved > 0 {
@@ -221,13 +236,20 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 	if err != nil {
 		return Meta{}, fmt.Errorf("cdn: create file: %w", err)
 	}
-	// An unknown-size stream is capped at the owner quota while
-	// copying: one file can never grow past the whole quota.
+	// The copy never writes past the reserved allowance: an
+	// unknown-size stream is limited to it and one probe byte
+	// detects overflow without writing it.
 	copyFrom := r
 	if knownSize < 0 {
-		copyFrom = io.LimitReader(r, s.Quota()+1)
+		copyFrom = io.LimitReader(r, allowance)
 	}
 	size, copyErr := io.Copy(f, copyFrom)
+	if copyErr == nil && knownSize < 0 && size == allowance {
+		var probe [1]byte
+		if n, _ := r.Read(probe[:]); n > 0 {
+			copyErr = fmt.Errorf("%w: stream exceeds reserved allowance %d (owner quota or disk cap)", ErrQuotaExceeded, allowance)
+		}
+	}
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil {
 		os.Remove(dataPath)
@@ -236,17 +258,20 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 		}
 		return Meta{}, fmt.Errorf("cdn: write file: %w", closeErr)
 	}
-	if size != reserved {
-		// Unknown size (or a short/long known stream): claim the
-		// difference atomically before publishing, so concurrent
-		// uploads cannot jointly overshoot the quota.
-		if size > reserved {
-			if err := s.reserveQuota(owner, size-reserved); err != nil {
-				os.Remove(dataPath)
-				return Meta{}, err
-			}
-			reserved = size
+	if size > reserved {
+		// A known-size stream that grew past its declared size:
+		// claim the difference atomically before publishing, so
+		// concurrent uploads cannot jointly overshoot.
+		if err := s.reserveQuota(owner, size-reserved); err != nil {
+			os.Remove(dataPath)
+			return Meta{}, err
 		}
+		reserved = size
+	} else if size < reserved {
+		// Release the unused part of the allowance; the file's
+		// own bytes stay reserved until publish.
+		s.releaseQuota(owner, reserved-size)
+		reserved = size
 	}
 	meta := Meta{ID: id, Filename: filename, ContentType: contentType, Size: size,
 		SourceURL: sourceURL, Owner: owner, UploadedAt: time.Now().UTC()}
@@ -271,37 +296,102 @@ func (s *Store) saveReader(r io.Reader, knownSize int64, filename, contentType, 
 	return meta, nil
 }
 
+// scanUsage measures, in one walk, the owner's stored bytes (meta
+// Size) and the store's real disk bytes: every regular file under
+// dir, so data files, meta sidecars, audit.log and files without
+// meta (orphans, in-flight copies) all count toward the service
+// disk cap (LAW-BASEPROG-DISK-01 round 2).
+func (s *Store) scanUsage(owner string) (ownerUsed, diskUsed int64, err error) {
+	err = filepath.WalkDir(s.dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		diskUsed += info.Size()
+		if filepath.Ext(d.Name()) == ".json" && filepath.Dir(path) != s.dir {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return nil // vanishing sidecar; its bytes already counted
+			}
+			var m Meta
+			if json.Unmarshal(b, &m) == nil && m.EffectiveOwner() == owner {
+				ownerUsed += m.Size
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("cdn: measure storage dir: %w", err)
+	}
+	return ownerUsed, diskUsed, nil
+}
+
+// DiskUsageReport is the cdn service disk report from the same real
+// measurement the guard enforces (all files plus in-flight
+// reservations); the periodic reporter logs it and WarnIfNeeded
+// fires at 80 percent.
+func (s *Store) DiskUsageReport() (diskcap.Report, error) {
+	_, diskUsed, err := s.scanUsage("")
+	if err != nil {
+		return diskcap.Report{}, err
+	}
+	s.mu.Lock()
+	var reserved int64
+	for _, n := range s.reserved {
+		reserved += n
+	}
+	s.mu.Unlock()
+	return diskcap.ReportFor("cdn", diskUsed+reserved), nil
+}
+
 // reserveQuota atomically claims add bytes of owner's quota against
-// stored bytes plus other in-flight reservations. The directory
-// scan runs outside mu; a generation counter bumped on every
-// publish/delete makes the scan+claim pair atomic in effect: if
-// anything was published or deleted while scanning, the scan is
-// redone instead of claiming against stale used bytes.
+// stored bytes plus other in-flight reservations, and of the whole
+// service disk cap against real disk bytes plus EVERY owner's
+// in-flight reservations, so two owners reserving at once cannot
+// jointly cross the cap. The directory scan runs outside mu; a
+// generation counter bumped on every publish/delete/release makes
+// the scan+claim pair atomic in effect: if anything changed while
+// scanning, the scan is redone instead of claiming against stale
+// used bytes. In-flight copy bytes counted in the scan and in
+// reservations double-count briefly, which is conservative.
 func (s *Store) reserveQuota(owner string, add int64) error {
 	if add < 0 {
 		return fmt.Errorf("cdn: negative reservation")
 	}
+	_, err := s.reserve(owner, add, false)
+	return err
+}
+
+// reserveAllowance claims the largest allowance an unknown-size
+// stream may write: the smaller of the owner's remaining quota and
+// the disk cap's remaining bytes. Zero remaining is a rejection
+// before any byte is written.
+func (s *Store) reserveAllowance(owner string) (int64, error) {
+	return s.reserve(owner, 0, true)
+}
+
+func (s *Store) reserve(owner string, add int64, allowance bool) (int64, error) {
 	for {
 		s.mu.Lock()
 		gen := s.gen
 		s.mu.Unlock()
-		files, err := s.scanFiles()
+		used, diskUsed, err := s.scanUsage(owner)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		var used, totalUsed int64
-		for _, m := range files {
-			totalUsed += m.Size
-			if m.EffectiveOwner() == owner {
-				used += m.Size
-			}
-		}
-		// LAW-BASEPROG-DISK-01: the whole cdn store stays under the
-		// 2 GB per-service disk cap; a write crossing it is rejected
-		// before the file becomes visible.
-		if err := diskcap.Check(totalUsed, add); err != nil {
-			return err
-		}
+		diskcap.WarnIfNeeded("cdn", diskUsed)
 		s.mu.Lock()
 		if s.gen != gen {
 			s.mu.Unlock()
@@ -310,15 +400,44 @@ func (s *Store) reserveQuota(owner string, add int64) error {
 		if s.reserved == nil {
 			s.reserved = map[string]int64{}
 		}
-		if used+s.reserved[owner]+add > s.quota {
-			held := used + s.reserved[owner]
-			quota := s.quota
-			s.mu.Unlock()
-			return fmt.Errorf("%w: owner %q uses %d of %d bytes", ErrQuotaExceeded, owner, held, quota)
+		var totalReserved int64
+		for _, n := range s.reserved {
+			totalReserved += n
 		}
-		s.reserved[owner] += add
+		claim := add
+		if allowance {
+			claim = s.quota - used - s.reserved[owner]
+			if diskLeft := s.diskCap - diskUsed - totalReserved; diskLeft < claim {
+				claim = diskLeft
+			}
+			if claim <= 0 {
+				held := used + s.reserved[owner]
+				quota := s.quota
+				s.mu.Unlock()
+				if diskUsed+totalReserved >= s.diskCap {
+					return 0, fmt.Errorf("%w: service=cdn used=%d incoming=1 cap=%d", diskcap.ErrCapExceeded, diskUsed+totalReserved, s.diskCap)
+				}
+				return 0, fmt.Errorf("%w: owner %q uses %d of %d bytes", ErrQuotaExceeded, owner, held, quota)
+			}
+		} else {
+			// LAW-BASEPROG-DISK-01: real disk bytes plus every
+			// in-flight reservation plus this claim stay under
+			// the cap, checked under mu so concurrent claims
+			// serialize.
+			if err := diskcap.CheckCap(s.diskCap, diskUsed+totalReserved, claim); err != nil {
+				s.mu.Unlock()
+				return 0, err
+			}
+			if used+s.reserved[owner]+claim > s.quota {
+				held := used + s.reserved[owner]
+				quota := s.quota
+				s.mu.Unlock()
+				return 0, fmt.Errorf("%w: owner %q uses %d of %d bytes", ErrQuotaExceeded, owner, held, quota)
+			}
+		}
+		s.reserved[owner] += claim
 		s.mu.Unlock()
-		return nil
+		return claim, nil
 	}
 }
 

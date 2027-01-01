@@ -9,6 +9,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"baseprog/internal/platform/diskcap"
 )
 
 // Store is the MongoDB-backed entry cache — one document per
@@ -35,6 +37,10 @@ func NewStore(ctx context.Context, coll *mongo.Collection) (*Store, error) {
 // revision bump or re-fetch with identical content is not reported as
 // changed, so events.dictionary.updated only fires on real edits.
 func (s *Store) UpsertAll(ctx context.Context, entries map[string]Entry) (map[string]Entry, error) {
+	// LAW-BASEPROG-DISK-01: reject before writing past the cap.
+	if err := diskcap.CheckMongoCached(ctx, s.coll.Database(), diskcap.EstimateMapBytes(entries)); err != nil {
+		return nil, err
+	}
 	changed := make(map[string]Entry, len(entries))
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, e := range entries {

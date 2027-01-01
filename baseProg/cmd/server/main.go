@@ -27,6 +27,7 @@ import (
 	"baseprog/internal/platform/apikeys"
 	"baseprog/internal/platform/busid"
 	"baseprog/internal/platform/config"
+	"baseprog/internal/platform/diskcap"
 	"baseprog/internal/platform/traffic"
 	"baseprog/internal/services/cdn"
 	"baseprog/internal/services/currency"
@@ -143,6 +144,41 @@ func main() {
 	if err != nil {
 		log.Fatalf("cdn: %v", err)
 	}
+	// LAW-BASEPROG-DISK-01 usage reporting: every service's real
+	// measured disk use is logged at startup and every 5 minutes
+	// from the same measurement the guard enforces; at or above
+	// 80 percent of the 2 GB cap the line is a WARNING. Mongo at
+	// 97 percent therefore warns in the system log, not only in a
+	// human report.
+	go func() {
+		reportDisk := func() {
+			if mongoDB != nil {
+				rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				if rep, err := diskcap.MongoReport(rctx, mongoDB); err != nil {
+					log.Printf("diskcap: usage service=mongo measure failed: %v", err)
+				} else {
+					rep.Log()
+				}
+				cancel()
+			}
+			if rep, err := cdnStore.DiskUsageReport(); err != nil {
+				log.Printf("diskcap: usage service=cdn measure failed: %v", err)
+			} else {
+				rep.Log()
+			}
+		}
+		reportDisk()
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				reportDisk()
+			}
+		}
+	}()
 	if cfg.Services.CDN.OwnerQuotaMB > 0 {
 		cdnStore.SetQuota(int64(cfg.Services.CDN.OwnerQuotaMB) << 20)
 	}

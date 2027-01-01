@@ -10,6 +10,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"strings"
 	"time"
+
+	"baseprog/internal/platform/diskcap"
 )
 
 type Store struct{ releases, recordings, artists, changes, cursors *mongo.Collection }
@@ -28,6 +30,10 @@ func NewStore(ctx context.Context, db *mongo.Database) (*Store, error) {
 	return s, nil
 }
 func upsert[T any](ctx context.Context, coll *mongo.Collection, items map[string]T, equal func(T, T) bool) (map[string]T, error) {
+	// LAW-BASEPROG-DISK-01: reject before writing past the cap.
+	if err := diskcap.CheckMongoCached(ctx, coll.Database(), diskcap.EstimateMapBytes(items)); err != nil {
+		return nil, err
+	}
 	changed := make(map[string]T)
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, item := range items {
@@ -178,6 +184,9 @@ func (s *Store) RecordChanges(ctx context.Context, items map[string]Release) err
 	for id, item := range items {
 		docs = append(docs, Change{ID: id + ":" + fmt.Sprint(now.UnixNano()), Kind: "updated", Release: item.Summary(), CreatedAt: now})
 	}
+	if err := diskcap.CheckMongoCached(ctx, s.changes.Database(), int64(len(docs))*1024); err != nil {
+		return err
+	}
 	_, err := s.changes.InsertMany(ctx, docs)
 	return err
 }
@@ -208,6 +217,9 @@ func (s *Store) Cursor(ctx context.Context) (time.Time, bool, error) {
 	return d.At, err == nil, err
 }
 func (s *Store) SetCursor(ctx context.Context, at time.Time) error {
+	if err := diskcap.CheckMongoCached(ctx, s.cursors.Database(), 512); err != nil {
+		return err
+	}
 	_, err := s.cursors.UpdateOne(ctx, bson.M{"_id": "musicbrainz"}, bson.M{"$set": bson.M{"at": at.UTC()}}, options.UpdateOne().SetUpsert(true))
 	return err
 }
