@@ -56,8 +56,23 @@ type botAPISender struct {
 
 func (s *botAPISender) Mode() string { return "botapi" }
 func (s *botAPISender) Send(ctx context.Context, token, chatID, text, parseMode string) error {
+	// Central host gate re-checked at send time: the sealed
+	// consumer token never goes to an arbitrary host.
+	if !telegramapi.ValidBaseURL(s.baseURL) {
+		return &telegramapi.APIError{Status: 0, Description: "bot api base url refused by host gate"}
+	}
 	client := &telegramapi.Client{BaseURL: s.baseURL, Token: token, HTTP: s.http}
 	return client.SendToChat(ctx, chatID, text, parseMode)
+}
+
+// refusedSender is built when the configured Bot API base fails
+// the central host gate: construction succeeds for status
+// reporting but every send fails closed without any network use.
+type refusedSender struct{}
+
+func (refusedSender) Mode() string { return "botapi" }
+func (refusedSender) Send(ctx context.Context, token, chatID, text, parseMode string) error {
+	return &telegramapi.APIError{Status: 0, Description: "bot api base url refused by host gate"}
 }
 
 // FakeSender is the explicit local simulator: it records sends in
@@ -114,6 +129,9 @@ type botDoc struct {
 	OwnerInstance string    `bson:"owner_instance"`
 	SealedToken   []byte    `bson:"sealed_token"`
 	CreatedAt     time.Time `bson:"created_at"`
+	// RetryUntil is the bot-wide retry_after horizon: while it
+	// is in the future no chat of this bot is sent to.
+	RetryUntil time.Time `bson:"retry_until,omitempty"`
 }
 
 type jobDoc struct {
@@ -140,6 +158,8 @@ type jobDoc struct {
 }
 
 const jobRecordBytes = 2048
+const botRecordBytes = 512
+const blockedRecordBytes = 256
 const maxJobAttempts = 5
 
 var botTokenPattern = regexp.MustCompile(`^[0-9]{5,16}:[A-Za-z0-9_-]{30,}$`)
@@ -162,6 +182,12 @@ func loadSealingKey(envName string) []byte {
 }
 
 func newQueue(cfg Config) *queue {
+	if cfg.MaxBotsPerOwner <= 0 {
+		cfg.MaxBotsPerOwner = 100
+	}
+	if cfg.MaxQueuePerOwner <= 0 {
+		cfg.MaxQueuePerOwner = 10000
+	}
 	q := &queue{
 		cfg: cfg, quota: unitquota.New(cfg.Redis), redis: cfg.Redis,
 		now: time.Now, lastChat: map[string]time.Time{}, lastGrp: map[string][]time.Time{},
@@ -180,7 +206,11 @@ func newQueue(cfg Config) *queue {
 		if timeout <= 0 {
 			timeout = 15 * time.Second
 		}
-		q.sender = &botAPISender{baseURL: base, http: &http.Client{Timeout: timeout}}
+		if telegramapi.ValidBaseURL(base) {
+			q.sender = &botAPISender{baseURL: base, http: &http.Client{Timeout: timeout}}
+		} else {
+			q.sender = refusedSender{}
+		}
 	}
 	if cfg.Mongo != nil {
 		q.bots = cfg.Mongo.Collection("telegram_bots")
@@ -269,6 +299,28 @@ func randomID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// diskEstimate counts every retained record of the queue
+// against the 2 GB service disk cap: all jobs including
+// terminal ones kept for retention, bot records and
+// blocked-chat records (round 2).
+func (q *queue) diskEstimate(ctx context.Context) (int64, error) {
+	var used int64
+	for _, c := range []struct {
+		coll  *mongo.Collection
+		bytes int64
+	}{{q.jobs, jobRecordBytes}, {q.bots, botRecordBytes}, {q.blocked, blockedRecordBytes}} {
+		if c.coll == nil {
+			continue
+		}
+		n, err := c.coll.CountDocuments(ctx, bson.M{})
+		if err != nil {
+			return 0, err
+		}
+		used += n * c.bytes
+	}
+	return used, nil
+}
+
 // botRegister stores one consumer bot token sealed. The token is
 // write-only: the response carries only the bot_id.
 func (q *queue) botRegister(ctx context.Context, req []byte) ([]byte, error) {
@@ -291,19 +343,36 @@ func (q *queue) botRegister(ctx context.Context, req []byte) ([]byte, error) {
 	if len(q.sealKey) != 32 {
 		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
 	}
+	botCount, err := q.bots.CountDocuments(ctx, bson.M{"owner_instance": inst})
+	if err != nil {
+		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	if botCount >= q.cfg.MaxBotsPerOwner {
+		return nil, &core.CodedError{Code: "bot_cap_exceeded", Status: 429}
+	}
+	used, err := q.diskEstimate(ctx)
+	if err != nil {
+		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+	}
+	if err := diskcap.Check(used, botRecordBytes); err != nil {
+		return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
+	}
 	if _, err := q.quota.Reserve(ctx, "telegram", caller, 1, q.cfg.DailyUnitCap); err != nil {
 		return nil, unitquota.Coded(err)
 	}
 	sealed, err := q.seal([]byte(in.BotToken))
 	if err != nil {
+		q.quota.Refund(ctx, "telegram", caller, 1)
 		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
 	}
 	id, err := randomID()
 	if err != nil {
+		q.quota.Refund(ctx, "telegram", caller, 1)
 		return nil, err
 	}
 	doc := botDoc{BotID: id, OwnerInstance: inst, SealedToken: sealed, CreatedAt: q.now().UTC()}
 	if _, err := q.bots.InsertOne(ctx, doc); err != nil {
+		q.quota.Refund(ctx, "telegram", caller, 1)
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
 	return json.Marshal(map[string]any{"bot_id": id, "sender_mode": q.sender.Mode()})
@@ -405,6 +474,37 @@ func (q *queue) reserveStars(ctx context.Context, inst string, milli int64) erro
 	return nil
 }
 
+var starRefundScript = redis.NewScript(`
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local next = cur - tonumber(ARGV[1])
+if next < 0 then next = 0 end
+redis.call('SET', KEYS[1], next, 'KEEPTTL')
+return next
+`)
+
+// refundStars returns a star charge whose job did not happen.
+func (q *queue) refundStars(ctx context.Context, inst string, milli int64) {
+	if milli <= 0 || q.redis == nil {
+		return
+	}
+	day := q.now().UTC().Format("2006-01-02")
+	sum := sha256.Sum256([]byte(inst))
+	key := "telegram:stars:" + hex.EncodeToString(sum[:]) + ":" + day
+	_ = starRefundScript.Run(ctx, q.redis, []string{key}, milli).Err()
+}
+
+// starsUsed reads today's star charge (usage and tests).
+func (q *queue) starsUsed(ctx context.Context, inst string) int64 {
+	if q.redis == nil {
+		return 0
+	}
+	day := q.now().UTC().Format("2006-01-02")
+	sum := sha256.Sum256([]byte(inst))
+	key := "telegram:stars:" + hex.EncodeToString(sum[:]) + ":" + day
+	v, _ := q.redis.Get(ctx, key).Int64()
+	return v
+}
+
 func (q *queue) send(ctx context.Context, req []byte) ([]byte, error) {
 	inst, caller, err := callerInstance(ctx)
 	if err != nil {
@@ -445,104 +545,146 @@ func (q *queue) send(ctx context.Context, req []byte) ([]byte, error) {
 	if len(q.sealKey) != 32 {
 		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
 	}
-	// Idempotent replay returns the first job, charged once.
-	var existing jobDoc
-	err = q.jobs.FindOne(ctx, bson.M{
-		"owner_instance": inst, "idempotency_key": in.IdempotencyKey,
-	}).Decode(&existing)
-	if err == nil {
-		return json.Marshal(jobView(existing, true))
-	}
-	if err != mongo.ErrNoDocuments {
-		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-	}
-	// Bot must belong to this credential instance.
-	var bot botDoc
-	err = q.bots.FindOne(ctx, bson.M{"bot_id": in.BotID, "owner_instance": inst}).Decode(&bot)
-	if err == mongo.ErrNoDocuments {
-		return nil, core.ErrNotFound
-	}
-	if err != nil {
-		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-	}
-	// Blocked chat removal: a chat that blocked this bot is not
-	// queued again.
-	if q.blocked != nil {
-		n, err := q.blocked.CountDocuments(ctx, bson.M{"bot_id": in.BotID, "chat_id": in.ChatID})
-		if err != nil {
-			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-		}
-		if n > 0 {
-			return nil, &core.CodedError{Code: "chat_blocked", Status: 409}
-		}
-	}
-	queued, err := q.jobs.CountDocuments(ctx, bson.M{
-		"owner_instance": inst, "status": bson.M{"$in": bson.A{"queued", "sending"}},
-	})
-	if err != nil {
-		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-	}
-	if queued >= q.cfg.MaxQueuePerOwner {
-		return nil, &core.CodedError{Code: "queue_cap_exceeded", Status: 429}
-	}
-	totalQueued, err := q.jobs.CountDocuments(ctx, bson.M{
-		"status": bson.M{"$in": bson.A{"queued", "sending"}},
-	})
-	if err != nil {
-		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
-	}
-	if err := diskcap.Check(totalQueued*jobRecordBytes, jobRecordBytes); err != nil {
-		return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
-	}
-	if _, err := q.quota.Reserve(ctx, "telegram", caller, 1, q.cfg.DailyUnitCap); err != nil {
-		return nil, unitquota.Coded(err)
-	}
-	var starMilli int64
-	if in.PaidBroadcast {
-		starMilli = 100 // 0.1 star per paid broadcast message
-		if err := q.reserveStars(ctx, inst, starMilli); err != nil {
-			return nil, err
-		}
-	}
+	// Idempotency claim before any charge (round 2): the first
+	// sender inserts a claiming job under the unique
+	// owner+idempotency_key index and only that winner charges
+	// the daily unit quota and stars, then flips the claim to
+	// queued. Concurrent and later replays wait for the claim
+	// and return the same job with no second charge and no cap
+	// error. A claim whose charge fails is deleted, so a waiter
+	// can become the next claimant and meet the same cap itself.
 	sealed, err := q.seal([]byte(in.Text))
 	if err != nil {
 		return nil, &core.CodedError{Code: "sealing_key_unavailable", Status: 503}
 	}
-	id, err := randomID()
-	if err != nil {
-		return nil, err
+	var starMilli int64
+	if in.PaidBroadcast {
+		starMilli = 100 // 0.1 star per paid broadcast message
 	}
-	now := q.now().UTC()
 	retention := q.cfg.JobRetentionDays
 	if retention <= 0 {
 		retention = 7
 	}
-	doc := jobDoc{
-		JobID: id, OwnerInstance: inst, BotID: in.BotID, ChatID: in.ChatID,
-		ChatKind: in.ChatKind, Priority: prio, PriorityName: in.Priority,
-		SealedText: sealed, ParseMode: in.ParseMode, Status: "queued",
-		IdempotencyKey: in.IdempotencyKey, PaidBroadcast: in.PaidBroadcast,
-		StarMilli: starMilli, NextAt: now, CreatedAt: now, UpdatedAt: now,
-		ExpiresAt: now.AddDate(0, 0, retention),
-	}
-	if _, err := q.jobs.InsertOne(ctx, doc); err != nil {
-		if mongo.IsDuplicateKeyError(err) {
-			// Concurrent replay won the insert; return its job.
-			var winner jobDoc
-			if q.jobs.FindOne(ctx, bson.M{
-				"owner_instance": inst, "idempotency_key": in.IdempotencyKey,
-			}).Decode(&winner) == nil {
-				return json.Marshal(jobView(winner, true))
+	for claimAttempt := 0; claimAttempt < 100; claimAttempt++ {
+		var existing jobDoc
+		err = q.jobs.FindOne(ctx, bson.M{
+			"owner_instance": inst, "idempotency_key": in.IdempotencyKey,
+		}).Decode(&existing)
+		if err == nil {
+			if existing.Status != "claiming" {
+				return json.Marshal(jobView(existing, true))
+			}
+			if !existing.LeaseUntil.After(q.now().UTC()) {
+				// Stale claim from a crashed winner: take over.
+				_, _ = q.jobs.DeleteOne(ctx, bson.M{
+					"job_id": existing.JobID, "status": "claiming",
+					"lease_until": bson.M{"$lte": q.now().UTC()},
+				})
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(15 * time.Millisecond):
+			}
+			continue
+		}
+		if err != mongo.ErrNoDocuments {
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
+		// Bot must belong to this credential instance.
+		var bot botDoc
+		err = q.bots.FindOne(ctx, bson.M{"bot_id": in.BotID, "owner_instance": inst}).Decode(&bot)
+		if err == mongo.ErrNoDocuments {
+			return nil, core.ErrNotFound
+		}
+		if err != nil {
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
+		// Blocked chat removal: a chat that blocked this bot is
+		// not queued again.
+		if q.blocked != nil {
+			n, err := q.blocked.CountDocuments(ctx, bson.M{"bot_id": in.BotID, "chat_id": in.ChatID})
+			if err != nil {
+				return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+			}
+			if n > 0 {
+				return nil, &core.CodedError{Code: "chat_blocked", Status: 409}
 			}
 		}
-		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		queued, err := q.jobs.CountDocuments(ctx, bson.M{
+			"owner_instance": inst,
+			"status":         bson.M{"$in": bson.A{"claiming", "queued", "sending"}},
+		})
+		if err != nil {
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
+		if queued >= q.cfg.MaxQueuePerOwner {
+			return nil, &core.CodedError{Code: "queue_cap_exceeded", Status: 429}
+		}
+		used, err := q.diskEstimate(ctx)
+		if err != nil {
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
+		if err := diskcap.Check(used, jobRecordBytes); err != nil {
+			return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
+		}
+		id, err := randomID()
+		if err != nil {
+			return nil, err
+		}
+		now := q.now().UTC()
+		doc := jobDoc{
+			JobID: id, OwnerInstance: inst, BotID: in.BotID, ChatID: in.ChatID,
+			ChatKind: in.ChatKind, Priority: prio, PriorityName: in.Priority,
+			SealedText: sealed, ParseMode: in.ParseMode, Status: "claiming",
+			IdempotencyKey: in.IdempotencyKey, PaidBroadcast: in.PaidBroadcast,
+			StarMilli: starMilli, NextAt: now, LeaseUntil: now.Add(30 * time.Second),
+			CreatedAt: now, UpdatedAt: now,
+			ExpiresAt: now.AddDate(0, 0, retention),
+		}
+		if _, err := q.jobs.InsertOne(ctx, doc); err != nil {
+			if mongo.IsDuplicateKeyError(err) {
+				continue // lost the claim race; wait for the winner
+			}
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
+		// Winner only: charge unit quota, then stars. Any
+		// failure releases the claim and refunds what was taken.
+		release := func() {
+			_, _ = q.jobs.DeleteOne(ctx, bson.M{"job_id": id, "status": "claiming"})
+		}
+		if _, err := q.quota.Reserve(ctx, "telegram", caller, 1, q.cfg.DailyUnitCap); err != nil {
+			release()
+			return nil, unitquota.Coded(err)
+		}
+		if err := q.reserveStars(ctx, inst, starMilli); err != nil {
+			q.quota.Refund(ctx, "telegram", caller, 1)
+			release()
+			return nil, err
+		}
+		res, err := q.jobs.UpdateOne(ctx,
+			bson.M{"job_id": id, "status": "claiming"},
+			bson.M{"$set": bson.M{"status": "queued", "updated_at": q.now().UTC()}})
+		if err != nil || res.MatchedCount == 0 {
+			q.refundStars(ctx, inst, starMilli)
+			q.quota.Refund(ctx, "telegram", caller, 1)
+			release()
+			return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
+		}
+		doc.Status = "queued"
+		return json.Marshal(jobView(doc, false))
 	}
-	return json.Marshal(jobView(doc, false))
+	return nil, &core.CodedError{Code: "idempotency_in_progress", Status: 503}
 }
 
 func jobView(doc jobDoc, replay bool) map[string]any {
+	status := doc.Status
+	if status == "claiming" {
+		status = "queued" // internal claim state is not a contract status
+	}
 	return map[string]any{
-		"job_id": doc.JobID, "status": doc.Status, "priority": doc.PriorityName,
+		"job_id": doc.JobID, "status": status, "priority": doc.PriorityName,
 		"chat_id": doc.ChatID, "attempts": doc.Attempts, "replay": replay,
 		"created_at": doc.CreatedAt.Format(time.RFC3339),
 	}
@@ -632,7 +774,7 @@ func (q *queue) usage(ctx context.Context, req []byte) ([]byte, error) {
 	var queued, sentToday int64
 	if q.jobs != nil {
 		queued, _ = q.jobs.CountDocuments(ctx, bson.M{
-			"owner_instance": inst, "status": bson.M{"$in": bson.A{"queued", "sending"}},
+			"owner_instance": inst, "status": bson.M{"$in": bson.A{"claiming", "queued", "sending"}},
 		})
 		dayStart := q.now().UTC().Truncate(24 * time.Hour)
 		sentToday, _ = q.jobs.CountDocuments(ctx, bson.M{
@@ -642,8 +784,9 @@ func (q *queue) usage(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"daily_units_used": used, "daily_unit_cap": q.cfg.DailyUnitCap,
 		"queued": queued, "sent_today": sentToday,
-		"daily_star_cap_milli": q.cfg.DailyStarCapMilli,
-		"sender_mode":          q.sender.Mode(),
+		"daily_star_cap_milli":   q.cfg.DailyStarCapMilli,
+		"daily_stars_used_milli": q.starsUsed(ctx, inst),
+		"sender_mode":            q.sender.Mode(),
 	})
 }
 
@@ -708,6 +851,11 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	now := q.now().UTC()
+	// Expired idempotency claims from a crashed winner are
+	// removed so the key can be claimed again.
+	_, _ = q.jobs.DeleteMany(ctx, bson.M{
+		"status": "claiming", "lease_until": bson.M{"$lte": now},
+	})
 	var doc jobDoc
 	err := q.jobs.FindOneAndUpdate(ctx,
 		bson.M{"status": "queued", "next_at": bson.M{"$lte": now}},
@@ -723,7 +871,6 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	doc.Attempts++
 	finish := func(status, lastErr string, nextAt time.Time) {
 		set := bson.M{"status": status, "updated_at": q.now().UTC(), "last_error": lastErr}
 		if status == "queued" {
@@ -738,6 +885,28 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 		finish("failed", "bot_not_found", now)
 		return true, nil
 	}
+	if bot.RetryUntil.After(now) {
+		// Bot-wide retry_after: no chat of this bot sends until
+		// the horizon. A short horizon is waited out in place
+		// (like pacing); a long one requeues the job at the
+		// horizon without burning this attempt, so other bots
+		// are not blocked behind it.
+		if wait := time.Until(bot.RetryUntil); wait <= 2*time.Second {
+			select {
+			case <-ctx.Done():
+				_, _ = q.jobs.UpdateOne(ctx, bson.M{"job_id": doc.JobID},
+					bson.M{"$set": bson.M{"status": "queued", "next_at": bot.RetryUntil,
+						"attempts": doc.Attempts - 1, "updated_at": q.now().UTC()}})
+				return true, ctx.Err()
+			case <-time.After(wait):
+			}
+		} else {
+			_, _ = q.jobs.UpdateOne(ctx, bson.M{"job_id": doc.JobID},
+				bson.M{"$set": bson.M{"status": "queued", "next_at": bot.RetryUntil,
+					"attempts": doc.Attempts - 1, "updated_at": q.now().UTC()}})
+			return true, nil
+		}
+	}
 	token, err := q.open(bot.SealedToken)
 	if err != nil {
 		finish("failed", "sealing_key_unavailable", now)
@@ -749,9 +918,11 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	if err := q.paceWait(ctx, doc); err != nil {
-		// Shutdown during pacing: requeue without burning attempts
-		// beyond this claim.
-		finish("queued", "", q.now().UTC())
+		// Shutdown during pacing: requeue without burning the
+		// attempt this claim counted.
+		_, _ = q.jobs.UpdateOne(ctx, bson.M{"job_id": doc.JobID},
+			bson.M{"$set": bson.M{"status": "queued", "next_at": q.now().UTC(),
+				"attempts": doc.Attempts - 1, "updated_at": q.now().UTC()}})
 		return true, err
 	}
 	sendErr := q.sender.Send(ctx, string(token), doc.ChatID, string(text), doc.ParseMode)
@@ -761,7 +932,7 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 	}
 	var apiErr *telegramapi.APIError
 	if errors.As(sendErr, &apiErr) && apiErr.Blocked {
-		if q.blocked != nil {
+		if q.blocked != nil && q.blockedRecordFits(ctx, doc.BotID, doc.ChatID) {
 			_, _ = q.blocked.UpdateOne(ctx,
 				bson.M{"bot_id": doc.BotID, "chat_id": doc.ChatID},
 				bson.M{"$setOnInsert": bson.M{
@@ -782,9 +953,35 @@ func (q *queue) processOne(ctx context.Context) (bool, error) {
 		if wait > 10*time.Minute {
 			wait = 10 * time.Minute
 		}
+		// retry_after is bot-wide: hold every chat of this bot.
+		_, _ = q.bots.UpdateOne(ctx,
+			bson.M{"bot_id": doc.BotID, "retry_until": bson.M{"$lt": now.Add(wait)}},
+			bson.M{"$set": bson.M{"retry_until": now.Add(wait)}})
+		_, _ = q.bots.UpdateOne(ctx,
+			bson.M{"bot_id": doc.BotID, "retry_until": bson.M{"$exists": false}},
+			bson.M{"$set": bson.M{"retry_until": now.Add(wait)}})
 	}
 	finish("queued", "delivery_retry", now.Add(wait))
 	return true, nil
+}
+
+// blockedRecordFits reports whether a new blocked-chat record
+// fits the disk estimate; an existing record always fits. When
+// the estimate is over the cap the job still ends blocked, only
+// the retained record is skipped.
+func (q *queue) blockedRecordFits(ctx context.Context, botID, chatID string) bool {
+	n, err := q.blocked.CountDocuments(ctx, bson.M{"bot_id": botID, "chat_id": chatID})
+	if err != nil {
+		return false
+	}
+	if n > 0 {
+		return true
+	}
+	used, err := q.diskEstimate(ctx)
+	if err != nil {
+		return false
+	}
+	return diskcap.Check(used, blockedRecordBytes) == nil
 }
 
 func (q *queue) runWorker(ctx context.Context) error {

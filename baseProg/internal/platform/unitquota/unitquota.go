@@ -105,6 +105,31 @@ func (q *Quota) Reserve(ctx context.Context, service string, caller core.Caller,
 	return res, nil
 }
 
+var refundScript = redis.NewScript(`
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local units = tonumber(ARGV[1])
+local next = cur - units
+if next < 0 then next = 0 end
+redis.call('SET', KEYS[1], next, 'KEEPTTL')
+return next
+`)
+
+// Refund returns units charged by Reserve when the work they paid
+// for did not happen (for example a lost idempotency claim or a
+// failed second charge). It never drives the counter below zero.
+func (q *Quota) Refund(ctx context.Context, service string, caller core.Caller, units int64) {
+	if caller.Operator != "" || units <= 0 || q == nil || q.rdb == nil {
+		return
+	}
+	inst, ok := OwnerInstance(caller)
+	if !ok {
+		return
+	}
+	day := q.now().UTC().Format("2006-01-02")
+	key := "unitquota:" + service + ":" + hashID(inst) + ":" + day
+	_ = refundScript.Run(ctx, q.rdb, []string{key}, units).Err()
+}
+
 // Used reads today's counter without charging (usage endpoints).
 func (q *Quota) Used(ctx context.Context, service string, caller core.Caller) (int64, error) {
 	inst, ok := OwnerInstance(caller)

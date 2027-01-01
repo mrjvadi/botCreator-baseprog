@@ -284,7 +284,8 @@ type TelegramConfig struct {
 	Symbols        []string         `yaml:"symbols"` // canonical currency symbol ids to watch (e.g. "usd", "gold18") — see currency.symbol.price_changed.v1, already Toman-normalized and labeled, so no separate label/unit-conversion config is needed here
 	ReconnectDelay time.Duration    `yaml:"reconnect_delay"`
 	// Send queue (LAW-BASEPROG-API-16). QueueEnabled registers the
-	// queue surface even without the price notifier. SenderMode
+	// queue surface even without the price notifier; it defaults
+	// off until explicit provisioning (round 2). SenderMode
 	// "botapi" sends through the real Bot API with each consumer's
 	// sealed bot token; "fake" is the labeled local simulator and
 	// is refused in production. SealingKeyEnv names the env var
@@ -296,6 +297,7 @@ type TelegramConfig struct {
 	DailyUnitCap      int64  `yaml:"daily_unit_cap"`
 	DailyStarCapMilli int64  `yaml:"daily_star_cap_milli"`
 	MaxQueuePerOwner  int64  `yaml:"max_queue_per_owner"`
+	MaxBotsPerOwner   int64  `yaml:"max_bots_per_owner"`
 	JobRetentionDays  int    `yaml:"job_retention_days"`
 }
 

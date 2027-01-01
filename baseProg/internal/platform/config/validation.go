@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"baseprog/internal/platform/telegramapi"
 )
 
 // Validate runs structural, type-level checks common to the shape of
@@ -210,45 +212,86 @@ func isHex(v string) bool {
 	return v != ""
 }
 
+// ValidPublicBaseURL is the links public-domain gate
+// (LAW-BASEPROG-API-08 round 2): exactly https on a public
+// domain name, with no credentials, IP literal, private or
+// local host, path, query, fragment or non-443 port. The links
+// service re-checks it at construction and treats an invalid
+// value as not configured, never fabricating a short_url.
+func ValidPublicBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+		u.User != nil || u.Opaque != "" || u.RawQuery != "" ||
+		u.ForceQuery || u.Fragment != "" ||
+		(u.Path != "" && u.Path != "/") {
+		return false
+	}
+	if u.Port() != "" && u.Port() != "443" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if net.ParseIP(host) != nil || !strings.Contains(host, ".") ||
+		strings.HasSuffix(host, ".") || host == "localhost" ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") ||
+		len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 ||
+			strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // validateWave1API enforces the hard caps of the wave-1 API
-// services (LAW-BASEPROG-API-06/07/08/16): daily unit caps are
-// positive and bounded, the links public base is https on a known
-// host when set, validation CIDR lists parse and are bounded, and
-// the telegram queue sender mode and star cap are explicit.
+// services (LAW-BASEPROG-API-06/07/08/16, round 2): caps stay at
+// the declared amounts, never wider; the links public base is a
+// public https domain without path/query/fragment; validation
+// MXTimeout/CacheTTL and CIDR lists are bounded; and the
+// telegram Bot API base passes the one central host gate
+// (exactly https://api.telegram.org or a registered internal
+// http host) so consumer tokens never reach an arbitrary host.
 func validateWave1API(cfg *Config) error {
-	caps := map[string]int64{
-		"toolkit.daily_unit_cap":    cfg.Services.Toolkit.DailyUnitCap,
-		"validation.daily_unit_cap": cfg.Services.Validation.DailyUnitCap,
-		"links.daily_unit_cap":      cfg.Services.Links.DailyUnitCap,
-		"telegram.daily_unit_cap":   cfg.Services.Telegram.DailyUnitCap,
+	caps := map[string]struct{ value, max int64 }{
+		"toolkit.daily_unit_cap":    {cfg.Services.Toolkit.DailyUnitCap, 100000},
+		"validation.daily_unit_cap": {cfg.Services.Validation.DailyUnitCap, 10000},
+		"links.daily_unit_cap":      {cfg.Services.Links.DailyUnitCap, 10000},
+		"telegram.daily_unit_cap":   {cfg.Services.Telegram.DailyUnitCap, 100000},
 	}
 	for name, cap := range caps {
-		if cap <= 0 || cap > 10000000 {
-			return fmt.Errorf("%s must be between 1 and 10000000, never unlimited", name)
+		if cap.value <= 0 || cap.value > cap.max {
+			return fmt.Errorf("%s must be between 1 and %d, never unlimited", name, cap.max)
 		}
 	}
 	li := cfg.Services.Links
-	if li.MaxLinksPerOwner <= 0 || li.MaxLinksPerOwner > 1000000 ||
-		li.StatsRetentionDays <= 0 || li.StatsRetentionDays > 365 ||
-		li.AbuseReportThreshold <= 0 || li.AbuseReportThreshold > 100 {
-		return fmt.Errorf("links max_links_per_owner/stats_retention_days/abuse_report_threshold out of range")
+	if li.MaxLinksPerOwner <= 0 || li.MaxLinksPerOwner > 10000 ||
+		li.StatsRetentionDays <= 0 || li.StatsRetentionDays > 90 ||
+		li.AbuseReportThreshold <= 0 || li.AbuseReportThreshold > 3 {
+		return fmt.Errorf("links max_links_per_owner/stats_retention_days/abuse_report_threshold out of declared range")
 	}
-	if li.PublicBaseURL != "" {
-		u, err := url.Parse(li.PublicBaseURL)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-			!strings.Contains(u.Hostname(), ".") {
-			return fmt.Errorf("links public_base_url must be https on a known public host without credentials")
-		}
+	if li.PublicBaseURL != "" && !ValidPublicBaseURL(li.PublicBaseURL) {
+		return fmt.Errorf("links public_base_url must be https on a public domain without credentials, IP, path, query, fragment or non-443 port")
 	}
 	va := cfg.Services.Validation
-	if va.AppealRetentionDays <= 0 || va.AppealRetentionDays > 365 {
-		return fmt.Errorf("validation appeal_retention_days out of range")
+	if va.AppealRetentionDays <= 0 || va.AppealRetentionDays > 90 {
+		return fmt.Errorf("validation appeal_retention_days out of declared range")
+	}
+	if va.MXTimeout <= 0 || va.MXTimeout > 10*time.Second ||
+		va.CacheTTL < 0 || va.CacheTTL > time.Hour {
+		return fmt.Errorf("validation mx_timeout must be within 10s and cache_ttl within 1h")
 	}
 	for name, nets := range map[string][]string{
 		"vpn_networks": va.VPNNetworks, "proxy_networks": va.ProxyNetworks,
 		"datacenter_networks": va.DatacenterNetworks,
 	} {
-		if len(nets) > 10000 {
+		if len(nets) > 1000 {
 			return fmt.Errorf("validation %s list too large", name)
 		}
 		for _, n := range nets {
@@ -261,10 +304,18 @@ func validateWave1API(cfg *Config) error {
 	if tg.SenderMode != "botapi" && tg.SenderMode != "fake" {
 		return fmt.Errorf("telegram sender_mode must be botapi or fake")
 	}
-	if tg.DailyStarCapMilli < 0 || tg.DailyStarCapMilli > 100000000 ||
-		tg.MaxQueuePerOwner <= 0 || tg.MaxQueuePerOwner > 1000000 ||
-		tg.JobRetentionDays <= 0 || tg.JobRetentionDays > 90 {
-		return fmt.Errorf("telegram daily_star_cap_milli/max_queue_per_owner/job_retention_days out of range")
+	if tg.APIBaseURL != "" && !telegramapi.ValidBaseURL(tg.APIBaseURL) {
+		return fmt.Errorf("telegram api_base_url refused by bot api host gate")
+	}
+	if cfg.Services.Chart.WarmAPIBaseURL != "" &&
+		!telegramapi.ValidBaseURL(cfg.Services.Chart.WarmAPIBaseURL) {
+		return fmt.Errorf("chart warm_api_base_url refused by bot api host gate")
+	}
+	if tg.DailyStarCapMilli < 0 || tg.DailyStarCapMilli > 100000 ||
+		tg.MaxQueuePerOwner <= 0 || tg.MaxQueuePerOwner > 10000 ||
+		tg.MaxBotsPerOwner <= 0 || tg.MaxBotsPerOwner > 100 ||
+		tg.JobRetentionDays <= 0 || tg.JobRetentionDays > 7 {
+		return fmt.Errorf("telegram daily_star_cap_milli/max_queue_per_owner/max_bots_per_owner/job_retention_days out of declared range")
 	}
 	return nil
 }

@@ -19,24 +19,63 @@ import (
 	"time"
 )
 
-// ValidBaseURL requires https, except the explicit internal
-// exception: single-label host or loopback (self-hosted bot-api).
+// ValidBaseURL is the one central Bot API host gate
+// (LAW-BASEPROG-API-16 round 2): exactly https on
+// api.telegram.org, or http on a registered internal host
+// (single-label name or loopback, for a self-hosted bot-api).
+// Every other host, scheme, credential, path, query, fragment
+// or port is refused, so a consumer bot token can never be
+// sent to an arbitrary host through config or sender wiring.
+// Config validation, sender construction and every send check
+// this same gate.
 func ValidBaseURL(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		(u.Path != "" && u.Path != "/") {
 		return false
 	}
-	if u.Scheme == "https" {
-		return true
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port != "" {
+		n := 0
+		for _, r := range port {
+			if r < '0' || r > '9' {
+				return false
+			}
+			n = n*10 + int(r-'0')
+		}
+		if n < 1 || n > 65535 {
+			return false
+		}
 	}
-	if u.Scheme != "http" {
-		return false
+	switch u.Scheme {
+	case "https":
+		return host == "api.telegram.org" && (port == "" || port == "443")
+	case "http":
+		if ip := net.ParseIP(host); ip != nil {
+			return ip.IsLoopback()
+		}
+		// Single-label internal name only: no dot, no trailing
+		// dot, no underscore or edge hyphen, and never a numeric
+		// or hex form that could spell an IP address.
+		if host == "" || strings.Contains(host, ".") || len(host) > 63 ||
+			strings.HasPrefix(host, "-") || strings.HasSuffix(host, "-") ||
+			strings.HasPrefix(host, "0x") {
+			return false
+		}
+		numeric := true
+		for _, r := range host {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+			if r < '0' || r > '9' {
+				numeric = false
+			}
+		}
+		return !numeric
 	}
-	host := u.Hostname()
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsLoopback()
-	}
-	return !strings.Contains(host, ".")
+	return false
 }
 
 // Redact masks a token in every form it can reach a log or error:
@@ -149,6 +188,9 @@ func (c *Client) SendPhotoByURL(ctx context.Context, imageURL, caption string) e
 
 // post returns (retryAfter, err); retryAfter < 0 means do not retry.
 func (c *Client) post(ctx context.Context, method, contentType string, body []byte) (time.Duration, error) {
+	if !ValidBaseURL(c.BaseURL) {
+		return -1, fmt.Errorf("telegram: bot api base url refused by host gate")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(method), bytes.NewReader(body))
 	if err != nil {
 		return -1, fmt.Errorf("telegram: build request failed")
@@ -217,6 +259,9 @@ func (c *Client) SendToChat(ctx context.Context, chatID, text, parseMode string)
 }
 
 func (c *Client) postOnce(ctx context.Context, method string, body []byte) error {
+	if !ValidBaseURL(c.BaseURL) {
+		return &APIError{Status: 0, Description: "bot api base url refused by host gate"}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(method), bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("telegram: build request failed")

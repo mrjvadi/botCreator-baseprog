@@ -61,6 +61,17 @@ func parseNets(list []string) []*net.IPNet {
 }
 
 func New(cfg Config) *Service {
+	// Defense in depth behind config validation (round 2):
+	// MXTimeout is capped at 10s and CacheTTL at 1h.
+	if cfg.MXTimeout <= 0 || cfg.MXTimeout > 10*time.Second {
+		cfg.MXTimeout = 2 * time.Second
+	}
+	if cfg.CacheTTL < 0 {
+		cfg.CacheTTL = 0
+	}
+	if cfg.CacheTTL > time.Hour {
+		cfg.CacheTTL = time.Hour
+	}
 	s := &Service{
 		cfg: cfg.ValidationConfig, quota: unitquota.New(cfg.Redis),
 		redis: cfg.Redis, now: time.Now,
@@ -128,6 +139,17 @@ var disposableDomains = map[string]bool{
 	"sharklasers.com": true, "dispostable.com": true, "maildrop.cc": true,
 }
 
+// isDisposableDomain matches a disposable domain and any of
+// its subdomains (round 2).
+func isDisposableDomain(domain string) bool {
+	for d := range disposableDomains {
+		if domain == d || strings.HasSuffix(domain, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
 var roleLocals = map[string]bool{
 	"admin": true, "administrator": true, "postmaster": true, "webmaster": true,
 	"noreply": true, "no-reply": true, "support": true, "info": true,
@@ -164,13 +186,27 @@ func validEmailShape(email string) (local, domain string, ok bool) {
 		strings.HasSuffix(local, ".") || strings.Contains(local, "..") {
 		return "", "", false
 	}
-	if !strings.Contains(domain, ".") || strings.HasPrefix(domain, "-") ||
-		strings.HasSuffix(domain, "-") || strings.Contains(domain, "..") {
+	// No whitespace or control characters anywhere, and the
+	// local part is a plain atom set (round 2: a space in the
+	// local part is invalid syntax, not a clean address).
+	for _, r := range local {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' ||
+			strings.ContainsRune("!#$%&'*+-/=?^_`{|}~.", r)) {
+			return "", "", false
+		}
+	}
+	if !strings.Contains(domain, ".") || strings.HasSuffix(domain, ".") {
 		return "", "", false
 	}
-	for _, r := range domain {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+	for _, label := range strings.Split(domain, ".") {
+		if label == "" || len(label) > 63 ||
+			strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
 			return "", "", false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return "", "", false
+			}
 		}
 	}
 	tld := domain[strings.LastIndex(domain, ".")+1:]
@@ -182,12 +218,19 @@ func validEmailShape(email string) (local, domain string, ok bool) {
 
 func phoneShape(phone string) (valid, iranian bool) {
 	var b strings.Builder
-	for _, r := range phone {
+	for i, r := range phone {
 		if r >= '۰' && r <= '۹' {
 			r = '0' + (r - '۰')
 		}
-		if r >= '0' && r <= '9' || r == '+' {
+		switch {
+		case r >= '0' && r <= '9':
 			b.WriteRune(r)
+		case r == '+' && i == 0:
+			b.WriteRune(r)
+		case r == ' ' || r == '-' || r == '(' || r == ')':
+			// separator
+		default:
+			return false, false
 		}
 	}
 	d := b.String()
@@ -253,7 +296,7 @@ func (s *Service) risk(ctx context.Context, req []byte) ([]byte, error) {
 		if !ok {
 			add("email_syntax_invalid", 60, "email address shape is invalid")
 		} else {
-			if disposableDomains[domain] {
+			if isDisposableDomain(domain) {
 				add("email_disposable_domain", 45, "domain is on the maintained disposable list")
 			}
 			if roleLocals[local] {
@@ -299,6 +342,12 @@ func (s *Service) risk(ctx context.Context, req []byte) ([]byte, error) {
 			}
 			if len(s.dc) > 0 && inNets(ip, s.dc) {
 				add("ip_datacenter_network", 20, "ip is inside an operator-listed datacenter network")
+			}
+			if len(s.vpn) == 0 || len(s.proxy) == 0 || len(s.dc) == 0 {
+				// Explicit unknown (round 2): an empty operator
+				// CIDR list means that signal was not checked,
+				// never a claim the IP is clean. Zero points.
+				add("ip_signal_unknown", 0, "operator CIDR list empty for at least one ip signal; treated as unknown, not clean")
 			}
 		}
 	}

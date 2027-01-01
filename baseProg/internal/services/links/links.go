@@ -50,6 +50,13 @@ type Service struct {
 }
 
 func New(cfg Config) *Service {
+	// Defense in depth behind config validation (round 2): an
+	// invalid public base (private IP, path, query, fragment)
+	// is treated as not configured, never used for short_url.
+	if cfg.PublicBaseURL != "" && !platformconfig.ValidPublicBaseURL(cfg.PublicBaseURL) {
+		cfg.PublicBaseURL = ""
+	}
+	cfg.PublicBaseURL = strings.TrimRight(cfg.PublicBaseURL, "/")
 	s := &Service{cfg: cfg.LinksConfig, quota: unitquota.New(cfg.Redis), now: time.Now}
 	if cfg.Mongo != nil {
 		s.coll = cfg.Mongo.Collection("links")
@@ -102,6 +109,7 @@ type linkDoc struct {
 }
 
 const linkRecordBytes = 1024
+const statsRecordBytes = 256
 
 var codePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,31}$`)
 
@@ -133,18 +141,62 @@ func ValidateTarget(raw string) (string, error) {
 		return "", fmt.Errorf("target must not carry credentials")
 	}
 	host := strings.ToLower(u.Hostname())
+	// A trailing dot is the same host (bit.ly. is bit.ly):
+	// normalize it away before every check (round 2).
+	host = strings.TrimSuffix(host, ".")
 	if net.ParseIP(host) != nil {
 		return "", fmt.Errorf("target host must not be an IP literal")
 	}
 	if !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") ||
-		strings.HasSuffix(host, ".internal") || host == "localhost" {
+		strings.HasSuffix(host, ".internal") || host == "localhost" ||
+		len(host) > 253 {
 		return "", fmt.Errorf("target host must be a public domain")
 	}
-	if shortenerHosts[host] {
-		return "", fmt.Errorf("target must not be another shortener")
+	// Every label is a plain DNS label: no underscore, no edge
+	// hyphen, no empty label (double dot), no percent form.
+	// A host whose labels are all numeric or hex spells an IP
+	// address in dotted, octal or hex form and is refused.
+	allNumeric := true
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 ||
+			strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return "", fmt.Errorf("target host must be a public domain")
+		}
+		if strings.HasPrefix(label, "0x") {
+			return "", fmt.Errorf("target host must not be a hex IP form")
+		}
+		labelNumeric := true
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return "", fmt.Errorf("target host must be a public domain")
+			}
+			if r < '0' || r > '9' {
+				labelNumeric = false
+			}
+		}
+		if !labelNumeric {
+			allNumeric = false
+		}
+	}
+	if allNumeric {
+		return "", fmt.Errorf("target host must not be a numeric IP form")
+	}
+	// Known shorteners and any subdomain of them (www.bit.ly,
+	// go.bit.ly) hide the real destination.
+	for shortener := range shortenerHosts {
+		if host == shortener || strings.HasSuffix(host, "."+shortener) {
+			return "", fmt.Errorf("target must not be another shortener")
+		}
 	}
 	if u.Port() != "" && u.Port() != "443" {
 		return "", fmt.Errorf("target port must be 443")
+	}
+	// Return the normalized host so the stored target is the
+	// exact host that was checked.
+	if u.Port() != "" {
+		u.Host = host + ":" + u.Port()
+	} else {
+		u.Host = host
 	}
 	return u.String(), nil
 }
@@ -223,6 +275,27 @@ type createRequest struct {
 	MaxClicks    int64  `json:"max_clicks"`
 }
 
+// diskEstimate counts link records and daily click-stats
+// records against the 2 GB service disk cap (round 2).
+func (s *Service) diskEstimate(ctx context.Context) (int64, error) {
+	var used int64
+	if s.coll != nil {
+		n, err := s.coll.CountDocuments(ctx, bson.M{})
+		if err != nil {
+			return 0, err
+		}
+		used += n * linkRecordBytes
+	}
+	if s.stats != nil {
+		n, err := s.stats.CountDocuments(ctx, bson.M{})
+		if err != nil {
+			return 0, err
+		}
+		used += n * statsRecordBytes
+	}
+	return used, nil
+}
+
 func (s *Service) create(ctx context.Context, req []byte) ([]byte, error) {
 	inst, caller, err := callerInstance(ctx)
 	if err != nil {
@@ -252,11 +325,11 @@ func (s *Service) create(ctx context.Context, req []byte) ([]byte, error) {
 	if count >= s.cfg.MaxLinksPerOwner {
 		return nil, &core.CodedError{Code: "link_cap_exceeded", Status: 429}
 	}
-	total, err := s.coll.CountDocuments(ctx, bson.M{})
+	used, err := s.diskEstimate(ctx)
 	if err != nil {
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
-	if err := diskcap.Check(total*linkRecordBytes, linkRecordBytes); err != nil {
+	if err := diskcap.Check(used, linkRecordBytes); err != nil {
 		return nil, &core.CodedError{Code: "disk_cap_exceeded", Status: 507}
 	}
 	code := strings.TrimSpace(in.Code)
@@ -520,10 +593,13 @@ func (s *Service) report(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, &core.CodedError{Code: "store_unavailable", Status: 503}
 	}
-	if doc.OwnerInstance == inst {
+	// Reporter identity is the credential owner, not the key
+	// instance (round 2): several keys of one owner count once,
+	// and the owner cannot report their own link with any key.
+	if ownerOf(doc.OwnerInstance) == ownerOf(inst) {
 		return nil, &core.CodedError{Code: "own_link_report", Status: 400}
 	}
-	reporter := hashReporter(inst)
+	reporter := hashReporter(ownerOf(inst))
 	threshold := s.cfg.AbuseReportThreshold
 	if threshold <= 0 {
 		threshold = 3
@@ -554,6 +630,13 @@ func (s *Service) report(ctx context.Context, req []byte) ([]byte, error) {
 		"code": in.Code, "reports": len(fresh.Reports),
 		"status": fresh.Status, "cut": cut,
 	})
+}
+
+// ownerOf strips the key id from an owner instance
+// ("owner/keyid" -> "owner").
+func ownerOf(inst string) string {
+	owner, _, _ := strings.Cut(inst, "/")
+	return owner
 }
 
 func hashReporter(inst string) string {
@@ -598,6 +681,26 @@ func (s *Service) abuseEnable(ctx context.Context, req []byte) ([]byte, error) {
 	return s.abuseSet(ctx, req, "active")
 }
 
+// statsRecordFits reports whether today's stats bucket may be
+// written under the disk estimate; an existing bucket always
+// fits. Over the cap the redirect still happens, only the
+// stats write is skipped.
+func (s *Service) statsRecordFits(ctx context.Context, code string, now time.Time) bool {
+	day := now.Format("2006-01-02")
+	n, err := s.stats.CountDocuments(ctx, bson.M{"code": code, "day": day})
+	if err != nil {
+		return false
+	}
+	if n > 0 {
+		return true
+	}
+	used, err := s.diskEstimate(ctx)
+	if err != nil {
+		return false
+	}
+	return diskcap.Check(used, statsRecordBytes) == nil
+}
+
 // RedirectHandler serves GET /r/<code>: the public short-link
 // route. It counts one aggregate click (daily bucket, no raw IP
 // or User-Agent stored), enforces status, expiry and max clicks
@@ -633,7 +736,7 @@ func (s *Service) RedirectHandler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		if s.stats != nil {
+		if s.stats != nil && s.statsRecordFits(ctx, code, now) {
 			retention := s.cfg.StatsRetentionDays
 			if retention <= 0 {
 				retention = 90

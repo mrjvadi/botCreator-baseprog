@@ -160,20 +160,41 @@ func (s *Service) normalize(ctx context.Context, req []byte) ([]byte, error) {
 
 // --- offline validation (never identity verification) ---
 
+// digitsOnly extracts digits strictly (round 2): only digits
+// (English, Persian or Arabic-Indic), space and hyphen
+// separators and one leading + are allowed. Any other
+// character makes the value invalid instead of being silently
+// dropped, so a national code with a trailing letter is not
+// counted valid.
 func digitsOnly(s string) string {
+	d, _ := strictDigits(s)
+	return d
+}
+
+func strictDigits(s string) (string, bool) {
 	s = NormalizeDigits(strings.TrimSpace(s))
 	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
+	for i, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
 			b.WriteRune(r)
+		case r == ' ' || r == '-':
+			// separator
+		case r == '+' && i == 0:
+			// leading country-code marker
+		default:
+			return "", false
 		}
 	}
-	return b.String()
+	return b.String(), true
 }
 
 // ValidNationalCode checks the 10-digit checksum only.
 func ValidNationalCode(s string) bool {
-	d := digitsOnly(s)
+	d, ok := strictDigits(s)
+	if !ok {
+		return false
+	}
 	if len(d) != 10 {
 		return false
 	}
@@ -228,7 +249,10 @@ func ValidIBAN(s string) bool {
 
 // ValidCard checks the Luhn checksum of a 16-digit card number.
 func ValidCard(s string) bool {
-	d := digitsOnly(s)
+	d, ok := strictDigits(s)
+	if !ok {
+		return false
+	}
 	if len(d) != 16 {
 		return false
 	}
@@ -248,7 +272,10 @@ func ValidCard(s string) bool {
 
 // NormalizeMobile returns the +98 form of an Iranian mobile number.
 func NormalizeMobile(s string) (string, bool) {
-	d := digitsOnly(s)
+	d, ok := strictDigits(s)
+	if !ok {
+		return "", false
+	}
 	switch {
 	case len(d) == 11 && strings.HasPrefix(d, "09"):
 		return "+98" + d[1:], true
@@ -262,8 +289,8 @@ func NormalizeMobile(s string) (string, bool) {
 
 // ValidPostalCode checks the 10-digit Iranian postal code shape.
 func ValidPostalCode(s string) bool {
-	d := digitsOnly(s)
-	return len(d) == 10 && d[0] != '0'
+	d, ok := strictDigits(s)
+	return ok && len(d) == 10 && d[0] != '0'
 }
 
 type validateRequest struct {
@@ -526,6 +553,12 @@ func threeDigits(n int) string {
 func NumberToWords(n int64) (string, bool) {
 	if n == 0 {
 		return "صفر", true
+	}
+	// Scales end at quadrillion: |n| must stay below 10^18.
+	// This also refuses math.MinInt64 explicitly instead of
+	// overflowing on negation into an empty "negative" result.
+	if n >= 1000000000000000000 || n <= -1000000000000000000 {
+		return "", false
 	}
 	neg := n < 0
 	if neg {
