@@ -3,7 +3,6 @@ package stt
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"regexp"
 	"strings"
@@ -139,14 +138,19 @@ func parseRequest(body []byte) (*validated, error) {
 		wipe(audio)
 		return nil, err
 	}
-	// Quota basis: reserve the declared duration (or the measured
-	// floor when it is higher), settle the measured duration. A
-	// caller cannot under-declare its way past the quota: WAV
-	// duration is read from the header and compressed formats use a
-	// conservative byte floor at 12 kbit/s, the lowest voice bitrate
-	// assumption, stated here explicitly. Real decoder duration at
-	// deployment acceptance remains an open check (STT-11).
-	measured := measuredMS(req.Format, audio)
+	// Quota basis (STT-06/07 round 2): reserve and settle are both
+	// max(declared valid duration, trustworthy measured duration).
+	// Settle never returns below the declared valid duration and
+	// never below the real duration counted from WAV samples with a
+	// consistent header, Opus packets in CRC-valid Ogg pages, or MP3
+	// frames. A forged or inconsistent header, or a compressed file
+	// whose real duration cannot be counted, fails closed here
+	// before any quota is reserved; no byte-rate estimate is used.
+	measured, err := measuredDurationMS(req.Format, audio)
+	if err != nil {
+		wipe(audio)
+		return nil, err
+	}
 	reserve := req.DurationMS
 	if measured > reserve {
 		reserve = measured
@@ -155,11 +159,7 @@ func parseRequest(body []byte) (*validated, error) {
 		wipe(audio)
 		return nil, coded(CodeDurationTooLong, 400)
 	}
-	settle := measured
-	if settle <= 0 || settle > reserve {
-		settle = reserve
-	}
-	return &validated{req: req, audio: audio, reserveMS: reserve, settleMS: settle}, nil
+	return &validated{req: req, audio: audio, reserveMS: reserve, settleMS: reserve}, nil
 }
 
 // sniffFormat checks the magic bytes of the declared format so a
@@ -182,58 +182,6 @@ func sniffFormat(format string, audio []byte) error {
 		}
 	}
 	return nil
-}
-
-// measuredMS returns the measured or floor-estimated duration.
-func measuredMS(format string, audio []byte) int64 {
-	if format == "wav" {
-		if ms, ok := wavDurationMS(audio); ok {
-			return ms
-		}
-		return 0
-	}
-	// 12 kbit/s floor: bytes*8 bits / 12000 bit/s, in milliseconds.
-	return int64(len(audio)) * 8 * 1000 / 12000
-}
-
-// wavDurationMS reads fmt/data chunks of a RIFF/WAVE file and
-// returns dataBytes/byteRate in milliseconds.
-func wavDurationMS(audio []byte) (int64, bool) {
-	if len(audio) < 44 {
-		return 0, false
-	}
-	var byteRate uint32
-	var dataBytes uint32
-	for off := 12; off+8 <= len(audio); {
-		id := string(audio[off : off+4])
-		size := binary.LittleEndian.Uint32(audio[off+4 : off+8])
-		body := off + 8
-		if int64(body)+int64(size) > int64(len(audio)) && id != "data" {
-			return 0, false
-		}
-		switch id {
-		case "fmt ":
-			if size >= 12 && body+12 <= len(audio) {
-				byteRate = binary.LittleEndian.Uint32(audio[body+8 : body+12])
-			}
-		case "data":
-			dataBytes = size
-			if int64(body)+int64(size) > int64(len(audio)) {
-				dataBytes = uint32(len(audio) - body)
-			}
-		}
-		off = body + int(size)
-		if size%2 == 1 {
-			off++
-		}
-		if id == "data" && byteRate > 0 {
-			break
-		}
-	}
-	if byteRate == 0 || dataBytes == 0 {
-		return 0, false
-	}
-	return int64(dataBytes) * 1000 / int64(byteRate), true
 }
 
 // requestTimeout bounds queue wait plus transcription from the

@@ -13,8 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"baseprog/internal/platform/diskcap"
@@ -39,11 +41,14 @@ type workerPool struct {
 }
 
 type workerProc struct {
-	mu     sync.Mutex
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout *bufio.Reader
-	ready  bool
+	// sem is a 1-slot mutex a waiting request can abandon on
+	// cancellation instead of blocking on sync.Mutex.
+	sem      chan struct{}
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	stdout   *bufio.Reader
+	ready    atomic.Bool
+	killOnce sync.Once
 }
 
 type workerRequest struct {
@@ -93,6 +98,9 @@ func newWorkerPool(command []string, modelPath, modelSHA256, modelVersion, tempD
 	if size < 1 {
 		size = 1
 	}
+	if cores := runtime.GOMAXPROCS(0); size > cores {
+		size = cores // hard cap: never more workers than real cores
+	}
 	if tempDir == "" {
 		tempDir = os.TempDir()
 	}
@@ -125,18 +133,16 @@ func fileSHA256(path string) (string, error) {
 
 func (p *workerPool) ModelVersion() string { return p.modelVersion }
 
+// Ready reports pool capability: the constructor verified the model
+// and started a worker eagerly, and a worker killed by cancel,
+// timeout, or crash is replaced lazily on the next request, so the
+// pool stays ready-capable until Close. A pool that could not verify
+// the model or start its first worker is never returned (the
+// unavailable engine is), so this cannot mask a missing model.
 func (p *workerPool) Ready() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed {
-		return false
-	}
-	for _, w := range p.workers {
-		if w != nil && w.ready {
-			return true
-		}
-	}
-	return false
+	return !p.closed
 }
 
 // worker returns a ready worker, starting one if the pool is below
@@ -144,6 +150,9 @@ func (p *workerPool) Ready() bool {
 // queue bounds concurrency to the pool size, so a busy worker is
 // only contended when a caller bypasses the queue.
 func (p *workerPool) worker(ctx context.Context) (*workerProc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -155,7 +164,7 @@ func (p *workerPool) worker(ctx context.Context) (*workerProc, error) {
 	for i := 0; i < p.size; i++ {
 		idx := (p.next + i) % p.size
 		w := p.workers[idx]
-		if w == nil || !w.ready {
+		if w == nil || !w.ready.Load() {
 			started, err := p.startWorker(ctx)
 			if err != nil {
 				return nil, err
@@ -198,8 +207,8 @@ func (p *workerPool) startWorker(ctx context.Context) (*workerProc, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("stt: worker start: %w", err)
 	}
-	w := &workerProc{cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout)}
-	line, err := readLineTimeout(w.stdout, 60*time.Second)
+	w := &workerProc{sem: make(chan struct{}, 1), cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout)}
+	line, err := readLineCtx(ctx, w.stdout, 60*time.Second)
 	if err != nil {
 		w.kill()
 		return nil, fmt.Errorf("stt: worker ready: %w", err)
@@ -209,11 +218,16 @@ func (p *workerPool) startWorker(ctx context.Context) (*workerProc, error) {
 		w.kill()
 		return nil, errors.New("stt: worker did not report ready")
 	}
-	w.ready = true
+	w.ready.Store(true)
 	return w, nil
 }
 
-func readLineTimeout(r *bufio.Reader, d time.Duration) ([]byte, error) {
+// readLineCtx reads one worker line but returns the moment ctx is
+// cancelled or the timeout passes, whichever is first. Cancellation
+// never waits out the request timeout (STT-04/08 round 2): the
+// caller kills the worker, which closes stdout and ends the reader
+// goroutine into the buffered channel.
+func readLineCtx(ctx context.Context, r *bufio.Reader, d time.Duration) ([]byte, error) {
 	type result struct {
 		line []byte
 		err  error
@@ -223,23 +237,29 @@ func readLineTimeout(r *bufio.Reader, d time.Duration) ([]byte, error) {
 		line, err := r.ReadBytes('\n')
 		ch <- result{line, err}
 	}()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
 	select {
 	case res := <-ch:
 		return res.line, res.err
-	case <-time.After(d):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
 		return nil, errors.New("timeout")
 	}
 }
 
 func (w *workerProc) kill() {
-	w.ready = false
-	if w.stdin != nil {
-		w.stdin.Close()
-	}
-	if w.cmd != nil && w.cmd.Process != nil {
-		w.cmd.Process.Kill()
-		w.cmd.Wait()
-	}
+	w.killOnce.Do(func() {
+		w.ready.Store(false)
+		if w.stdin != nil {
+			w.stdin.Close()
+		}
+		if w.cmd != nil && w.cmd.Process != nil {
+			w.cmd.Process.Kill()
+			w.cmd.Wait()
+		}
+	})
 }
 
 // Transcribe writes the voice to one 0600 temp file for the worker
@@ -250,12 +270,24 @@ func (w *workerProc) kill() {
 func (p *workerPool) Transcribe(ctx context.Context, audio []byte, format, language string) (string, error) {
 	w, err := p.worker(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", fmt.Errorf("%w: %v", ErrModelUnavailable, err)
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.ready {
+	// Acquire the worker abandonably: a cancelled request never
+	// waits for a busy worker.
+	select {
+	case w.sem <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	defer func() { <-w.sem }()
+	if !w.ready.Load() {
 		return "", ErrModelUnavailable
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	dir, err := os.MkdirTemp(p.tempDir, "stt-voice-")
 	if err != nil {
@@ -295,11 +327,15 @@ func (p *workerPool) Transcribe(ctx context.Context, audio []byte, format, langu
 			return "", ctx.Err()
 		}
 	}
-	line, err := readLineTimeout(w.stdout, timeout)
+	// Cancellation is immediate: readLineCtx returns on ctx.Done at
+	// once, the worker is killed below, and the deferred zero/delete
+	// of the voice file plus the caller's slot and quota release all
+	// run now, not at the request timeout.
+	line, err := readLineCtx(ctx, w.stdout, timeout)
 	if err != nil {
-		// A timed-out or crashed worker is killed so its model
-		// process cannot hold the voice or answer a later request
-		// with a stale transcript.
+		// A cancelled, timed-out, or crashed worker is killed so its
+		// model process cannot hold the voice or answer a later
+		// request with a stale transcript.
 		w.kill()
 		if ctx.Err() != nil {
 			return "", ctx.Err()

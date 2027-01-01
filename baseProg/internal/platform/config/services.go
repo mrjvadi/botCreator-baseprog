@@ -353,8 +353,11 @@ type ChartConfig struct {
 // process and ModelPath/ModelSHA256/ModelVersion pin the model file.
 // Any of them missing or mismatched means model_unavailable
 // fail-closed, never a fabricated transcript and never a download.
-// Workers 0 means the real core count (GOMAXPROCS), capped; each
-// worker is a separate process with threads=1.
+// Workers 0 means the real core count (GOMAXPROCS) and is the hard
+// cap: validation rejects workers above cores, queue_size above 64,
+// and per_instance_concurrency above 4 (STT-05/08); the service
+// also clamps explicitly. Each worker is a separate process with
+// threads=1.
 type STTConfig struct {
 	ServiceConfig          `yaml:",inline"`
 	Engine                 string   `yaml:"engine"` // "tinyasr" | "fake"

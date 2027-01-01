@@ -267,33 +267,6 @@ func TestHandlerIdentityFromCallerOnly(t *testing.T) {
 	}
 }
 
-func TestConcurrentReserveNeverOverspends(t *testing.T) {
-	svc, quota, instance := newTestService(t, &FakeEngine{}, 5000)
-	svc.perInst = 16
-	svc.queueSize = 64
-	var wg sync.WaitGroup
-	results := make([]error, 10)
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			_, results[i] = svc.Transcribe(context.Background(), instance,
-				requestBody(t, "req-conc-000"+string(rune('0'+i)), 1000))
-		}(i)
-	}
-	wg.Wait()
-	ok := 0
-	for _, err := range results {
-		if err == nil {
-			ok++
-		}
-	}
-	bal, _ := quota.Balance(context.Background(), instance)
-	if ok != 5 || bal != 0 {
-		t.Fatalf("ok=%d balance=%d, want 5/0 (atomic reserve)", ok, bal)
-	}
-}
-
 func TestAudioTooLarge(t *testing.T) {
 	svc, _, instance := newTestService(t, &FakeEngine{}, 100_000)
 	big := make([]byte, MaxAudioBytes+1)

@@ -197,7 +197,7 @@ func Defaults() Config {
 			STT: STTConfig{
 				ServiceConfig:          ServiceConfig{Enabled: true, Timeout: 30 * time.Second},
 				Engine:                 "tinyasr",
-				Workers:                0, // real core count, capped in the service
+				Workers:                0, // real core count; hard cap, above cores rejected/clamped
 				QueueSize:              64,
 				PerInstanceConcurrency: 4,
 			},

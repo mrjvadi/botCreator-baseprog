@@ -24,12 +24,21 @@
 //     scope is stt.transcribe. Per-instance quota is a seconds
 //     balance, separate from byte traffic and from cost, reserved
 //     atomically before queueing and transcription and released on
-//     service error, timeout, or a full queue. The default balance
+//     service error, timeout, cancellation, or a full queue. Reserve
+//     and settle are both max(declared valid duration, trustworthy
+//     measured duration from WAV samples, Opus packets, or MP3
+//     frames); a forged header or unreadable compressed duration
+//     fails closed and settle never returns below the declaration.
+//     Workers never exceed the real core count, the queue is at most
+//     64, and per-instance concurrency is at most 4; config above a
+//     cap is rejected and clamped. The default balance
 //     is zero: granting quota is an owner/CreatorBot decision that
 //     is still pending, so an ungranted instance fails closed.
 //   - Privacy: voice lives only in request memory and in one 0600
 //     temp file for the worker, zeroed and deleted on success,
-//     error, timeout, and cancellation. The transcript is returned
+//     error, timeout, and cancellation. Cancellation kills the
+//     worker immediately and frees the slot and reservation at once;
+//     it never waits out the request timeout. The transcript is returned
 //     only in the response of the same request; it is never logged,
 //     cached, or stored. Durable records hold quota metadata only.
 package stt

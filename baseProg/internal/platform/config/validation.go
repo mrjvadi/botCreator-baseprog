@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -138,9 +139,8 @@ func validateRanges(cfg *Config) {
 	if stt.Engine != "tinyasr" && stt.Engine != "fake" {
 		log.Fatalf("config: stt engine must be tinyasr or fake")
 	}
-	if stt.Workers < 0 || stt.Workers > 16 || stt.QueueSize < 0 || stt.QueueSize > 1024 ||
-		stt.PerInstanceConcurrency < 0 || stt.PerInstanceConcurrency > 64 {
-		log.Fatalf("config: stt workers/queue_size/per_instance_concurrency out of range")
+	if err := validateSTTCaps(stt); err != nil {
+		log.Fatalf("config: %v", err)
 	}
 	if stt.ModelSHA256 != "" && (len(stt.ModelSHA256) != 64 || !isHex(stt.ModelSHA256)) {
 		log.Fatalf("config: stt model_sha256 must be a full 64-char hex SHA256")
@@ -150,6 +150,18 @@ func validateRanges(cfg *Config) {
 		log.Fatalf("config: cdn max_upload_mb/owner_quota_mb out of range for the 2000000000 byte disk cap")
 	}
 	walkRanges(reflect.ValueOf(cfg).Elem(), "config")
+}
+
+// validateSTTCaps enforces the hard caps of LAW-BASEPROG-STT-05/08:
+// workers at most the real core count, queue at most 64, per-instance
+// at most 4. Above a cap is a config error, never a silent larger
+// pool; the stt service also clamps explicitly as defense in depth.
+func validateSTTCaps(stt STTConfig) error {
+	if stt.Workers < 0 || stt.Workers > runtime.GOMAXPROCS(0) || stt.QueueSize < 0 || stt.QueueSize > 64 ||
+		stt.PerInstanceConcurrency < 0 || stt.PerInstanceConcurrency > 4 {
+		return fmt.Errorf("stt workers/queue_size/per_instance_concurrency above hard caps (workers<=cores queue<=64 per_instance<=4)")
+	}
+	return nil
 }
 
 func walkRanges(v reflect.Value, path string) {

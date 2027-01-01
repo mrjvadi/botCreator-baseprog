@@ -87,11 +87,28 @@ type Identity struct {
 	Legacy bool
 }
 
+// exactScopeEndpoints require the exact service/endpoint scope: a
+// service-level scope (or legacy "*") never grants them. Voice
+// search carries the user's voice and per-instance quota, so its
+// scope music/voice-search is separate and exact
+// (LAW-BASEPROG-STT-06/07).
+var exactScopeEndpoints = map[string]bool{
+	"music/voice-search": true,
+}
+
 // Allows reports whether the identity may call service/endpoint. "*" only
-// ever comes from a legacy key inside its migration window.
+// ever comes from a legacy key inside its migration window, and it
+// never grants an exact-scope endpoint.
 func (id Identity) Allows(service, endpoint string) bool {
+	exact := service + "/" + endpoint
 	for _, s := range id.Scopes {
-		if s == "*" || s == service || s == service+"/"+endpoint {
+		if s == exact {
+			return true
+		}
+		if exactScopeEndpoints[exact] {
+			continue
+		}
+		if s == "*" || s == service {
 			return true
 		}
 	}

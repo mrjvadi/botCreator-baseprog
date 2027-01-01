@@ -30,7 +30,8 @@ Open deployment facts, stated plainly:
 - Worker RAM measured locally is about 110 to 130 MB per worker at
   threads=1; worker count equals the real core count and stays
   inside the container cap of 2 CPU cores and 4 GB RAM.
-- Quota granting, pricing, the CreatorBot traffic receiver, real
+- Quota granting, pricing, the CreatorBot traffic relay and ack
+  with dedup on report_id, real
   Persian acceptance tests on the platform server, and inspector
   approval are still open. Voice search is not sold or promised
   until they close.

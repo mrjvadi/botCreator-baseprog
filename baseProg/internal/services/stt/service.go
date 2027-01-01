@@ -47,21 +47,39 @@ type Service struct {
 // unavailable engine (fail-closed), never a fatal and never a fake
 // transcript. The fake engine is built only when explicitly
 // configured; main refuses it in production.
+// Hard capacity caps of LAW-BASEPROG-STT-05/08: workers never above
+// the real core count, queue at most 64, per-instance at most 4.
+// Config above a cap is rejected by config validation and clamped
+// explicitly here as defense in depth, so no construction path can
+// run above the law.
+const (
+	MaxQueueSize        = 64
+	MaxPerInstanceQueue = 4
+)
+
+func clampCaps(workers, queue, perInst int) (int, int, int) {
+	cores := runtime.GOMAXPROCS(0)
+	if cores < 1 {
+		cores = 1
+	}
+	if workers <= 0 || workers > cores {
+		workers = cores
+	}
+	if queue <= 0 || queue > MaxQueueSize {
+		queue = MaxQueueSize
+	}
+	if perInst <= 0 || perInst > MaxPerInstanceQueue {
+		perInst = MaxPerInstanceQueue
+	}
+	return workers, queue, perInst
+}
+
 func New(cfg Config) *Service {
-	workers := cfg.Workers
-	if workers <= 0 {
-		workers = runtime.GOMAXPROCS(0)
-	}
-	if workers > 16 {
-		workers = 16
-	}
-	queue := cfg.QueueSize
-	if queue <= 0 {
-		queue = 64
-	}
-	perInst := cfg.PerInstanceConcurrency
-	if perInst <= 0 {
-		perInst = 4
+	workers, queue, perInst := clampCaps(cfg.Workers, cfg.QueueSize, cfg.PerInstanceConcurrency)
+	if workers != cfg.Workers && cfg.Workers > 0 || queue != cfg.QueueSize && cfg.QueueSize > 0 ||
+		perInst != cfg.PerInstanceConcurrency && cfg.PerInstanceConcurrency > 0 {
+		log.Printf("stt: config above hard caps clamped workers=%d queue=%d per_instance=%d (cores=%d queue_cap=%d per_instance_cap=%d)",
+			workers, queue, perInst, runtime.GOMAXPROCS(0), MaxQueueSize, MaxPerInstanceQueue)
 	}
 	engine := cfg.EngineOverride
 	if engine == nil {
@@ -114,15 +132,17 @@ func (s *Service) Ready() bool { return s.engine != nil && s.engine.Ready() }
 // Stats is the operational snapshot used by tests and reports:
 // queue depth and worker count, never audio or transcript.
 type Stats struct {
-	Workers int
-	Queued  int
-	Ready   bool
+	Workers     int
+	QueueSize   int
+	PerInstance int
+	Queued      int
+	Ready       bool
 }
 
 func (s *Service) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Stats{Workers: s.workers, Queued: s.queued, Ready: s.Ready()}
+	return Stats{Workers: s.workers, QueueSize: s.queueSize, PerInstance: s.perInst, Queued: s.queued, Ready: s.Ready()}
 }
 
 // Close stops worker processes.
