@@ -37,6 +37,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -107,8 +108,9 @@ type Report struct {
 	Result         string     `json:"result"` // complete|partial|rejected
 	OccurredAt     time.Time  `json:"occurred_at"`
 	// Outbox state (baseprog side only; still sent so a receiver can log it).
-	Status      string    `json:"status"` // pending|acked
+	Status      string    `json:"status"` // pending|acked|dead
 	Attempts    int       `json:"attempts"`
+	NextRetryAt time.Time `json:"next_retry_at,omitempty"` // poison-queue backoff (A2-P1-16)
 	LastError   string    `json:"last_error,omitempty"`
 	AckStatus   string    `json:"ack_status,omitempty"`   // applied|duplicate
 	SettleError string    `json:"settle_error,omitempty"` // settle/release failure, recorded never ignored
@@ -445,6 +447,35 @@ func (r *Recorder) Record(ctx context.Context, op Operation) (Report, error) {
 // deliver attempts one send and persists the outcome. It never loses the
 // report: failure only updates attempts/last_error, status stays pending.
 // Only called in enforce mode for project reports.
+// MaxDeliveryAttempts bounds retries before a report dead-letters:
+// it stays stored and visible with status dead, never silently
+// dropped, and never blocks the queue behind it (A2-P1-16).
+const MaxDeliveryAttempts = 20
+
+func (r *Recorder) persist(ctx context.Context, rep Report) Report {
+	if err := r.store.Update(ctx, rep); err != nil {
+		log.Printf("traffic: update report %s failed: %v", rep.ReportID, err)
+		rep.LastError = "update failed: " + err.Error()
+	}
+	return rep
+}
+
+func (r *Recorder) failDelivery(ctx context.Context, rep Report) Report {
+	if rep.Attempts >= MaxDeliveryAttempts {
+		rep.Status = "dead"
+		rep.NextRetryAt = time.Time{}
+	} else if rep.Attempts >= 3 {
+		// First retries are immediate; persistent failures back off
+		// so a poison report cannot block the queue (A2-P1-16).
+		delay := time.Duration(1<<min(rep.Attempts-3, 7)) * 30 * time.Second
+		if delay > time.Hour {
+			delay = time.Hour
+		}
+		rep.NextRetryAt = r.now().UTC().Add(delay)
+	}
+	return r.persist(ctx, rep)
+}
+
 func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 	if r.sender == nil || !r.enforce {
 		return rep
@@ -454,16 +485,14 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 		// reservation to reconcile against: it stays pending for
 		// reconciliation, it is never sent as a bare deduction.
 		rep.LastError = ErrReportWithoutReservation.Error()
-		_ = r.store.Update(ctx, rep)
-		return rep
+		return r.failDelivery(ctx, rep)
 	}
 	rep.Attempts++
 	ack, err := r.sender.Send(ctx, rep)
 	rep.UpdatedAt = r.now().UTC()
 	if err != nil {
 		rep.LastError = err.Error()
-		_ = r.store.Update(ctx, rep)
-		return rep
+		return r.failDelivery(ctx, rep)
 	}
 	// The ack must echo the exact binding: empty or foreign
 	// report_id/operation_id/owner is never accepted (A2-P0-02).
@@ -471,8 +500,7 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 		(ack.Owner != "" && ack.Owner != rep.Owner) {
 		rep.LastError = fmt.Sprintf("ack binding mismatch: report_id=%q operation_id=%q owner=%q",
 			ack.ReportID, ack.OperationID, ack.Owner)
-		_ = r.store.Update(ctx, rep)
-		return rep
+		return r.failDelivery(ctx, rep)
 	}
 	// An ack is only success when it deducted exactly this report's
 	// total (duplicate carries the original deducted_bytes). Applied
@@ -482,14 +510,13 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 		(ack.Status != "applied" && ack.Status != "duplicate") {
 		rep.LastError = fmt.Sprintf("ack mismatch: status=%q deducted=%d want=%d insufficient=%v",
 			ack.Status, ack.DeductedBytes, rep.TotalBytes(), ack.Insufficient)
-		_ = r.store.Update(ctx, rep)
-		return rep
+		return r.failDelivery(ctx, rep)
 	}
 	rep.Status = "acked"
 	rep.AckStatus = ack.Status
 	rep.LastError = ""
-	_ = r.store.Update(ctx, rep)
-	return rep
+	rep.NextRetryAt = time.Time{}
+	return r.persist(ctx, rep)
 }
 
 // FlushPending retries queued reports (same report_ids and bindings)
@@ -532,6 +559,59 @@ func (r *Recorder) Usage(ctx context.Context, owner string, limit int) ([]Report
 		return nil, fmt.Errorf("%w: %v", ErrReservedOwner, err)
 	}
 	return r.store.ListByOwner(ctx, owner, limit)
+}
+
+// UsagePage is Usage with pagination and an occurred-at range
+// (A2-P2-12): page totals are labelled as page totals by the caller,
+// never presented as grand totals.
+func (r *Recorder) UsagePage(ctx context.Context, owner string, offset, limit int, from, to time.Time) ([]Report, bool, error) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return nil, false, ErrNoOwner
+	}
+	if _, err := apikeys.ValidateOwner(owner); err != nil {
+		return nil, false, fmt.Errorf("%w: %v", ErrReservedOwner, err)
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	type ranger interface {
+		ListByOwnerRange(ctx context.Context, owner string, from, to time.Time, offset, limit int) ([]Report, error)
+	}
+	if rs, ok := r.store.(ranger); ok {
+		reps, err := rs.ListByOwnerRange(ctx, owner, from, to, offset, limit+1)
+		if err != nil {
+			return nil, false, err
+		}
+		hasMore := len(reps) > limit
+		if hasMore {
+			reps = reps[:limit]
+		}
+		return reps, hasMore, nil
+	}
+	reps, err := r.store.ListByOwner(ctx, owner, offset+limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	var filtered []Report
+	for _, rep := range reps {
+		if (!from.IsZero() && rep.OccurredAt.Before(from)) || (!to.IsZero() && rep.OccurredAt.After(to)) {
+			continue
+		}
+		filtered = append(filtered, rep)
+	}
+	if offset >= len(filtered) {
+		return nil, false, nil
+	}
+	filtered = filtered[offset:]
+	hasMore := len(filtered) > limit
+	if hasMore {
+		filtered = filtered[:limit]
+	}
+	return filtered, hasMore, nil
 }
 
 // MaxReserveBytes caps one reservation chunk (A2-P1-17).

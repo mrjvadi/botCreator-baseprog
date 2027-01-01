@@ -185,11 +185,16 @@ func (h *healthTracker) record(ctx context.Context, providerID string, ok bool, 
 	status := h.deriveStatus(providerID, snap)
 
 	if snap.PrevStatus != status {
-		if snap.PrevStatus != "" { // nothing to transition from on the very first-ever observation
-			h.publishStatusChanged(providerID, snap.PrevStatus, status)
+		// Atomic transition claim (B2-P2-01): only the process that
+		// CAS-swaps prev_status publishes, so concurrent recorders
+		// cannot double-publish or lose the transition.
+		swapped, err := prevStatusCAS.Run(ctx, h.rdb, []string{healthKey(providerID)}, snap.PrevStatus, status).Int64()
+		if err != nil {
+			log.Printf("currency: health record %q: prev_status CAS: %v", providerID, err)
+			return
 		}
-		if err := h.rdb.HSet(ctx, healthKey(providerID), "prev_status", status).Err(); err != nil {
-			log.Printf("currency: health record %q: write prev_status: %v", providerID, err)
+		if swapped == 1 && snap.PrevStatus != "" {
+			h.publishStatusChanged(providerID, snap.PrevStatus, status)
 		}
 	}
 }
@@ -224,11 +229,9 @@ func (h *healthTracker) deriveStatus(providerID string, snap healthSnapshot) str
 	}
 
 	age := time.Since(snap.LastActivity)
-	if age < -prioritySourceMaxAge {
-		// Activity more than 5 minutes in the future is degraded:
-		// it is not proof of health. Activity up to 5 minutes in
-		// the future (e.g. +1 minute of clock skew) is within
-		// tolerance and may still be healthy below (B2-P2-01).
+	if age < -5*time.Minute {
+		// Future activity beyond the 5m clock-skew tolerance is degraded,
+		// never proof of health (B2-P2-01 wave2).
 		return "degraded"
 	}
 	switch {
@@ -285,3 +288,11 @@ func (h *healthTracker) publishStatusChanged(providerID, from, to string) {
 		log.Printf("currency: publish provider status %s: %v", providerID, err)
 	}
 }
+
+var prevStatusCAS = redis.NewScript(`
+local cur = redis.call('HGET', KEYS[1], 'prev_status')
+if cur == false then cur = '' end
+if cur ~= ARGV[1] then return 0 end
+redis.call('HSET', KEYS[1], 'prev_status', ARGV[2])
+return 1
+`)

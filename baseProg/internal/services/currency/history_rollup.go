@@ -557,6 +557,18 @@ func (h *historyRoller) Run(ctx context.Context, dry bool, maxBuckets int) (*rol
 	if err != nil {
 		return nil, err
 	}
+	// Distributed lock (B2-P2-06): the in-process mutex cannot stop a
+	// second replica; a lock document with expiry can.
+	release := func() {}
+	if !dry && h.coll != nil {
+		rel, lerr := h.acquireDistributedLock(ctx)
+		if lerr != nil {
+			h.with(func() { rep.Running = false; rep.Error = lerr.Error() })
+			return h.snapshot(), lerr
+		}
+		release = rel
+	}
+	defer release()
 	err = h.execute(ctx, rep, dry, maxBuckets)
 	h.with(func() {
 		fin := h.now().UTC()
@@ -1037,4 +1049,25 @@ func newRollup(coll *mongo.Collection) *historyRoller {
 		return nil
 	}
 	return newHistoryRoller(coll)
+}
+
+func (h *historyRoller) acquireDistributedLock(ctx context.Context) (func(), error) {
+	lockColl := h.coll.Database().Collection("history_rollup_lock")
+	now := h.now().UTC()
+	doc := bson.M{"_id": "rollup", "acquired_at": now, "expires_at": now.Add(2 * time.Hour)}
+	if _, err := lockColl.InsertOne(ctx, doc); err != nil {
+		// Expired lock may be taken over exactly once.
+		res, derr := lockColl.DeleteOne(ctx, bson.M{"_id": "rollup", "expires_at": bson.M{"$lt": now}})
+		if derr != nil || res.DeletedCount == 0 {
+			return nil, errRollupBusy
+		}
+		if _, err := lockColl.InsertOne(ctx, doc); err != nil {
+			return nil, errRollupBusy
+		}
+	}
+	return func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = lockColl.DeleteOne(rctx, bson.M{"_id": "rollup", "acquired_at": now})
+	}, nil
 }

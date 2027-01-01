@@ -183,6 +183,8 @@ func (s *Service) refreshCatalog(ctx context.Context) error {
 	s.catalog.backfillRawKeyClaims(ctx, records)
 	idx := newSymbolIndex(records)
 	s.symbolIdx.Store(&idx)
+	rev := buildReverseKeyIndex(records)
+	s.reverseIdx.Store(&rev)
 	s.store.updateIndexes(records)
 	return nil
 }

@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"baseprog/internal/platform/fmtx"
 	"context"
 	"encoding/xml"
 	"fmt"
@@ -247,21 +248,7 @@ func formatNumber(v float64) string {
 	return s
 }
 
-func groupThousands(s string) string {
-	intPart, frac, hasFrac := strings.Cut(s, ".")
-	var b strings.Builder
-	for i, r := range intPart {
-		if i > 0 && (len(intPart)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	if hasFrac {
-		b.WriteByte('.')
-		b.WriteString(frac)
-	}
-	return b.String()
-}
+func groupThousands(s string) string { return fmtx.GroupThousands(s) }
 
 // containsRTL decides text direction from the label itself rather than
 // from a locale parameter: the currency service hands out Persian labels

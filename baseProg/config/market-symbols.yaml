@@ -1,30 +1,30 @@
-# نمادهای کالا و شاخص — نفت، انرژی، فلزات، شاخص بورس.
+# Commodity and index symbols: oil, energy, metals, stock index.
 #
-# این‌ها از قبل در داده‌ی خام tgju بودن ولی هیچ‌وقت وارد کاتالوگ نشدن، پس
-# قابل استعلام نبودن. برخلاف کریپتو که اسلاگش خودش یک نام قابل‌استفاده بود
-# (solana → «Solana»)، این‌جا کلیدهای خام نامی نیستن که به کاربر نشون بدی
-# (`base_global_copper`, `gc64`)، پس هر کدوم باید دستی نام‌گذاری بشن — و
-# همین فایل جاییه که این کار انجام می‌شه.
+# These existed in raw tgju data but never entered the catalog, so
+# they were unqueryable. Unlike crypto slugs, raw keys here are not
+# display names (base_global_copper, gc64), so each is named by hand
+# in this file.
 #
-# `quote_in` یعنی این نماد برای همه، به همون واحد گزارش بشه. نفت در هر
-# زبانی دلار بر بشکه‌ست؛ تبدیلش به تومانِ خواننده از نظر ریاضی درسته و از
-# نظر معنا بی‌فایده — «یک بشکه، بیست‌وسه میلیون تومان» عددی نیست که کسی
-# باهاش کار کنه. نمادهای ایرانی (نقره، شاخص بورس) این رو ندارن، چون
-# اون‌ها واقعاً به تومان معامله می‌شن.
 #
-# واحد پول عمدیه و حدسی نیست: داده‌ی خام هیچ فیلد currency نداره، پس این
-# مقدار تنها چیزیه که مبنای تبدیل قرار می‌گیره. هر چیزی که واحدش قطعی
-# نبود اینجا نیومده — مثلاً غلات tgju به **سنت** بر بوشل هستن نه دلار، و
-# برچسب زدنشون به دلار صد برابر غلط می‌شد. بهتره نباشن تا اینکه غلط باشن.
+# quote_in: report this symbol to everyone in that unit. Oil is USD
+# per barrel in every language; converting to reader Toman is
+# mathematically right and semantically useless. Iranian symbols
+# (silver, stock index) omit it: they really trade in Toman.
 #
-# `sources` (به‌جای source/key تکی) یعنی فهرست اولویت‌دار: اولین منبعِ سالم
-# برنده‌ست و بقیه پشتیبانن. نفت و فلزات از biquote میان که دلاری و از فید
-# MT5 هستن؛ tgju پشتیبان می‌مونه. واحدها قبل از این ترتیب با هم مقایسه
-# شدن و یکی بودن (مس: tgju ۱۴٬۵۴۸ در برابر biquote ۱۴٬۵۸۹ — هر دو بر تن)،
-# چون منبعی که واحدش فرق کنه در این حالت بی‌سروصدا عدد را عوض می‌کنه.
+#
+# Currency is deliberate, never guessed: raw data has no currency
+# field, so this value is the only conversion basis. Anything with
+# uncertain unit is excluded (tgju grains are cents/bushel, not USD;
+# labelling them USD would be 100x wrong). Absent beats wrong.
+#
+# sources (vs single source/key): priority list, first healthy wins,
+# rest are backup. Oil/metals come from biquote (USD, MT5 feed); tgju
+# stays backup. Units were compared first and matched (copper tgju
+# 14548 vs biquote 14589, both per tonne), because a source with a
+# different unit would silently change the number.
 symbols:
-  # UKOIL خودِ نفت برنت است. روی همین سرویس نمادی به اسم BRENT هم هست که
-  # سهام NYSE است نه نفت — همین تله عیناً در Twelve Data هم وجود داره.
+  # UKOIL is Brent oil itself. BRENT on this service is NYSE equity,
+  # not oil; same trap exists in Twelve Data.
   # tgju was a second source here and was removed. Measured live against
   # the real Brent future on a day it moved −3.2%: biquote was 0.75% off,
   # tgju was 3.4% off — tgju's own upstream oil figure had not moved in
@@ -39,7 +39,7 @@ symbols:
     en: Brent Crude Oil (barrel)
     fa: نفت برنت (بشکه)
 
-  # USOIL = وست تگزاس اینترمدیت. tgju نداشتش، پس تک‌منبعه.
+  # USOIL = WTI. tgju lacks it, so single-source.
   - symbol: wti
     key: biquote_usoil
     source: biquote
@@ -72,9 +72,9 @@ symbols:
     en: Gasoline RBOB (gallon)
     fa: بنزین (گالن)
 
-  # شاخص کل بورس تهران. واحدش «واحد» است نه پول — IRT اینجا فقط به این
-  # معناست که عدد بدون تبدیل به مخاطب فارسی‌زبان نشون داده بشه. درخواستش
-  # با واحد دیگه معنای درستی نداره.
+  # Tehran stock index. Unit is points, not money; IRT only means
+  # show the number unconverted to Persian readers. Other units
+  # have no correct meaning.
   - symbol: bourse
     key: bourse
     source: tgju
@@ -87,14 +87,14 @@ symbols:
     source: tgju
     currency: IRT
     en: Silver 999
-    fa: نقره ۹۹۹
+    fa: نقره 999
 
   - symbol: silver925
     key: silver_925
     source: tgju
     currency: IRT
     en: Silver 925
-    fa: نقره ۹۲۵
+    fa: نقره 925
 
   - symbol: copper
     quote_in: USD
@@ -136,9 +136,9 @@ symbols:
     en: Steel (tonne)
     fa: فولاد (تن)
 
-  # سرویس‌های خودمون. کلید خامشون رو productPriceAgent می‌نویسه (نه یک
-  # منبع بیرونی) — ولی از این‌جا به بعد مثل هر نماد دیگه‌ای رفتار می‌کنن:
-  # سرچ، تبدیل واحد، تاریخچه و نمودار.
+  # Our own services. Raw keys are written by productPriceAgent, then
+  # behave like any symbol: search, conversion, history, chart.
+  #
   - symbol: vpn_direct
     key: internal_vpn_direct
     source: internal

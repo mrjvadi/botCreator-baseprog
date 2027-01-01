@@ -140,9 +140,18 @@ func main() {
 	// renders somewhere permanent and delete the one it replaces. The
 	// two closures below are chart's whole view of the CDN — it never
 	// sees the store itself, the same way no service here sees *nats.Conn.
-	cdnStore, err := cdn.NewStore(cfg.Services.CDN.DataDir)
-	if err != nil {
-		log.Fatalf("cdn: %v", err)
+	// Enabled has one meaning (A2-P1-07): a disabled service is not
+	// registered (no route, no subject, no agent) and its storage is
+	// not built, so a worker with cdn disabled starts without it.
+	cdnEnabled := cfg.Services.CDN.Enabled
+	chartEnabled := cfg.Services.Chart.Enabled
+	var cdnStore *cdn.Store
+	if cdnEnabled || chartEnabled {
+		var err error
+		cdnStore, err = cdn.NewStore(cfg.Services.CDN.DataDir)
+		if err != nil {
+			log.Fatalf("cdn: %v", err)
+		}
 	}
 	// LAW-BASEPROG-DISK-01 usage reporting: every service's real
 	// measured disk use is logged at startup and every 5 minutes
@@ -161,7 +170,9 @@ func main() {
 				}
 				cancel()
 			}
-			if rep, err := cdnStore.DiskUsageReport(); err != nil {
+			if cdnStore == nil {
+				// cdn disabled: nothing to measure
+			} else if rep, err := cdnStore.DiskUsageReport(); err != nil {
 				log.Printf("diskcap: usage service=cdn measure failed: %v", err)
 			} else {
 				rep.Log()
@@ -179,7 +190,7 @@ func main() {
 			}
 		}
 	}()
-	if cfg.Services.CDN.OwnerQuotaMB > 0 {
+	if cdnStore != nil && cfg.Services.CDN.OwnerQuotaMB > 0 {
 		cdnStore.SetQuota(int64(cfg.Services.CDN.OwnerQuotaMB) << 20)
 	}
 	// Chart's whole view of cdn: save/delete with explicit owner;
@@ -204,17 +215,28 @@ func main() {
 	// config.Load()); the shared Redis/Mongo/Elasticsearch clients built
 	// above are injected only into the services that use them.
 	reg := core.NewRegistry()
-	reg.Register(currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("currency"), Subscribe: subscribeFor("currency"), Chart: chartSvc}))
-	reg.Register(news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")}))
-	reg.Register(movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")}))
-	reg.Register(music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")}))
-	reg.Register(jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publishFor("jokes")}))
-	reg.Register(fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("fortune")}))
-	reg.Register(weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publishFor("weather")}))
-	reg.Register(dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")}))
-	reg.Register(translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")}))
-	reg.Register(telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")}))
-	reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec, Store: cdnStore}))
+	registerIf := func(enabled bool, svc core.Service) {
+		if enabled {
+			reg.Register(svc)
+		} else {
+			log.Printf("service %s disabled: no route, subject or agent", svc.Name())
+		}
+	}
+	registerIf(cfg.Services.Currency.Enabled, currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("currency"), Subscribe: subscribeFor("currency"), Chart: chartSvc}))
+	registerIf(cfg.Services.News.Enabled, news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")}))
+	registerIf(cfg.Services.Movies.Enabled, movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")}))
+	registerIf(cfg.Services.Music.Enabled, music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")}))
+	registerIf(cfg.Services.Jokes.Enabled, jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publishFor("jokes")}))
+	registerIf(cfg.Services.Fortune.Enabled, fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("fortune")}))
+	registerIf(cfg.Services.Weather.Enabled, weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publishFor("weather")}))
+	registerIf(cfg.Services.Dictionary.Enabled, dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")}))
+	registerIf(cfg.Services.Translation.Enabled, translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")}))
+	registerIf(cfg.Services.Telegram.Enabled, telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")}))
+	if cdnEnabled {
+		reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec, Store: cdnStore}))
+	} else {
+		log.Printf("service cdn disabled: no route, subject or agent")
+	}
 	// Register the next services here — add its typed config to
 	// ServicesConfig (internal/platform/config/services.go) and its
 	// default values (defaults.go); nothing else in this file changes.
@@ -283,10 +305,10 @@ func main() {
 	}
 
 	if !runTransports {
-		// worker-only: nothing to serve, nothing to shut down gracefully —
-		// just run until told to stop.
 		<-ctx.Done()
 		log.Println("shutting down...")
+		sched.Wait()
+		closeClients(redisClient, mongoClient)
 		return
 	}
 
@@ -298,30 +320,67 @@ func main() {
 
 	srv := httpapi.New(cfg.Server.HTTPAddr, reg, httpapi.Deps{
 		Keys: keysStore, Redis: redisClient, Recorder: trafficRec})
+	listenerErr := make(chan error, 2)
 	go func() {
 		log.Printf("http: listening on %s", cfg.Server.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("http: %v", err)
+			listenerErr <- fmt.Errorf("http: %w", err)
 		}
 	}()
 
 	// cdn's raw upload/serve listener — a second HTTP server, deliberately
 	// separate from srv above: file bytes don't fit httpapi's JSON-body
 	// transport. It shares the same Redis client and key fallback.
-	cdnRaw := cdn.NewRawServerWithOptions(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys(), trafficRec, cdn.WithPublicBaseURL(cfg.Services.CDN.PublicBaseURL))
-	go func() {
-		log.Printf("cdn: raw listener on %s", cfg.Services.CDN.RawAddr)
-		if err := cdnRaw.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("cdn: %v", err)
-		}
-	}()
+	var cdnRaw *cdn.RawServer
+	if cdnEnabled {
+		cdnRaw = cdn.NewRawServerWithOptions(cfg.Services.CDN.RawAddr, cdnStore, int64(cfg.Services.CDN.MaxUploadMB)<<20, redisClient, staticAPIKeys(), trafficRec, cdn.WithPublicBaseURL(cfg.Services.CDN.PublicBaseURL))
+		go func() {
+			log.Printf("cdn: raw listener on %s", cfg.Services.CDN.RawAddr)
+			if err := cdnRaw.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				listenerErr <- fmt.Errorf("cdn: %w", err)
+			}
+		}()
+	}
 
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err := <-listenerErr:
+		log.Printf("listener failed, shutting down: %v", err)
+		stop()
+	}
 	log.Println("shutting down...")
-	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	srv.Shutdown(shutCtx)
-	cdnRaw.Shutdown(shutCtx)
+	// Each server gets its own deadline; errors are reported, agents
+	// are waited for, and clients are closed (A2-P2-16).
+	shutdownOne := func(name string, s interface{ Shutdown(context.Context) error }) {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := s.Shutdown(shutCtx); err != nil {
+			log.Printf("shutdown %s: %v", name, err)
+		}
+		cancel()
+	}
+	shutdownOne("http", srv)
+	if cdnRaw != nil {
+		shutdownOne("cdn", cdnRaw)
+	}
+	sched.Wait()
+	closeClients(redisClient, mongoClient)
+}
+
+// closeClients closes the shared Redis/Mongo clients on shutdown;
+// Elasticsearch's client has no Close in this version.
+func closeClients(redisClient interface{ Close() error }, mongoClient *mongo.Client) {
+	if redisClient != nil {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("shutdown redis: %v", err)
+		}
+	}
+	if mongoClient != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := mongoClient.Disconnect(ctx); err != nil {
+			log.Printf("shutdown mongo: %v", err)
+		}
+	}
 }
 
 // validateBootstrapSecrets aborts startup on a sample, placeholder, or
@@ -423,13 +482,13 @@ func adminErrorCode(err error) string {
 }
 
 func adminSafeError(err error) error {
-	// Validation messages from apikeys are operator-facing and carry
-	// no secret value; anything else collapses to its code.
-	code := adminErrorCode(err)
-	if code == "invalid_request" && strings.HasPrefix(err.Error(), "apikeys:") {
-		return err
+	// Allowlist only: stable codes, never raw error text that could
+	// carry a record fragment (wave2). The manual-key refusal is an
+	// explicit operator-facing message with no value in it.
+	if errors.Is(err, apikeys.ErrManualKeyForbidden) {
+		return apikeys.ErrManualKeyForbidden
 	}
-	return errors.New(code)
+	return errors.New(adminErrorCode(err))
 }
 
 // runAudited is the one audit contract for admin writes and config

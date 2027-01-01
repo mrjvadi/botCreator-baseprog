@@ -2,20 +2,43 @@ package env
 
 import (
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestDurationFallsBackForInvalidOrNonPositiveValues(t *testing.T) {
-	const key = "BASEPROG_TEST_DURATION"
-	const fallback = 5 * time.Second
-	for _, value := range []string{"not-a-duration", "0s", "-1s"} {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv(key, value)
-			if got := Duration(key, fallback); got != fallback {
-				t.Fatalf("Duration(%q) = %v, want fallback %v", value, got, fallback)
-			}
-		})
+// Invalid env values fail startup loudly (A2-P1-06), never silently
+// become the default; the message names the variable, not its value.
+func TestInvalidEnvValuesFailLoudly(t *testing.T) {
+	if os.Getenv("BASEPROG_ENV_FATAL_CHILD") == "1" {
+		switch os.Getenv("BASEPROG_ENV_FATAL_KIND") {
+		case "duration":
+			Duration("BASEPROG_TEST_DURATION", time.Second)
+		case "int":
+			Int("BASEPROG_TEST_INT", 7)
+		case "bool":
+			Bool("TEST_BOOL", true)
+		}
+		return
+	}
+	for _, tc := range []struct{ kind, key, value string }{
+		{"duration", "BASEPROG_TEST_DURATION", "not-a-duration-secret"},
+		{"duration", "BASEPROG_TEST_DURATION", "0s"},
+		{"duration", "BASEPROG_TEST_DURATION", "-1s"},
+		{"int", "BASEPROG_TEST_INT", "bad"},
+		{"int", "BASEPROG_TEST_INT", "0"},
+		{"bool", "TEST_BOOL", "maybe"},
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run=TestInvalidEnvValuesFailLoudly")
+		cmd.Env = append(os.Environ(), "BASEPROG_ENV_FATAL_CHILD=1", "BASEPROG_ENV_FATAL_KIND="+tc.kind, tc.key+"="+tc.value)
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("%s=%q: child succeeded, want fatal; out=%s", tc.key, tc.value, out)
+		}
+		if !strings.Contains(string(out), tc.key) || strings.Contains(string(out), "not-a-duration-secret") {
+			t.Fatalf("%s=%q: fatal must name variable only, out=%s", tc.key, tc.value, out)
+		}
 	}
 }
 
@@ -30,26 +53,20 @@ func TestDurationReadsPositiveValue(t *testing.T) {
 	}
 }
 
-func TestIntReadsPositiveValuesAndFallsBack(t *testing.T) {
+func TestIntReadsPositiveValues(t *testing.T) {
 	const key = "BASEPROG_TEST_INT"
-	for _, value := range []string{"bad", "0", "-1"} {
-		t.Setenv(key, value)
-		if got := Int(key, 7); got != 7 {
-			t.Fatalf("Int(%q) = %d, want 7", value, got)
-		}
-	}
 	t.Setenv(key, "12")
 	if got := Int(key, 7); got != 12 {
 		t.Fatalf("Int() = %d, want 12", got)
 	}
 }
 
-// TestBoolAcceptsEveryParseBoolSpellingAndFallsBack. Bool deliberately has
+// TestBoolAcceptsEveryParseBoolSpelling. Bool deliberately has
 // no "positive value only" filter of the kind Int/Duration apply: false is
 // a real value a caller may be setting (CHART_RETAIN_ON_REPLACE=false),
 // and treating it as "unset" would make the flag impossible to turn off
 // once a config file turned it on.
-func TestBoolAcceptsEveryParseBoolSpellingAndFallsBack(t *testing.T) {
+func TestBoolAcceptsEveryParseBoolSpelling(t *testing.T) {
 	const key = "TEST_BOOL"
 	for _, v := range []string{"1", "t", "T", "true", "TRUE", "True"} {
 		t.Setenv(key, v)
@@ -63,7 +80,7 @@ func TestBoolAcceptsEveryParseBoolSpellingAndFallsBack(t *testing.T) {
 			t.Errorf("Bool(%q) = true, want false", v)
 		}
 	}
-	for _, v := range []string{"", "yes", "maybe"} {
+	for _, v := range []string{""} {
 		t.Setenv(key, v)
 		if !Bool(key, true) {
 			t.Errorf("Bool(%q) should have fallen back to the default", v)

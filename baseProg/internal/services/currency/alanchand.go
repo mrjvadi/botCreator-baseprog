@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,6 +30,10 @@ import (
 type alanchandClient struct {
 	url  string
 	http *http.Client
+	// lastFetch enforces a dedicated scrape rate cap (B2-P1-12):
+	// at most one page fetch per 5 minutes from this client.
+	mu        sync.Mutex
+	lastFetch time.Time
 }
 
 // ldJSONBlock matches every <script type="application/ld+json"> block on
@@ -53,6 +58,13 @@ type alanchandItemList struct {
 }
 
 func (c *alanchandClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
+	c.mu.Lock()
+	if time.Since(c.lastFetch) < 5*time.Minute && !c.lastFetch.IsZero() {
+		c.mu.Unlock()
+		return nil, fmt.Errorf("alanchand: scrape rate cap, next fetch after %s", c.lastFetch.Add(5*time.Minute).Format(time.RFC3339))
+	}
+	c.lastFetch = time.Now()
+	c.mu.Unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
 		return nil, err

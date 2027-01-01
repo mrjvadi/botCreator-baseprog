@@ -144,7 +144,7 @@ func (s *iconStore) fetch(ctx context.Context, rawURL string) string {
 	// are rejected by the shared client (CHART-10).
 	resp, err := s.fetcher.Get(ctx, rawURL, maxIconBytes)
 	if err != nil {
-		log.Printf("chart: icon unavailable (%v)", err)
+		log.Printf("chart: icon unavailable")
 		return ""
 	}
 	data := resp.Body
@@ -156,7 +156,7 @@ func (s *iconStore) fetch(ctx context.Context, rawURL string) string {
 			Owner: traffic.PlatformOwner, Service: "currency", Endpoint: "chart-icon",
 			Legs: []traffic.LegBytes{{Leg: traffic.LegExternalDownload, Bytes: int64(len(data))}},
 		}); err != nil {
-			log.Printf("chart: record chart-icon traffic: %v", err)
+			log.Printf("chart: record chart-icon traffic failed")
 		}
 	}
 	if len(data) == 0 || len(data) > maxIconBytes {

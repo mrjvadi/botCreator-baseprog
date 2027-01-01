@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -99,7 +101,7 @@ func (s *RedisStore) Update(ctx context.Context, rep Report) error {
 	}
 	pipe := s.rdb.TxPipeline()
 	pipe.Set(ctx, reportKey(rep.ReportID), raw, 0)
-	if rep.Status == "acked" {
+	if rep.Status == "acked" || rep.Status == "dead" {
 		pipe.ZRem(ctx, pendingKey, rep.ReportID)
 	} else if rep.Owner != PlatformOwner {
 		pipe.ZAdd(ctx, pendingKey, redis.Z{Score: float64(rep.OccurredAt.UnixNano()), Member: rep.ReportID})
@@ -112,11 +114,70 @@ func (s *RedisStore) Pending(ctx context.Context, limit int) ([]Report, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	ids, err := s.rdb.ZRange(ctx, pendingKey, 0, int64(limit-1)).Result()
+	// Scan past poison reports in backoff so 100 failing reports can
+	// never block the 101st forever (A2-P1-16).
+	scan := limit * 20
+	if scan < 1000 {
+		scan = 1000
+	}
+	if scan > 5000 {
+		scan = 5000
+	}
+	ids, err := s.rdb.ZRange(ctx, pendingKey, 0, int64(scan-1)).Result()
 	if err != nil {
 		return nil, err
 	}
-	return s.load(ctx, ids)
+	reps, err := s.load(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	out := reps[:0]
+	for _, rep := range reps {
+		if rep.Status == "acked" || rep.Status == "dead" || rep.Owner == PlatformOwner {
+			continue
+		}
+		if !rep.NextRetryAt.IsZero() && rep.NextRetryAt.After(now) {
+			continue
+		}
+		out = append(out, rep)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+// ListByOwnerRange pages one owner's reports newest-first within an
+// occurred-at range (A2-P2-12), owner-checked like ListByOwner.
+func (s *RedisStore) ListByOwnerRange(ctx context.Context, owner string, from, to time.Time, offset, limit int) ([]Report, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	min, max := "-inf", "+inf"
+	if !from.IsZero() {
+		min = fmt.Sprint(from.UnixNano())
+	}
+	if !to.IsZero() {
+		max = fmt.Sprint(to.UnixNano())
+	}
+	ids, err := s.rdb.ZRevRangeByScore(ctx, ownerKey(owner), &redis.ZRangeBy{
+		Min: min, Max: max, Offset: int64(offset), Count: int64(limit),
+	}).Result()
+	if err != nil {
+		return nil, err
+	}
+	reps, err := s.load(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := reps[:0]
+	for _, rep := range reps {
+		if rep.Owner == owner {
+			out = append(out, rep)
+		}
+	}
+	return out, nil
 }
 
 func (s *RedisStore) ListByOwner(ctx context.Context, owner string, limit int) ([]Report, error) {
@@ -204,9 +265,11 @@ func (s *MemoryStore) Update(_ context.Context, rep Report) error {
 func (s *MemoryStore) Pending(_ context.Context, limit int) ([]Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now().UTC()
 	var out []Report
 	for _, rep := range s.reports {
-		if rep.Status != "acked" && rep.Owner != PlatformOwner {
+		if rep.Status != "acked" && rep.Status != "dead" && rep.Owner != PlatformOwner &&
+			(rep.NextRetryAt.IsZero() || !rep.NextRetryAt.After(now)) {
 			out = append(out, rep)
 		}
 	}
@@ -227,6 +290,30 @@ func (s *MemoryStore) ListByOwner(_ context.Context, owner string, limit int) ([
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].OccurredAt.After(out[j].OccurredAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *MemoryStore) ListByOwnerRange(_ context.Context, owner string, from, to time.Time, offset, limit int) ([]Report, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Report
+	for _, rep := range s.reports {
+		if rep.Owner != owner {
+			continue
+		}
+		if (!from.IsZero() && rep.OccurredAt.Before(from)) || (!to.IsZero() && rep.OccurredAt.After(to)) {
+			continue
+		}
+		out = append(out, rep)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].OccurredAt.After(out[j].OccurredAt) })
+	if offset >= len(out) {
+		return nil, nil
+	}
+	out = out[offset:]
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

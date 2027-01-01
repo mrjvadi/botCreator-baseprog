@@ -14,7 +14,7 @@ import (
 
 func TestMeteringMiddleware(t *testing.T) {
 	rdb := newTestRedis(t)
-	h := MeteringMiddleware(rdb)(okHandler())
+	h := MeteringMiddlewareWith(nil, rdb)(okHandler())
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/currency/keys", nil)
 	req.Header.Set("X-API-Key", "somekey")
@@ -32,7 +32,7 @@ func TestMeteringMiddleware(t *testing.T) {
 }
 
 func TestMeteringMiddlewareNilRedisNoop(t *testing.T) {
-	h := MeteringMiddleware(nil)(okHandler())
+	h := MeteringMiddlewareWith(nil, nil)(okHandler())
 	req := httptest.NewRequest(http.MethodGet, "/v1/currency/keys", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

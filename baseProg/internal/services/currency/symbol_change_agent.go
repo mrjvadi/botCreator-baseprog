@@ -86,17 +86,31 @@ func (a *symbolChangeAgent) handleUpdate(ctx context.Context, data []byte) {
 		return
 	}
 	idx := a.svc.symbolIndexSnapshot()
-	for _, sym := range affectedSymbols(idx, changed) {
+	for _, sym := range a.affectedSymbols(idx, changed) {
 		a.emitIfChanged(ctx, sym)
 	}
 }
 
-// affectedSymbols returns every symbol in idx with at least one source
-// key present in changed — a plain scan over the (small, ~a few hundred
-// entries) catalog rather than a reverse index, since this only runs
-// once per incoming batch, not per request.
-func affectedSymbols(idx symbolIndex, changed map[string]Quote) []SymbolRecord {
+// affectedSymbols uses the reverse key index (direct sources plus
+// conversion dependency) so a conversion-only move still emits and a
+// batch never scans the whole catalog (B2-P1-03/B2-P1-13).
+func (a *symbolChangeAgent) affectedSymbols(idx symbolIndex, changed map[string]Quote) []SymbolRecord {
+	seen := map[string]bool{}
 	var out []SymbolRecord
+	if rev := a.svc.reverseIdx.Load(); rev != nil {
+		for key := range changed {
+			for _, slug := range (*rev)[key] {
+				if seen[slug] {
+					continue
+				}
+				seen[slug] = true
+				if sym, ok := idx[slug]; ok {
+					out = append(out, sym)
+				}
+			}
+		}
+		return out
+	}
 	for _, sym := range idx {
 		for _, src := range sym.Sources {
 			if _, ok := changed[src.Key]; ok {
@@ -129,19 +143,27 @@ func (a *symbolChangeAgent) emitIfChanged(ctx context.Context, sym SymbolRecord)
 		a.logAggregateFailure(sym.Symbol, err)
 		return false
 	}
-	prev, hadPrev, err := a.swapLastPrice(ctx, sym.Symbol, res.Price)
+	prev, hadPrev, err := a.lastPrice(ctx, sym.Symbol)
 	if err != nil {
 		log.Printf("symbol-change-notifier: %s: %v", sym.Symbol, err)
 		return false
 	}
-	if !hadPrev || prev == res.Price {
+	if !hadPrev {
+		// First observation is recorded in history and baselined,
+		// not announced as a change (B2-P1-03).
+		a.svc.store.RecordSymbolPrice(ctx, sym.Symbol, res.Price)
+		if err := a.setLastPrice(ctx, sym.Symbol, res.Price); err != nil {
+			log.Printf("symbol-change-notifier: %s: baseline: %v", sym.Symbol, err)
+		}
+		return false
+	}
+	if prev == res.Price {
 		return false
 	}
 	direction := "up"
 	if res.Price < prev {
 		direction = "down"
 	}
-	a.svc.store.RecordSymbolPrice(ctx, sym.Symbol, res.Price)
 	dailyMin, dailyMax, haveDailyRange, err := a.svc.store.DailyRange(ctx, sym.Symbol)
 	if err != nil {
 		log.Printf("symbol-change-notifier: %s: daily range: %v", sym.Symbol, err)
@@ -158,7 +180,18 @@ func (a *symbolChangeAgent) emitIfChanged(ctx context.Context, sym SymbolRecord)
 		}
 		history = nil // publish the price change regardless — history is additive, not required
 	}
-	publishSymbolPriceChangedV1(a.publish, sym, res, prev, direction, dailyMin, dailyMax, haveDailyRange, history)
+	// Baseline moves only after a successful publish: a failed
+	// publish leaves prev untouched so the next batch retries the
+	// same change instead of losing it (B2-P1-03).
+	if err := publishSymbolPriceChangedV1(a.publish, sym, res, prev, direction, dailyMin, dailyMax, haveDailyRange, history); err != nil {
+		log.Printf("symbol-change-notifier: %s: publish failed, baseline kept: %v", sym.Symbol, err)
+		return false
+	}
+	a.svc.store.RecordSymbolPrice(ctx, sym.Symbol, res.Price)
+	if err := a.setLastPrice(ctx, sym.Symbol, res.Price); err != nil {
+		log.Printf("symbol-change-notifier: %s: baseline: %v", sym.Symbol, err)
+		return false
+	}
 	return true
 }
 
@@ -218,4 +251,39 @@ func (a *symbolChangeAgent) swapLastPrice(ctx context.Context, symbol string, pr
 		return 0, false, fmt.Errorf("parse stored price %q: %w", s, err)
 	}
 	return prev, true, nil
+}
+
+func (a *symbolChangeAgent) lastPrice(ctx context.Context, symbol string) (float64, bool, error) {
+	s, err := a.redis.Get(ctx, "currency:symbol_events:last:"+symbol).Result()
+	if err == redis.Nil {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	prev, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false, fmt.Errorf("parse stored price %q: %w", s, err)
+	}
+	return prev, true, nil
+}
+
+func (a *symbolChangeAgent) setLastPrice(ctx context.Context, symbol string, price float64) error {
+	return a.redis.Set(ctx, "currency:symbol_events:last:"+symbol,
+		strconv.FormatFloat(price, 'f', -1, 64), 0).Err()
+}
+
+// affectedSymbols is the scan form kept for tests; production uses
+// the reverse index above.
+func affectedSymbols(idx symbolIndex, changed map[string]Quote) []SymbolRecord {
+	var out []SymbolRecord
+	for _, sym := range idx {
+		for _, src := range sym.Sources {
+			if _, ok := changed[src.Key]; ok {
+				out = append(out, sym)
+				break
+			}
+		}
+	}
+	return out
 }

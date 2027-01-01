@@ -77,15 +77,7 @@ func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter 
 // The recorder and Redis client are the shared ones injected from
 // main (A2-P1-03); in enforce mode a project request without a
 // recorder is rejected instead of passing unmeasured.
-func MeteringMiddleware(rdb *redis.Client) func(http.Handler) http.Handler {
-	if rdb == nil {
-		return MeteringMiddlewareWith(nil, nil)
-	}
-	rec := traffic.NewRecorder(traffic.NewRedisStore(rdb))
-	return MeteringMiddlewareWith(rec, rdb)
-}
-
-// MeteringMiddlewareWith is MeteringMiddleware with an explicit recorder
+// MeteringMiddlewareWith takes the explicit shared recorder
 // (wired with a sender in cmd/server; faked in tests).
 func MeteringMiddlewareWith(rec *traffic.Recorder, rdb *redis.Client) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

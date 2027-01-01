@@ -6,6 +6,7 @@
 package env
 
 import (
+	"log"
 	"os"
 	"strconv"
 	"time"
@@ -18,20 +19,27 @@ func String(key, def string) string {
 	return def
 }
 
+// Duration fails startup loudly on a present-but-invalid value
+// (A2-P1-06): a typo'd env var must never silently become the
+// default. Only the variable name is logged, never its value.
 func Duration(key string, def time.Duration) time.Duration {
 	if v := os.Getenv(key); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			return d
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			log.Fatalf("config: env %s is not a positive duration", key)
 		}
+		return d
 	}
 	return def
 }
 
 func Int(key string, def int) int {
 	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			log.Fatalf("config: env %s is not a positive integer", key)
 		}
+		return n
 	}
 	return def
 }
@@ -42,9 +50,11 @@ func Int(key string, def int) int {
 // caller may legitimately be setting, so anything parseable wins over def.
 func Bool(key string, def bool) bool {
 	if v := os.Getenv(key); v != "" {
-		if b, err := strconv.ParseBool(v); err == nil {
-			return b
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			log.Fatalf("config: env %s is not a boolean", key)
 		}
+		return b
 	}
 	return def
 }

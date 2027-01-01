@@ -9,9 +9,9 @@
 package telegram
 
 import (
+	"baseprog/internal/platform/fmtx"
 	"html"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -59,13 +59,7 @@ func (e symbolPriceChangedEvent) hasDailyRange() bool {
 // fallback as internal/services/currency/quality.go's identical helper,
 // duplicated rather than imported since this package deliberately never
 // imports internal/services/currency (see the package doc comment).
-var tehranLocation = func() *time.Location {
-	loc, err := time.LoadLocation("Asia/Tehran")
-	if err != nil {
-		return time.FixedZone("+0330", 3*60*60+30*60)
-	}
-	return loc
-}()
+var tehranLocation = fmtx.Tehran
 
 // currencyLabel turns "IRR"/"IRT"/"USD" into the Persian unit name a
 // channel subscriber actually reads, per this session's own IRR≠IRT
@@ -141,29 +135,4 @@ func formatMessage(evt symbolPriceChangedEvent) string {
 	return b.String()
 }
 
-// formatThousands renders a price with comma thousands separators —
-// tgju's prices are integer-scale Rial/Toman amounts, but this handles a
-// fractional remainder (e.g. a USD-quoted crypto price) too, trimming
-// trailing zeros rather than always showing a fixed decimal count.
-func formatThousands(v float64) string {
-	s := strconv.FormatFloat(v, 'f', -1, 64)
-	neg := strings.HasPrefix(s, "-")
-	s = strings.TrimPrefix(s, "-")
-	intPart, fracPart, hasFrac := strings.Cut(s, ".")
-
-	var grouped strings.Builder
-	for i, d := range []byte(intPart) {
-		if i > 0 && (len(intPart)-i)%3 == 0 {
-			grouped.WriteByte(',')
-		}
-		grouped.WriteByte(d)
-	}
-	out := grouped.String()
-	if hasFrac {
-		out += "." + fracPart
-	}
-	if neg {
-		out = "-" + out
-	}
-	return out
-}
+func formatThousands(v float64) string { return fmtx.Thousands(v) }

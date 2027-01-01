@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"hash/fnv"
 	"log"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ func (r *Registry) Run(ctx context.Context) { NewScheduler(r).Start(ctx) }
 // needs from the scheduler that a plain interval loop doesn't offer.
 type Scheduler struct {
 	reg *Registry
+	wg  sync.WaitGroup
 
 	mu       sync.Mutex
 	triggers map[string]chan struct{} // "service/agent" -> non-blocking nudge channel, populated by Start
@@ -47,11 +49,19 @@ func NewScheduler(reg *Registry) *Scheduler {
 func (s *Scheduler) Start(ctx context.Context) {
 	for _, svc := range s.reg.Services() {
 		for _, a := range svc.Agents() {
+			if a.Interval() <= 0 {
+				// A non-positive interval is a programming/config
+				// error: refuse this agent loudly instead of
+				// panicking the whole process in NewTicker (A2-P1-08).
+				log.Printf("agent %s/%s: refusing to schedule non-positive interval %v", svc.Name(), a.Name(), a.Interval())
+				continue
+			}
 			trigger := make(chan struct{}, 1) // buffered 1: a trigger that arrives mid-run is still remembered, never lost, never piles up
 			s.mu.Lock()
 			s.triggers[triggerKey(svc.Name(), a.Name())] = trigger
 			s.mu.Unlock()
-			go s.runLoop(ctx, svc.Name(), a, trigger)
+			s.wg.Add(1)
+			go func() { defer s.wg.Done(); s.runLoop(ctx, svc.Name(), a, trigger) }()
 		}
 	}
 }
@@ -113,27 +123,69 @@ func (s *Scheduler) isPaused(serviceName, agentName string) bool {
 	return s.paused[triggerKey(serviceName, agentName)]
 }
 
+// Wait blocks until every agent loop has exited after ctx cancel
+// (graceful shutdown, A2-P2-16).
+func (s *Scheduler) Wait() { s.wg.Wait() }
+
 func (s *Scheduler) runLoop(ctx context.Context, svcName string, a Agent, trigger <-chan struct{}) {
-	run := func() {
-		if s.isPaused(svcName, a.Name()) {
-			return
-		}
-		if err := a.Run(ctx); err != nil {
-			log.Printf("agent %s/%s: %v", svcName, a.Name(), err)
-		}
-	}
-	run()
-	t := time.NewTicker(a.Interval())
-	defer t.Stop()
-	for {
+	// Stagger first runs deterministically by name so every agent
+	// does not hit its external source in the same instant.
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(svcName + "/" + a.Name()))
+	jitter := time.Duration(h.Sum32()%200) * time.Millisecond
+	if jitter > 0 {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
-			run()
+		case <-time.After(jitter):
+		}
+	}
+	backoff := time.Duration(0)
+	run := func() bool {
+		if s.isPaused(svcName, a.Name()) {
+			return true
+		}
+		timeout := 2 * a.Interval()
+		if timeout < time.Minute {
+			timeout = time.Minute
+		}
+		if timeout > 2*time.Hour {
+			timeout = 2 * time.Hour
+		}
+		rctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		ok := true
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					ok = false
+					log.Printf("agent %s/%s: panic recovered: %v", svcName, a.Name(), r)
+				}
+			}()
+			if err := a.Run(rctx); err != nil {
+				ok = false
+				log.Printf("agent %s/%s: %v", svcName, a.Name(), err)
+			}
+		}()
+		return ok
+	}
+	for {
+		if run() {
+			backoff = 0
+		} else if backoff == 0 {
+			backoff = a.Interval()
+		} else if backoff < 8*a.Interval() {
+			backoff *= 2
+		}
+		delay := a.Interval() + backoff
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
 		case <-trigger:
-			run()
-			t.Reset(a.Interval()) // a manual run counts as this cycle — don't also fire the regular tick right after
+			timer.Stop()
 		}
 	}
 }

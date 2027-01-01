@@ -128,7 +128,19 @@ func (a *symbolReconcileAgent) sourcesMoved(ctx context.Context, sym SymbolRecor
 		}
 		fingerprint.WriteString(src.Key)
 		fingerprint.WriteByte('=')
+		// Fingerprint is more than raw price (B2-P1-03): unit,
+		// quality and range moves count as source movement.
 		fingerprint.WriteString(strconv.FormatFloat(q.Price, 'f', -1, 64))
+		fingerprint.WriteByte('|')
+		fingerprint.WriteString(q.Currency)
+		fingerprint.WriteByte('|')
+		fingerprint.WriteString(q.Quality)
+		fingerprint.WriteByte('|')
+		fingerprint.WriteString(strconv.FormatFloat(q.High, 'f', -1, 64))
+		fingerprint.WriteByte('|')
+		fingerprint.WriteString(strconv.FormatFloat(q.Low, 'f', -1, 64))
+		fingerprint.WriteByte('|')
+		fingerprint.WriteString(strconv.FormatFloat(q.Change, 'f', -1, 64))
 		fingerprint.WriteByte(';')
 	}
 	if fingerprint.Len() == 0 {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -177,7 +178,7 @@ func (s *accountSection) Reserve(id, holder string, duration time.Duration) (Lea
 		// exclusive lease (round 2).
 		return LeaseResult{}, fmt.Errorf("%w: lease duration must not be negative", ErrInvalidTransition)
 	}
-	if holder == "" {
+	if strings.TrimSpace(holder) == "" {
 		return LeaseResult{}, fmt.Errorf("%w: holder identity required", ErrInvalidTransition)
 	}
 	s.mu.Lock()
@@ -290,7 +291,7 @@ func (s *accountSection) Cancel(id, holder string) error {
 // handover stays refused. The method itself is owner decision 2;
 // this core only refuses to record an unattributed claim.
 func (s *accountSection) MarkSanitized(id, nextHolder, actor, method, proof string) error {
-	if nextHolder == "" || actor == "" || method == "" || proof == "" {
+	if strings.TrimSpace(nextHolder) == "" || strings.TrimSpace(actor) == "" || strings.TrimSpace(method) == "" || strings.TrimSpace(proof) == "" {
 		return fmt.Errorf("%w: sanitize requires next holder, actor, method and proof", ErrSanitizationProof)
 	}
 	s.mu.Lock()

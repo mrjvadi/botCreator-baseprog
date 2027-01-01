@@ -1,35 +1,30 @@
-# قیمت سرویس‌های خودِ ما.
+# Prices of our own services.
 #
-# این‌ها از هیچ صرافی یا سایتی نمیان — قیمت‌های داخلی خودمونن. ولی ثابت هم
-# نیستن: هزینه‌شون به تون بسته‌ست، پس قیمت تومانی‌شون از مسیر
-# تون → دلار → تومان میاد و **هر دو** تکونش می‌دن. اگه دلار پایین بیاد و
-# تون بالا بره، قیمت برآیند هر دو رو نشون می‌ده.
+# Internal prices, not from any exchange. Not fixed either: cost is
+# tied to TON, so the Toman price follows TON -> USD -> Toman and both
+# rates move it.
 #
-# نحوه‌ی کار: از روی لنگر زیر، مقدار ثابتِ تونِ هر سرویس حساب می‌شه، و
-# قیمت زنده همون مقدار ضربدر نرخ روزِ تونه. لنگر یک عکس لحظه‌ایه، نه یک
-# تنظیم — عددهای پایین دقیقاً همون‌این که قیمت‌ها باهاشون تعیین شدن، و
-# عوض کردنشون یعنی بازتعریفِ قیمت‌ها.
+# The anchor below fixes each service's TON amount; live price is that
+# amount times today's TON rate. The anchor is a snapshot, not a
+# setting: changing it redefines the prices.
 anchor:
-  # نرخ دلار (تومان) در لحظه‌ای که قیمت‌ها تعیین شدن. این لحظه هنوز همون
-  # لحظه‌ی اول است — کاهش قیمت زیر با تقسیم روی همین لنگر انجام شده، نه با
-  # جابه‌جا کردن لنگر، پس نسبت زنده‌ی هر سرویس به دلار/تون همچنان همون
-  # رفتار قبلی رو داره، فقط از یک نقطه‌ی پایین‌تر.
+  # USD rate (Toman) when prices were set; still the original moment.
+  # The price cut below divides on this anchor instead of moving it.
   usd_irt: 225000
-  # نرخ تون (دلار) در همون لحظه.
+  # TON rate (USD) at the same moment.
   ton_usd: 1.35
-  # نمادی که نرخ زنده‌ی تون ازش خونده می‌شه. تون روی این پلتفرم زیر اسم
-  # قدیمی‌ش «gram» فهرست شده (بیت‌پین: «Gram (prev. Toncoin)»).
+  # Symbol the live TON rate is read from; listed as "gram" here.
   ton_symbol: gram
 
 products:
-  # مستقیم: قیمت قبلی (۸۵۰۰) تقسیم بر ۴ — دقیقاً بخش‌پذیر است.
+  # Direct: previous price 8500 divided by 4, exactly divisible.
   - symbol: vpn_direct
     fa: فیلترشکن مستقیم
     en: Direct VPN
     price_irt: 2125
 
-  # تانل و گیمینگ: قیمت قبلی تقسیم بر ۳، به نزدیک‌ترین تومان گرد شده
-  # (۱۱۶۰۰/۳ = ۳۸۶۶٫۶۷، ۱۳۷۵۰/۳ = ۴۵۸۳٫۳۳ — بخش تومانی معنایی نداره).
+  # Tunnel/gaming: previous price divided by 3, rounded to nearest
+  # Toman (11600/3, 13750/3).
   - symbol: vpn_tunnel
     fa: فیلترشکن تانل
     en: Tunnel VPN

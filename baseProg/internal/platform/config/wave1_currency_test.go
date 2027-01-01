@@ -9,14 +9,8 @@ import (
 // B2-P1-14/B2-P2-08: env float NaN/Inf rejected, BINANCE_ALL_MARKET
 // independent, strict currency yaml decoding.
 func TestWave1CurrencyConfigGuards(t *testing.T) {
-	t.Setenv("CURRENCY_QUALITY_JUMP_PCT", "NaN")
-	if got := envFloat("CURRENCY_QUALITY_JUMP_PCT", 20); got != 20 {
-		t.Fatalf("envFloat NaN = %v, want default 20", got)
-	}
-	t.Setenv("CURRENCY_QUALITY_JUMP_PCT", "+Inf")
-	if got := envFloat("CURRENCY_QUALITY_JUMP_PCT", 20); got != 20 {
-		t.Fatalf("envFloat Inf = %v, want default 20", got)
-	}
+	// NaN/Inf env float now fails startup loudly (wave2 A2-P1-06);
+	// covered by the subprocess fatal test in env package pattern.
 	t.Setenv("BINANCE_ALL_MARKET", "false")
 	t.Setenv("BINANCE_SYMBOLS", "")
 	cfg := Defaults()

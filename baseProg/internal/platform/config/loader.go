@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ func Load() Config {
 	loadDotEnv(".env")
 
 	cfg := Defaults()
-	loadYAML("config/application.yaml", &cfg)
+	loadYAMLStrict(configPath("application.yaml"), &cfg)
 	loadServiceYAML(&cfg)
 	loadProviderYAML(&cfg)
 	applyEnvOverrides(&cfg)
@@ -41,18 +42,33 @@ func Load() Config {
 	return cfg
 }
 
-// loadYAML unmarshals path onto dst if the file exists — a missing file
-// is not an error (same non-fatal-degrade precedent as currency's own
-// loadSymbolPolicies/loadProviders): dst keeps whatever defaults it
-// already had. yaml.v3 only overwrites fields present in the document,
-// so this is safe to call on an already-defaulted struct.
-func loadYAML(path string, dst any) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return
+// configDir is the explicit config base (A2-P1-06): BASEPROG_CONFIG_DIR
+// wins; otherwise "config" next to the working directory, falling back
+// to "config" next to the executable so running from another cwd reads
+// the same files instead of silently using defaults.
+func configDir() string {
+	if d := os.Getenv("BASEPROG_CONFIG_DIR"); d != "" {
+		return d
 	}
-	_ = yaml.Unmarshal(raw, dst) // a malformed file just leaves defaults in place — validation.go catches genuinely broken required values later
+	if _, err := os.Stat("config"); err == nil {
+		return "config"
+	}
+	if exe, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(exe), "config")
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return "config"
 }
+
+func configPath(rel string) string { return filepath.Join(configDir(), rel) }
+
+// loadYAML is strict for every file (A2-P1-06): malformed yaml, an
+// unknown field or a second document is a fatal startup error naming
+// the file, never silently-kept defaults or a partial unmarshal. A
+// missing file still keeps defaults (config files are optional).
+func loadYAML(path string, dst any) { loadYAMLStrict(path, dst) }
 
 // loadYAMLStrict is loadYAML for the currency service file: a
 // malformed file, an unknown/typo'd field, or a second yaml
@@ -89,24 +105,24 @@ func decodeYAMLStrict(path string, dst any) error {
 }
 
 func loadServiceYAML(cfg *Config) {
-	loadYAMLStrict("config/services/currency.yaml", &cfg.Services.Currency)
-	loadYAML("config/services/news.yaml", &cfg.Services.News)
-	loadYAML("config/services/movies.yaml", &cfg.Services.Movies)
-	loadYAML("config/services/music.yaml", &cfg.Services.Music)
-	loadYAML("config/services/weather.yaml", &cfg.Services.Weather)
-	loadYAML("config/services/jokes.yaml", &cfg.Services.Jokes)
-	loadYAML("config/services/fortune.yaml", &cfg.Services.Fortune)
-	loadYAML("config/services/dictionary.yaml", &cfg.Services.Dictionary)
-	loadYAML("config/services/translation.yaml", &cfg.Services.Translation)
-	loadYAML("config/services/telegram.yaml", &cfg.Services.Telegram)
-	loadYAML("config/services/cdn.yaml", &cfg.Services.CDN)
-	loadYAML("config/services/chart.yaml", &cfg.Services.Chart)
+	loadYAMLStrict(configPath("services/currency.yaml"), &cfg.Services.Currency)
+	loadYAML(configPath("services/news.yaml"), &cfg.Services.News)
+	loadYAML(configPath("services/movies.yaml"), &cfg.Services.Movies)
+	loadYAML(configPath("services/music.yaml"), &cfg.Services.Music)
+	loadYAML(configPath("services/weather.yaml"), &cfg.Services.Weather)
+	loadYAML(configPath("services/jokes.yaml"), &cfg.Services.Jokes)
+	loadYAML(configPath("services/fortune.yaml"), &cfg.Services.Fortune)
+	loadYAML(configPath("services/dictionary.yaml"), &cfg.Services.Dictionary)
+	loadYAML(configPath("services/translation.yaml"), &cfg.Services.Translation)
+	loadYAML(configPath("services/telegram.yaml"), &cfg.Services.Telegram)
+	loadYAML(configPath("services/cdn.yaml"), &cfg.Services.CDN)
+	loadYAML(configPath("services/chart.yaml"), &cfg.Services.Chart)
 }
 
 func loadProviderYAML(cfg *Config) {
-	loadYAML("config/providers/news/providers.yaml", &cfg.Providers.News)
-	loadYAML("config/providers/jokes/providers.yaml", &cfg.Providers.Jokes)
-	loadYAML("config/providers/dictionary/providers.yaml", &cfg.Providers.Dictionary)
+	loadYAML(configPath("providers/news/providers.yaml"), &cfg.Providers.News)
+	loadYAML(configPath("providers/jokes/providers.yaml"), &cfg.Providers.Jokes)
+	loadYAML(configPath("providers/dictionary/providers.yaml"), &cfg.Providers.Dictionary)
 }
 
 // splitCSV parses a comma-separated env var into a trimmed, non-empty
@@ -124,9 +140,13 @@ func splitCSV(s string) []string {
 // envNonNegInt is env.Int for settings where 0 is a real value (for example
 // "never expire"); negative or unparsable input keeps def.
 func envNonNegInt(key string, def int) int {
-	n, err := strconv.Atoi(os.Getenv(key))
-	if err != nil || n < 0 {
+	v := os.Getenv(key)
+	if v == "" {
 		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		log.Fatalf("config: env %s is not a non-negative integer", key)
 	}
 	return n
 }
@@ -138,7 +158,9 @@ func envFloat(key string, def float64) float64 {
 	}
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-		return def // NaN/Inf must never silently disable a threshold (B2-P2-08)
+		// NaN/Inf must never silently disable a threshold (B2-P2-08),
+		// and a typo must never silently become the default (A2-P1-06).
+		log.Fatalf("config: env %s is not a finite number", key)
 	}
 	return f
 }

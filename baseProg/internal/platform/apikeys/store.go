@@ -1034,8 +1034,13 @@ func (s *Store) AuditWithReason(ctx context.Context, operator, action, target, r
 	if r := sanitizeAuditReason(reason); r != "" {
 		values["reason"] = r
 	}
+	// Bounded stream (A2-P1-16): the audit trail cannot grow disk
+	// without limit; the retention duration itself stays an explicit
+	// owner decision, this cap only prevents unbounded growth.
 	return s.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: auditStreamKey,
+		MaxLen: 1000000,
+		Approx: true,
 		Values: values,
 	}).Err()
 }

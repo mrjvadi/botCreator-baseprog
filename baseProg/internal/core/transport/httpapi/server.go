@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"strconv"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -87,7 +88,27 @@ func New(addr string, reg *core.Registry, deps Deps) *http.Server {
 			writeError(w, http.StatusServiceUnavailable, errors.New("usage store unavailable"))
 			return
 		}
-		reports, err := rec.Usage(r.Context(), id.Owner, 100)
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		var from, to time.Time
+		if v := q.Get("from"); v != "" {
+			parsed, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, errors.New("from must be RFC3339"))
+				return
+			}
+			from = parsed
+		}
+		if v := q.Get("to"); v != "" {
+			parsed, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, errors.New("to must be RFC3339"))
+				return
+			}
+			to = parsed
+		}
+		reports, hasMore, err := rec.UsagePage(r.Context(), id.Owner, offset, limit, from, to)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, errors.New("usage read failed"))
 			return
@@ -97,9 +118,16 @@ func New(addr string, reg *core.Registry, deps Deps) *http.Server {
 			down += rep.DownloadBytes
 			up += rep.UploadBytes
 		}
+		if reports == nil {
+			reports = []traffic.Report{}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
-			"owner": id.Owner, "download_bytes": down, "upload_bytes": up,
+			"owner": id.Owner,
+			// Page totals only, never labelled grand totals (A2-P2-12).
+			"page_download_bytes": down, "page_upload_bytes": up,
+			"download_bytes": down, "upload_bytes": up,
+			"limit": limit, "offset": offset, "has_more": hasMore,
 			"reports": reports,
 		})
 	})))

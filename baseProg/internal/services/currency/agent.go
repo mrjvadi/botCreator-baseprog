@@ -31,7 +31,6 @@ type snapshotAgent struct {
 	interval   time.Duration
 	timeout    time.Duration // zero = 30s default; a source with a genuinely slow single call (e.g. coinmarketcap's 5000-item listing) can override this
 	publish    Publisher
-	noPublish  bool // true skips the raw-subject publishes entirely — for a source whose "changed" set can be thousands of quotes in one cycle (coinmarketcap), which blows past NATS's max payload and which no real subscriber needs pushed anyway (see coinmarketcap.go); Redis/Mongo still get the full write either way
 	health     *healthTracker
 	quality    qualityConfig
 }
@@ -70,9 +69,6 @@ func (a *snapshotAgent) Run(ctx context.Context) error {
 	}
 	a.health.record(ctx, a.providerID, true, time.Since(start), "")
 	log.Printf("%s: fetched %d quotes (%d changed)", a.name, len(quotes), len(changed))
-	if a.noPublish {
-		return nil
-	}
 	publishChanged(a.publish, changed)
 	publishQuoteUpdatedV1(a.publish, changed)
 	return nil

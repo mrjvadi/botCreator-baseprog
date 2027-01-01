@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"baseprog/internal/platform/fmtx"
 	"fmt"
 	"time"
 )
@@ -9,12 +10,7 @@ import (
 // fixed +03:30 fallback so a container without tzdata still prints a
 // Tehran wall clock rather than silently falling back to UTC under a
 // Persian label — the one outcome that would be actively misleading.
-var tehran = func() *time.Location {
-	if loc, err := time.LoadLocation("Asia/Tehran"); err == nil {
-		return loc
-	}
-	return time.FixedZone("+0330", 3*3600+30*60)
-}()
+var tehran = fmtx.Tehran
 
 // rightToLeftMark opens the Persian stamp. It is not decoration: the
 // string starts with a number ("۲۷ شهریور…"), and without an explicit

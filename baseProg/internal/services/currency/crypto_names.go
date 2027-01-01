@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -47,30 +49,69 @@ type persianNames map[string]string
 // fetchBitpinCurrencies returns Bitpin's currency list. A nil slice (any
 // failure at all) simply means this cycle runs without the names and the
 // Binance bridge it would have supplied.
+// bitpinNamesCache bounds how often the names list is fetched
+// (B2-P2-03): one fetch per hour per URL, ETag revalidation after.
+var bitpinNamesCache struct {
+	sync.Mutex
+	url  string
+	etag string
+	at   time.Time
+	list []bitpinCurrency
+}
+
 func fetchBitpinCurrencies(ctx context.Context, url string, client *http.Client) []bitpinCurrency {
 	if url == "" {
 		return nil
 	}
+	bitpinNamesCache.Lock()
+	if bitpinNamesCache.url == url && time.Since(bitpinNamesCache.at) < time.Hour && bitpinNamesCache.list != nil {
+		list := bitpinNamesCache.list
+		bitpinNamesCache.Unlock()
+		return list
+	}
+	etag := ""
+	if bitpinNamesCache.url == url {
+		etag = bitpinNamesCache.etag
+	}
+	bitpinNamesCache.Unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil
 	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
+		log.Printf("currency: bitpin names fetch failed: %v", err)
 		return nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		bitpinNamesCache.Lock()
+		bitpinNamesCache.at = time.Now()
+		list := bitpinNamesCache.list
+		bitpinNamesCache.Unlock()
+		return list
+	}
 	if resp.StatusCode != http.StatusOK {
+		log.Printf("currency: bitpin names fetch status %d", resp.StatusCode)
 		return nil
 	}
 	var list []bitpinCurrency
 	body, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 	if err != nil || int64(len(body)) > 8<<20 {
-		return nil // oversized/truncated list is explicit no-names, never partial
-	}
-	if err := json.Unmarshal(body, &list); err != nil {
+		log.Printf("currency: bitpin names list oversized/truncated, using no names this pass")
 		return nil
 	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		log.Printf("currency: bitpin names list decode failed, using no names this pass")
+		return nil
+	}
+	bitpinNamesCache.Lock()
+	bitpinNamesCache.url, bitpinNamesCache.etag = url, resp.Header.Get("ETag")
+	bitpinNamesCache.at, bitpinNamesCache.list = time.Now(), list
+	bitpinNamesCache.Unlock()
 	return list
 }
 
@@ -100,6 +141,7 @@ func titleKeys(title string) []string {
 // toPersianNames indexes the list by English title.
 func toPersianNames(list []bitpinCurrency) persianNames {
 	out := make(persianNames, len(list))
+	ambiguous := map[string]bool{}
 	for _, c := range list {
 		name := strings.TrimSpace(c.TitleFa)
 		// A "Persian" name that is just the English one repeated adds
@@ -109,12 +151,17 @@ func toPersianNames(list []bitpinCurrency) persianNames {
 			continue
 		}
 		for _, key := range titleKeys(c.Title) {
-			// First one wins: "Gram (prev. Toncoin)" claims "gram", and a
-			// later coin literally titled "Gram" would not displace it.
-			if _, taken := out[key]; !taken {
-				out[key] = name
+			// Ambiguous title (same key, different Persian name) is
+			// quarantined: dropped, never first-wins (B2-P1-10).
+			if existing, taken := out[key]; taken && existing != name {
+				ambiguous[key] = true
+				continue
 			}
+			out[key] = name
 		}
+	}
+	for key := range ambiguous {
+		delete(out, key)
 	}
 	return out
 }

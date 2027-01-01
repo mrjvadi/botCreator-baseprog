@@ -1,6 +1,7 @@
 package currency
 
 import (
+	"baseprog/internal/platform/fmtx"
 	"context"
 	"math"
 	"time"
@@ -18,16 +19,7 @@ import (
 // own location, so parsing THOSE against a hardcoded Tehran zone would
 // introduce the identical bug in reverse — see assessTimestamp, which
 // picks the zone based on which source produced the timestamp.
-var tehranLocation = func() *time.Location {
-	loc, err := time.LoadLocation("Asia/Tehran")
-	if err != nil {
-		// tzdata missing (e.g. a stripped test/build environment) — a
-		// fixed +3:30 offset is exactly right anyway, since Iran has had
-		// no DST since 2022; this is not a guess, just not zone-database-aware.
-		return time.FixedZone("+0330", 3*60*60+30*60)
-	}
-	return loc
-}()
+var tehranLocation = fmtx.Tehran
 
 // quality.go implements this domain's deterministic data-quality rules —
 // deliberately simple, per the Data Hub brief's own guidance to start

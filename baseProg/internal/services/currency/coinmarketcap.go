@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -33,6 +34,7 @@ type coinmarketcapClient struct {
 	url    string
 	apiKey string
 	http   *http.Client
+	budget *providerBudget
 }
 
 type coinmarketcapResponse struct {
@@ -72,6 +74,12 @@ func (c *coinmarketcapClient) httpClient() *http.Client {
 }
 
 func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
+	if c.budget == nil {
+		c.budget = newProviderBudget("CURRENCY_CMC_MONTHLY_CREDIT_CAP", 12000, 20)
+	}
+	if err := c.budget.reserve(); err != nil {
+		return nil, fmt.Errorf("coinmarketcap: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
 		return nil, err
@@ -83,6 +91,10 @@ func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, e
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		c.budget.trip(time.Hour)
+		return nil, fmt.Errorf("coinmarketcap: quota/rate limited (429), circuit open 1h")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("coinmarketcap: unexpected status %d", resp.StatusCode)
 	}
@@ -91,7 +103,17 @@ func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, e
 		return nil, fmt.Errorf("coinmarketcap: decode: %w", err)
 	}
 	if body.Status.ErrorCode != 0 {
-		return nil, fmt.Errorf("coinmarketcap: %s (code %d)", body.Status.ErrorMessage, body.Status.ErrorCode)
+		if body.Status.ErrorCode == 1008 || body.Status.ErrorCode == 1009 || body.Status.ErrorCode == 1010 || body.Status.ErrorCode == 1011 {
+			c.budget.trip(time.Hour)
+		}
+		msg := body.Status.ErrorMessage
+		if c.apiKey != "" {
+			msg = strings.ReplaceAll(msg, c.apiKey, "[redacted]")
+		}
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return nil, fmt.Errorf("coinmarketcap: %s (code %d)", msg, body.Status.ErrorCode)
 	}
 
 	if len(body.Data) > maxUpstreamTickers {

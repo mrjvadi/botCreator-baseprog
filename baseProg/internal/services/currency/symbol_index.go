@@ -46,3 +46,58 @@ func buildSymbolCategoryIndex(records []SymbolRecord) map[string]string {
 	}
 	return m
 }
+
+// buildReverseKeyIndex maps every raw key to the symbols it can move:
+// direct sources plus conversion dependency (B2-P1-03/B2-P1-13) — a
+// symbol priced in USD moves when the usd rate symbol's sources move,
+// even if none of its own sources ticked. Built once per catalog
+// refresh so a batch lookup is O(changed keys), not a catalog scan.
+func buildReverseKeyIndex(records []SymbolRecord) map[string][]string {
+	bySlug := make(map[string]SymbolRecord, len(records))
+	for _, r := range records {
+		bySlug[r.Symbol] = r
+	}
+	out := map[string][]string{}
+	add := func(key, slug string) {
+		for _, s := range out[key] {
+			if s == slug {
+				return
+			}
+		}
+		out[key] = append(out[key], slug)
+	}
+	for _, r := range records {
+		for _, src := range r.Sources {
+			add(src.Key, r.Symbol)
+		}
+		codes := map[string]bool{}
+		if r.DefaultCurrency != "" {
+			codes[r.DefaultCurrency] = true
+		}
+		for _, src := range r.Sources {
+			if src.Currency != "" {
+				codes[src.Currency] = true
+			}
+		}
+		for code := range codes {
+			rate, ok := bySlug[lowerCode(code)]
+			if !ok || rate.Symbol == r.Symbol {
+				continue
+			}
+			for _, src := range rate.Sources {
+				add(src.Key, r.Symbol)
+			}
+		}
+	}
+	return out
+}
+
+func lowerCode(code string) string {
+	b := []byte(code)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}

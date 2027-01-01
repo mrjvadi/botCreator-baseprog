@@ -7,6 +7,7 @@ import (
 	"log"
 	"sort"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -107,6 +108,10 @@ func chunkQuotes(changed map[string]Quote) []map[string]Quote {
 
 // publishChanged publishes changed on the internal raw subject in
 // bounded chunks, logging (never swallowing) marshal/publish failures.
+// publishFailures counts failed publishes so a lost event is
+// observable, never silent (B2-P1-13).
+var publishFailures atomic.Int64
+
 func publishChanged(publish Publisher, changed map[string]Quote) {
 	if publish == nil || len(changed) == 0 {
 		return
@@ -118,6 +123,7 @@ func publishChanged(publish Publisher, changed map[string]Quote) {
 			continue
 		}
 		if err := publish(subjectRawUpdated, data); err != nil {
+			publishFailures.Add(1)
 			log.Printf("currency: publish %s (%d quotes): %v", subjectRawUpdated, len(chunk), err)
 		}
 	}
@@ -142,6 +148,7 @@ func publishQuoteUpdatedV1(publish Publisher, changed map[string]Quote) {
 			continue
 		}
 		if err := publish(subjectRawQuoteV1, data); err != nil {
+			publishFailures.Add(1)
 			log.Printf("currency: publish %s (%d quotes): %v", subjectRawQuoteV1, len(chunk), err)
 		}
 	}
@@ -201,9 +208,9 @@ const (
 // publishQuoteUpdatedV1. dailyMin/dailyMax are only included if
 // haveDailyRange is true (see Store.DailyRange's own ok return); history
 // is only included if non-empty.
-func publishSymbolPriceChangedV1(publish Publisher, sym SymbolRecord, res aggregateResult, prevPrice float64, direction string, dailyMin, dailyMax float64, haveDailyRange bool, history []Candle) {
+func publishSymbolPriceChangedV1(publish Publisher, sym SymbolRecord, res aggregateResult, prevPrice float64, direction string, dailyMin, dailyMax float64, haveDailyRange bool, history []Candle) error {
 	if publish == nil {
-		return
+		return nil
 	}
 	evt := symbolPriceChangedV1{
 		EventID:            newEventID(),
@@ -228,11 +235,14 @@ func publishSymbolPriceChangedV1(publish Publisher, sym SymbolRecord, res aggreg
 	}
 	data, err := json.Marshal(evt)
 	if err != nil {
-		return
+		return err
 	}
 	if err := publish(subjectSymbolPriceChangedV1, data); err != nil {
+		publishFailures.Add(1)
 		log.Printf("currency: publish %s: %v", subjectSymbolPriceChangedV1, err)
+		return err
 	}
+	return nil
 }
 
 // marshalEventV1 is the shared envelope-marshal step for events that

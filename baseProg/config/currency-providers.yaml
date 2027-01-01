@@ -1,19 +1,17 @@
-# رجیستری منابع قیمت سرویس currency — کاتالوگِ منابع (tgju/wallex/tabdeal
-# ایرانی، + binance/kraken خارجی، + nobitex/bitpin ایرانیِ اضافه‌شده)،
-# مشابه config/currency-symbols.yaml: قابل ویرایش دستی، فقط با ری‌استارت
-# سرویس اعمال می‌شه، نیازی به build مجدد نیست.
+# Currency price-source registry (tgju/wallex/tabdeal/nobitex/bitpin,
+# binance/kraken). Hand-editable like currency-symbols.yaml; applies on
+# restart, no rebuild.
 #
-# فیلدها:
-#   id               - همون رشته‌ای که SourceRef.source در currency-symbols.yaml استفاده می‌کنه
-#   name             - اسم نمایشی
-#   kind             - "poll" (fetch دوره‌ای) یا "websocket" (اتصال دائمی)
-#   enabled          - false یعنی این منبع اصلاً راه‌اندازی نمی‌شه (بدون تغییر کد)
-#   poll_interval    - فقط برای kind=poll: فاصله‌ی هر fetch (مرجع، نه override — مقدار واقعی هنوز از FETCH_INTERVAL میاد)
-#   reconnect_delay  - فقط برای kind=websocket: فاصله‌ی تلاش مجدد اتصال (مرجع، نه override — مقدار واقعی هنوز از WS_RECONNECT_DELAY میاد)
+# Fields:
+#   id               - same string SourceRef.source uses in currency-symbols.yaml
+#   name             - display name
+#   kind             - "poll" (periodic fetch) or "websocket" (persistent)
+#   enabled          - false: source never starts (no code change)
+#   poll_interval    - kind=poll only: fetch interval (reference; real value from FETCH_INTERVAL)
+#   reconnect_delay  - kind=websocket only: reconnect delay (reference; real value from WS_RECONNECT_DELAY)
 #
-# poll_interval/reconnect_delay اینجا فقط برای نمایش در اندپوینت providers
-# و محاسبه‌ی آستانه‌های سلامت (health.go) هستن؛ مقدار واقعی‌ای که هر ایجنت
-# باهاش اجرا می‌شه همچنان از متغیرهای env میاد (تا رفتار فعلی عوض نشه).
+# poll_interval/reconnect_delay here only feed the providers endpoint
+# and health thresholds (health.go); agents still run on env values.
 
 providers:
   - id: tgju
@@ -47,17 +45,15 @@ providers:
     enabled: true
     reconnect_delay: 5s
   # Commodities (crude oil, industrial metals, natural gas) in dollars.
-  # بدون کلید API. نمادهای نفت UKOIL/USOIL هستن — BRENT و WTI روی همین
-  # سرویس سهام NYSE هستن نه خود نفت.
+  # No API key. Oil symbols are UKOIL/USOIL; BRENT/WTI on this service
+  # are NYSE equities, not oil itself.
   #
-  # reconnect_delay اینجا ۵ ثانیه نیست و عمدی‌ست. این عدد آستانه‌ی سلامت
-  # رو می‌سازه (۳ برابرش = «سالم»)، و کالا برخلاف کریپتو تقویم معاملاتی
-  # داره: آخر هفته هیچ تیکی نمیاد و تنها نوشتنِ این منبع، بازنویسیِ
-  # دقیقه‌ای آخرین قیمته (biquoteReassertInterval در biquote_ws.go). با
-  # ۵ ثانیه، این منبع ۴۵ ثانیه از هر دقیقه «کهنه» به نظر می‌رسید و
-  # اولویت‌دهی بی‌صدا به tgju برمی‌گشت — یعنی دقیقاً همون چیزی که قرار
-  # بود جایگزین بشه. مقدار واقعیِ تلاش مجدد اتصال همچنان از
-  # WS_RECONNECT_DELAY میاد و این عدد روش اثری نداره.
+  # reconnect_delay here is deliberately not 5s: it sets the health
+  # threshold (3x = healthy) and commodities have a trading calendar,
+  # so on weekends the only write is the minute reassert
+  # (biquoteReassertInterval). At 5s this source looked stale 45s of
+  # every minute and priority silently fell back to tgju. The real
+  # reconnect delay still comes from WS_RECONNECT_DELAY.
   - id: biquote
     name: BiQuote
     kind: websocket

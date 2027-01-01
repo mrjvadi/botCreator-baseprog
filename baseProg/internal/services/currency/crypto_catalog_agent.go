@@ -129,11 +129,20 @@ func (a *cryptoCatalogAgent) Run(ctx context.Context) error {
 	for key := range quotes {
 		available[key] = true
 	}
+	ambiguousTitles := map[string]bool{}
 	for key := range quotes {
 		if strings.HasPrefix(key, coinmarketcapKeyPrefix) {
 			slug := strings.TrimPrefix(key, coinmarketcapKeyPrefix)
-			slugByTitle[strings.ToLower(titleFromSlug(slug))] = slug
+			title := strings.ToLower(titleFromSlug(slug))
+			if existing, taken := slugByTitle[title]; taken && existing != slug {
+				ambiguousTitles[title] = true
+				continue
+			}
+			slugByTitle[title] = slug
 		}
+	}
+	for title := range ambiguousTitles {
+		delete(slugByTitle, title)
 	}
 	liveKeys := slugToBinanceKey(bitpin, slugByTitle, available)
 

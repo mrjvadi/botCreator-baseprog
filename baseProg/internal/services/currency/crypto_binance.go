@@ -46,22 +46,36 @@ func binanceKeyForCode(code string) string {
 // its hourly source rather than pointed at a key nothing writes.
 func slugToBinanceKey(bitpin []bitpinCurrency, slugByTitle map[string]string, available map[string]bool) map[string]string {
 	out := make(map[string]string)
+	ambiguous := map[string]bool{}
 	for _, c := range bitpin {
 		key := binanceKeyForCode(c.Code)
 		if key == "" || !available[key] {
 			continue
 		}
-		// Every name this title answers to, so a renamed coin — Bitpin
-		// titles Toncoin "Gram (prev. Toncoin)" — still finds its slug.
+		// Multi-signal bridge (B2-P1-10): title->slug must agree with
+		// the code signal — the code equals the slug, or the title
+		// base equals the slug's title, or the slug starts with the
+		// code. A title-only match for an unrelated code is refused,
+		// and any slug claimed by two different keys is quarantined
+		// (dropped), never first-wins.
 		for _, title := range titleKeys(c.Title) {
 			slug, ok := slugByTitle[title]
 			if !ok {
 				continue
 			}
-			if _, taken := out[slug]; !taken {
-				out[slug] = key
+			code := strings.ToLower(strings.TrimSpace(c.Code))
+			if code != slug && title != strings.ToLower(titleFromSlug(slug)) && !strings.HasPrefix(slug, code+"-") {
+				continue
 			}
+			if existing, taken := out[slug]; taken && existing != key {
+				ambiguous[slug] = true
+				continue
+			}
+			out[slug] = key
 		}
+	}
+	for slug := range ambiguous {
+		delete(out, slug)
 	}
 	return out
 }

@@ -63,8 +63,9 @@ type Service struct {
 	// half-built map. Rebuilt synchronously after every local write
 	// (refreshCatalog, symbol_crud.go) and on a timer by
 	// catalog_refresh_agent.go for changes made elsewhere.
-	catalog   *SymbolStore
-	symbolIdx atomic.Pointer[symbolIndex]
+	catalog    *SymbolStore
+	symbolIdx  atomic.Pointer[symbolIndex]
+	reverseIdx atomic.Pointer[map[string][]string]
 	// refreshMu serializes catalog refreshes so two concurrent
 	// refreshes cannot install indexes out of order (B2-P1-05).
 	refreshMu sync.Mutex
@@ -185,6 +186,8 @@ func New(cfg Config) *Service {
 	}
 	idx := newSymbolIndex(records)
 	svc.symbolIdx.Store(&idx)
+	rev := buildReverseKeyIndex(records)
+	svc.reverseIdx.Store(&rev)
 
 	tgju := &tgjuClient{
 		url:  cfg.TGJUURL,
@@ -240,14 +243,14 @@ func New(cfg Config) *Service {
 			log.Printf("coinmarketcap: COINMARKETCAP_API_KEY not set — source disabled")
 		} else {
 			coinmarketcap := &coinmarketcapClient{url: cfg.CoinMarketCapURL, apiKey: cfg.CoinMarketCapAPIKey, http: &http.Client{Timeout: coinmarketcapTimeout}}
-			// noPublish: a single fetch can change thousands of keys at once
+			// chunked publish: a single fetch can change thousands of keys at once
 			// (up to 5000) — publishing that as one raw-subject
 			// message blows past NATS's max
 			// payload (confirmed live: "nats: maximum payload exceeded").
 			// No real subscriber needs a push for this anyway — it's
 			// on-demand reference breadth, not a feed anyone streams.
 			// Redis/Mongo still get the full write regardless.
-			agents = append(agents, &snapshotAgent{name: "coinmarketcap-fetcher", providerID: "coinmarketcap", fetch: coinmarketcap.fetchAll, store: store, interval: cfg.CoinMarketCapInterval, timeout: coinmarketcapTimeout, publish: cfg.Publish, noPublish: true, health: health, quality: quality})
+			agents = append(agents, &snapshotAgent{name: "coinmarketcap-fetcher", providerID: "coinmarketcap", fetch: coinmarketcap.fetchAll, store: store, interval: cfg.CoinMarketCapInterval, timeout: coinmarketcapTimeout, publish: cfg.Publish, health: health, quality: quality})
 		}
 	}
 
@@ -409,10 +412,22 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 	if _, err := s.converter().rateToIRT(ctx, s.resolveTargetCurrency(currency, "")); err != nil {
 		return nil, err
 	}
+	limit, offset, err := parsePage(req)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) > 5000 {
+		return nil, fmt.Errorf("%w: items must be at most 5000", core.ErrBadRequest)
+	}
 	var quotes map[string]Quote
 	var fetchedAt time.Time
 	if len(items) == 0 {
-		quotes, fetchedAt, err = s.store.All(ctx)
+		names, kerr := s.store.Keys(ctx)
+		if kerr != nil {
+			return nil, kerr
+		}
+		pageNames, _ := pageSlice(names, limit, offset)
+		quotes, fetchedAt, err = s.store.Some(ctx, pageNames)
 	} else {
 		quotes, fetchedAt, err = s.store.Some(ctx, items)
 	}
@@ -429,7 +444,8 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"fetched_at": fetchedAt,
 		"count":      len(quotes),
-		"quotes":     quotes,
+		"limit":      limit, "offset": offset,
+		"quotes": quotes,
 	})
 }
 
@@ -629,11 +645,20 @@ func (s *Service) historyRaw(ctx context.Context, req []byte) ([]byte, error) {
 
 // keys lists every available quote key.
 func (s *Service) keys(ctx context.Context, req []byte) ([]byte, error) {
+	limit, offset, err := parsePage(req)
+	if err != nil {
+		return nil, err
+	}
 	keys, err := s.store.Keys(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"count": len(keys), "keys": keys})
+	total := len(keys)
+	page, hasMore := pageSlice(keys, limit, offset)
+	if page == nil {
+		page = []string{}
+	}
+	return json.Marshal(map[string]any{"count": len(page), "total": total, "limit": limit, "offset": offset, "has_more": hasMore, "keys": page})
 }
 
 // symbols lists the canonical symbols this service searches by. Labels
@@ -656,7 +681,16 @@ func (s *Service) symbols(ctx context.Context, req []byte) ([]byte, error) {
 		out = append(out, entry{Symbol: sym.Symbol, Label: sym.PrimaryLabel("fa"), Labels: sym.AllLabels(), SourceCount: sym.SourceCount()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })
-	return json.Marshal(map[string]any{"count": len(out), "symbols": out})
+	limit, offset, err := parsePage(req)
+	if err != nil {
+		return nil, err
+	}
+	total := len(out)
+	page, hasMore := pageSlice(out, limit, offset)
+	if page == nil {
+		page = []entry{}
+	}
+	return json.Marshal(map[string]any{"count": len(page), "total": total, "limit": limit, "offset": offset, "has_more": hasMore, "symbols": page})
 }
 
 // providers lists every registered provider's identity and current
@@ -939,4 +973,42 @@ func parseLatestRequest(req []byte) ([]string, string, string, error) {
 		}
 	}
 	return out, asString.Currency, asString.Country, nil
+}
+
+// parsePage reads limit/offset with hard caps (B2-P1-11): default
+// page 1000, max 5000, offset bounded; invalid values are errors.
+func parsePage(req []byte) (limit, offset int, err error) {
+	limit, offset = 1000, 0
+	if len(req) == 0 {
+		return limit, offset, nil
+	}
+	var body struct {
+		Limit  *flexibleInt `json:"limit"`
+		Offset *flexibleInt `json:"offset"`
+	}
+	if err := json.Unmarshal(req, &body); err != nil {
+		return 0, 0, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
+	}
+	if body.Limit != nil {
+		limit = int(*body.Limit)
+	}
+	if body.Offset != nil {
+		offset = int(*body.Offset)
+	}
+	if limit <= 0 || limit > 5000 || offset < 0 || offset > 100000 {
+		return 0, 0, fmt.Errorf("%w: limit must be 1..5000 and offset 0..100000", core.ErrBadRequest)
+	}
+	return limit, offset, nil
+}
+
+func pageSlice[T any](in []T, limit, offset int) ([]T, bool) {
+	if offset >= len(in) {
+		return nil, false
+	}
+	end := offset + limit
+	hasMore := end < len(in)
+	if end > len(in) {
+		end = len(in)
+	}
+	return in[offset:end], hasMore
 }

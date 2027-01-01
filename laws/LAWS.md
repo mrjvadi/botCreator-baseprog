@@ -473,6 +473,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: جزئی — `baseProg/internal/platform/config/config_test.go:5-16` فقط parseRole معتبرها؛ رفتار نقش و مقدار نامعتبر تست ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: خاموش‌کردن تمیز مهلت جدا هر سرور و گزارش خطا و صبر پایان ایجنت و بستن کلاینت‌های Redis و Mongo و Elasticsearch دارد و خطای listener پروسه را با log.Fatalf نمی‌خواباند (A2-P2-16). کلیدواژه موج 2: خاموشی تمیز SIGTERM | wave2 graceful shutdown closes clients
 - کلیدواژه: نقش، ورکر، ای‌پی‌آی | role, worker, api, all
 
 ### LAW-BASEPROG-CORE-07 — corpus جوک فارسی با مجوز و provenance صریح
@@ -484,6 +485,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد در این بخش.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: corpus جوک فارسی با مجوزش داخل ایمیج یا مسیر config است و نبودش در شروع روشن گزارش می‌شود (A2-P1-20). کلیدواژه موج 2: corpus داخل ایمیج | wave2 jokes corpus inside image
 - کلیدواژه: پیکره جوک، مجوز | jokes corpus, CC0, provenance
 
 ## بخش AGENT
@@ -497,6 +499,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: دارد برای اجرای فوری — `baseProg/internal/core/agent_test.go:33-49`؛ خطا/لغو/interval صفر تست ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: interval نامثبت در ثبت رد می‌شود، panic ایجنت recover و ثبت می‌شود و پروسه و ایجنت دیگر نمی‌خوابد، هر اجرا مهلت و jitter شروع و backoff خطا دارد (A2-P1-08). کلیدواژه موج 2: panic ایجنت پروسه را نمی‌خواباند | wave2 agent panic recover backoff jitter timeout
 - کلیدواژه: ایجنت پس‌زمینه، فاصله اجرا | agent, scheduler, interval, ticker
 
 ### LAW-BASEPROG-AGENT-02 — trigger دستی غیرمسدودکننده و حداکثر یک اجرای معلق
@@ -737,6 +740,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: دارد — `baseProg/internal/core/transport/httpapi/metering_test.go:12-52`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: نگهداری سقف‌دار است؛ گزارش مسموم ترافیک با backoff و dead-letter راه بقیه را نمی‌بندد، گزارش acked و شمارنده مصرف و audit قاعده نگهداری و سقف دارند و خطای Update گزارش می‌شود (A2-P1-16). حذف خودکار داده موجود تا تصمیم مالک درباره مدت نگهداری انجام نمی‌شود و فقط سقف و عبور از مسموم اعمال می‌شود. کلیدواژه موج 2: صف مسموم ترافیک dead letter | wave2 poison traffic queue dead letter retention cap
 - کلیدواژه: متر مصرف، شمارنده روزانه | metering, usage counter
 
 ## بخش ADMIN
@@ -1018,6 +1022,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: کانفیگ و env خراب هرگز بی‌صدا پیش‌فرض نمی‌شود؛ خطای parse و فیلد ناشناخته و مقدار نامعتبر env با نام متغیر مانع شروع است و مسیر کانفیگ از مبنای صریح می‌آید نه cwd (A2-P1-06 و A2-P2-15). کلیدواژه موج 2: کانفیگ خراب شروع را می‌بندد | wave2 invalid config fails startup loudly
 - کلیدواژه: یمل اختیاری، خطای بی‌صدا | optional YAML, silent parse error
 
 ### LAW-BASEPROG-CONFIG-03 — اعتبارسنجی مرکزی فقط 4 URL است؛ بقیه مال خود سرویس
@@ -1062,6 +1067,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: جزئی — پیش‌فرض chart در chart_test؛ enabled و telegram مشتق‌شده تست ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: enabled هر سرویس یک معنا دارد؛ سرویس خاموش route و subject و ایجنت ندارد و worker بدون CDN خاموش بالا می‌آید و enabled تلگرام فقط از credential مشتق است (A2-P1-07). کلیدواژه موج 2: سرویس خاموش endpoint ندارد | wave2 disabled service has no endpoint agent
 - کلیدواژه: پیش‌فرض، فعال بودن سرویس | defaults, service enabled
 
 ### LAW-BASEPROG-CONFIG-07 — مقدار نامعتبر env نباید بی‌صدا پیش‌فرض شود
@@ -1209,6 +1215,7 @@
 - اصلاحیه 2026-12-31 (موج 1 currency، فقط commit محلی و بدون push؛ Rule): Catalog writes are bounded and validated (1..16 sources, 1..8 alias groups, non-empty bounded source/key/label, valid currency codes, no duplicate source or key inside a record, and no raw key claimed by another symbol through the admin write path). Create is atomic in Redis and update is version-checked (compare-and-swap): a concurrent admin edit is never silently overwritten by a sync agent, and a conflict is an explicit error. Records carry an explicit owner (admin, crypto-sync, market-sync, seed); sync agents only rewrite records they own, with the pre-owner shape treated as legacy only until its first admin edit stamps ownership. Corrupt catalog records are counted and logged on load, never silently dropped. Catalog refresh is serialized so two refreshes cannot install indexes out of order.
 - اصلاحیه 2026-12-31 (دور 2 موج 1 currency، فقط commit محلی و بدون push؛ Rule): Raw-key ownership is an atomic Redis claim, not a memory snapshot check: creating or updating a catalog record claims each raw source key for exactly one symbol in the same Lua step as the record write (reverse index raw key to symbol), so two concurrent creates sharing one raw key yield exactly one winner and the loser gets an explicit conflict and writes nothing. Changing a record's keys releases its old claims and deleting a record releases all its claims in the same atomic step; a failed create or update leaves no claim behind. Pre-existing (carry-over) records are backfilled into the claim index without stealing a key already claimed by another symbol, and an existing record may keep a key it already had even if the backfill claimed it for another legacy sharer, but it may not newly claim another symbol's key. Update version is mandatory for a versioned record: an update carrying no version (0) or a stale version against a stored record with version above 0 is an explicit conflict and the stored record is untouched; only a legacy stored record with version 0 may be updated without a version, and it becomes versioned. The admin panel carries the version it read; internal sync and seed paths carry the version of the record they read. A stale claim whose owner record is gone or no longer uses the key (for example resurrected by a backfill from a pre-delete snapshot) never blocks a new claim and is overwritten in the same atomic step; a live claim always blocks.
 - اصلاحیه 2026-12-31 (دور 3 موج 1 currency، فقط commit محلی و بدون push؛ Rule): The admin panel edit journey itself carries the version, not only the Go struct: the panel JS keeps the version of the record openSymbolEditor read and sends it in the edit payload; a fresh create sends no version and a legacy record sends version 0 once and becomes versioned. After a successful save the panel re-reads the record and keeps the fresh version, so a second consecutive edit succeeds, while an edit carrying a stale version gets the explicit concurrent-change conflict and leaves the record untouched. A panel edit journey test with the exact JS payload shape (read, edit, re-read, second edit, stale conflict, legacy zero) proves this journey.
+- اصلاحیه موج 2 دادگاه 2027-01-01: کاتالوگ خودکار سقف تعداد و قرنطینه slug حساس و منع گرفتن id عمومی و مالکیت صریح دارد و پل نام با مدرک چندنشانه است نه first-wins (B2-P1-10 و B2-P2-03). کلیدواژه موج 2: قرنطینه slug کاتالوگ خودکار پل نام چندنشانه | wave2 auto catalog quarantine multi signal name bridge
 - کلیدواژه: اسلاگ، ترتیب اولویت، اعتبارسنجی نماد، ادعای اتمیک کلید خام، نسخه اجباری، سفر ویرایش پنل، حمل نسخه پنل | slug, source order, symbol validation, atomic raw key claim, mandatory version, panel edit journey, panel carries version
 
 ### LAW-BASEPROG-CURRENCY-05 — تجمیع: اول تبدیل واحد، بعد ترکیب
@@ -1283,6 +1290,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): A configured provider registry that is missing or malformed is a fatal, explicit startup error, never an empty registry with every source silently enabled; a source absent from a successfully loaded registry is disabled, not enabled. Dead config is removed or wired: the symbols seed path seeds an empty catalog (including gram, still draft until live proof), health multipliers come from typed config (yaml and env override the same fields), and malformed or typo'd currency yaml is a fatal explicit error. External inputs are bounded: websocket message size and silent-connection read deadline, HTTP body size, item/key counts, symbol/key shape, and subscription allowlists; unsubscribed or malformed upstream symbols are dropped, never stored. Connection registry for currency lives in laws/EXTERNAL-CONNECTIONS.md.
 - اصلاحیه 2026-12-31 (دور 2 موج 1 currency؛ Rule): When the catalog is empty and a seed path is configured, a missing, malformed or empty (no symbols declared) seed file is a fatal explicit startup error, never a log line with an empty catalog; a non-empty catalog still never reads the seed. Strict currency yaml decoding reads the whole file: a second yaml document after the first is a fatal explicit error, not silently ignored. Provider health future activity: activity more than 5 minutes in the future is degraded (not proof of health); activity up to 5 minutes in the future (for example +1 minute of clock skew) is within tolerance and may still be healthy. Currency source destination URLs from config are scheme-validated at startup (https/wss, plaintext http/ws only to a private or loopback host); the coinmarketcap cost and quota cap with automatic stop (part of B2-P1-12) remains explicitly open for the next cycle and is not claimed closed.
+- اصلاحیه موج 2 دادگاه 2027-01-01: گذار سلامت اتمیک است و موفقیت فقط با داده سالم ثبت می‌شود و فعالیت آینده در هر اندازه degraded است؛ سهمیه و هزینه provider سقف و شمارش credit و circuit breaker دارد و منبع scraping سقف نرخ اختصاصی دارد (B2-P2-01 و بخش quota و cost از B2-P1-12). کلیدواژه موج 2: گذار اتمیک سلامت سقف هزینه provider | wave2 atomic health transition provider cost quota circuit breaker
 - کلیدواژه: رجیستری منبع، غیرفعال کردن منبع، seed خراب، seed گمشده، سند دوم yaml، اعتبارسنجی scheme منبع، سقف هزینه quota | provider registry, disable source, fatal seed, missing seed, second yaml document, source scheme validation, quota cap
 
 ### LAW-BASEPROG-CURRENCY-11 — ایجنت‌های دریافت: snapshot دوره‌ای و WebSocket زنده
@@ -1294,6 +1302,7 @@
 - استثنا: coinmarketcap استثنا 90 ثانیه).
 - تست و مدرک: `agent_test.go` (2 تست)، تست handle هر منبع (`wallex_ws_test.go`، `tabdeal_ws_test.go`، `binance_ws_test.go`، `kraken_ws_test.go`، `nobitex_ws_test.go`، `biquote_ws_test.go`)
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
+- اصلاحیه موج 2 دادگاه 2027-01-01: رویداد قیمت سن و stale و effective time و variant واحد دارد، baseline فقط پس از publish موفق جابه‌جا می‌شود، حرکت فقط-تبدیل‌واحد و coinmarketcap هم رویداد می‌سازد و اولین مشاهده در تاریخچه ثبت می‌شود و fingerprint فقط قیمت خام نیست (B2-P1-03). کلیدواژه موج 2: baseline پس از publish موفق رویداد قیمت | wave2 price event baseline after successful publish
 - کلیدواژه: ایجنت دریافت، فید زنده، پول دوره‌ای | ingestion agent, snapshot, websocket feed
 
 ### LAW-BASEPROG-CURRENCY-12 — نرمال‌سازی واحد در لحظه ورود، per-source
@@ -1330,6 +1339,7 @@
 - تست و مدرک: `quality_test.go:TestApplyQualityHandlesTgjuTehranTimestampCorrectlyOnAUTCHost`، `TestApplyQualityNonTgjuSourceUsesProcessLocationNotTehran`، `convert_test.go:TestAggregateSourceWithEmptyTimestampDoesNotBlankOutTheRest`، `TestQuoteAge`
 - اشتباه نیازمند اصلاح: زمان quote بدون منطقه زمانی و با معنای per-source است؛ اصلاح قرارداد زمان و اثبات زنده لازم است.
 - اصلاحیه 2026-12-31 (ساخت سرویس 1): معنای سن مؤثر با LAW-BASEPROG-CURRENCY-31 کامل شد؛ `updated_at` خروجی تجمیع دیگر قدیمی‌ترین رشته بین همه منابع نیست، زمان منبع(های) واقعاً مشارکت‌کننده در قیمت است و سن واقعی در `age_seconds` و زمان مؤثر در `effective_updated_at` (RFC3339 UTC) می‌آید. این قانون تا اثبات زنده منطقه زمانی همه منابع draft می‌ماند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: معنای timestamp هر منبع در رجیستری اتصال ثبت است، زمان انقضا از زمان قیمت جداست و منبع بی‌timestamp زمان رسیدن را با برچسب صریح می‌نویسد؛ اثبات زنده منطقه زمانی همه منبع‌ها باز صریح می‌ماند و draft بودن قانون برداشته نمی‌شود (B2-P1-06). کلیدواژه موج 2: معنای زمان هر منبع | wave2 per source timestamp semantics registry
 - کلیدواژه: تازگی داده، منطقه زمانی، زمان به‌روزرسانی | freshness, updated_at, timezone
 
 ### LAW-BASEPROG-CURRENCY-15 — سلامت منبع از فعالیت واقعی، با آستانه ضریبی
@@ -1411,6 +1421,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `agent_test.go:TestSnapshotAgentPublishesByDefault`، `TestSnapshotAgentNoPublishSuppressesEvents`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: پیام batch بزرگ chunk می‌شود، خطای publish قابل مشاهده و شمرده می‌شود و ایندکس معکوس کلید به نماد خواندن را از اسکن کل کاتالوگ درمی‌آورد (B2-P1-13). کلیدواژه موج 2: chunk پیام batch خطای publish | wave2 chunked batch publish error reverse index
 - کلیدواژه: رویداد خام داخلی | internal raw event, changed quotes
 
 ### LAW-BASEPROG-CURRENCY-22 — نرخ‌های مشتق‌شده: peg تتر و وارون‌سازی فیات، بدون حدس
@@ -1515,6 +1526,7 @@
 - تست و مدرک: تست‌های store و history_rollup و freshness در همین چرخه؛ نتیجه واقعی در گزارش چرخه ساخت ثبت است.
 - اشتباه نیازمند اصلاح: ایجنت rollup روزانه هنوز فقط با فعال‌سازی صریح config روشن می‌شود؛ تا روشن‌شدن در تولید، پلکان روی داده زنده اثبات نشده است.
 - اصلاحیه 2026-12-31 (اصلاح حکم REJECT بازرس سرویس 1): نشان `merged_srcs` روی نوشتن اول rollup، استثنای تغییر متادیتا در قیمت ثابت، TTL ردیس از ثابت واحد `quoteHashTTL` (نه عدد ثابت جدا در Lua) و ثبت کلید در ست کلیدها روی هر تحویل (حتی بدون تغییر قیمت) صریح شد.
+- اصلاحیه موج 2 دادگاه 2027-01-01: ست کلیدهای Redis pruning و fetched_at و health TTL دارند، خواندن latest و keys و symbols سقف و صفحه‌بندی و hours سقف دارد و blob خراب فقط همان منبع را می‌اندازد؛ OHLC با ترتیب timestamp و سقف batch و maxTimeMS و قفل rollup توزیع‌شده یا اثبات تک‌replica است (B2-P1-11 و B2-P2-06). کلیدواژه موج 2: pruning ست کلید صفحه‌بندی خواندن | wave2 redis key pruning pagination hours cap ohlc order
 - کلیدواژه: ذخیره قیمت، کندل دقیقه‌ای، نگهداری پلکانی، حذف داده تکراری، ایندکس، انقضا | price storage, price storage, price storage, minute candle, tiered retention, deduplication, index, TTL
 
 ### LAW-BASEPROG-CURRENCY-31 — نرخ TON و سن واقعی: گیت تازگی مسیر پولی در خود currency
@@ -1767,6 +1779,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestIconStore_FetchesOnceAndCaches`، `TestIconStore_EveryFailureIsJustNoIcon`، `TestIconStore_RemembersFailures`، `TestIconStore_MissingOrMalformedTableIsNotFatal`، `TestIconStore_SniffsSVGServedWithoutAType`، `TestIconStore_ConcurrentLookupsAreSafe`، `TestIconTable_CoversTheSymbolsThatMatter`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: P2-16 کد مشترک تکراری در این موج بسته می‌شود: کلاینت تلگرام و وقت تهران و قالب عدد و نوع سیم در package مشترک platform است و نسخه موازی در chart و telegram و currency نمی‌ماند. P2-17 مجوز و provenance آیکون و فونت و resvg در سند provenance ثبت می‌شود و هر دسته بی‌سند مجوز باز صریح مالک می‌ماند و مجاز فرض نمی‌شود. کلیدواژه موج 2: کد مشترک تلگرام وقت تهران قالب عدد provenance | wave2 shared telegram client tehran time number format provenance licence
 - کلیدواژه: آیکون نماد، جاسازی، icon store, data uri, best effort
 - اصلاحیه موج 1: fetch آیکون فقط از safehttp مشترک است (redirect به مقصد خصوصی رد) و جدول آیکون فقط https؛ نوع محتوا allowlist صریح image/png و jpeg و gif و webp و svg+xml است و href در SVG escape می‌شود؛ شکست آیکون TTL دارد و دوباره تلاش محدود می‌شود و کش آیکون سقف‌دار است. مجوز و provenance آیکون و فونت و resvg تصمیم و سند مالک/عملیات است و از کد اثبات نمی‌شود.
 - اصلاحیه دور 2 موج 1: P2-17 باز صریح می‌ماند؛ مجوز و provenance آیکون و فونت و resvg هنوز سند عملیات مالک می‌خواهد و تا آن سند، موجود یا مجاز فرض نمی‌شود.
@@ -1877,6 +1890,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد (نبود رفتار تست‌پذیر در این پکیج).
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: ارسال تلگرام از کلاینت مشترک platform می‌گذرد و تکرارزدایی و retry و سقف نرخ در همان کلاینت است و توکن در خطا و لاگ نمی‌آید (C-P2-16). کلیدواژه موج 2: کلاینت مشترک تلگرام تکرارزدایی | wave2 shared telegram client dedup retry
 - کلیدواژه: بدون ذخیره، بدون تکرارزدایی، stateless, no storage, no dedup
 
 ## بخش NEWS
@@ -3371,6 +3385,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 2 دادگاه 2027-01-01: خواندن مصرف صفحه‌بندی و بازه زمانی و برچسب روشن جمع دارد و جمع صفحه جمع کل جا زده نمی‌شود و مصرف دیگری دیده نمی‌شود (A2-P2-12). کلیدواژه موج 2: صفحه‌بندی مصرف ترافیک | wave2 traffic usage pagination range
 - کلیدواژه: دیدن مصرف خود، حریم بین پروژه‌ها | own consumption only, cross-project privacy
 
 ### LAW-BASEPROG-TRAFFIC-09 — قرارداد رسمی خواندن مصرف و گزارش دوره‌ای
@@ -4289,4 +4304,5 @@
 - استثنا: ندارد؛ بالا بردن سقف فقط با دستور صریح تازه مالک و اصلاحیه همین قانون است و سکوت یا رشد داده استثنا نیست.
 - تست و مدرک: تست واحد نگهبان سقف (زیر سقف، هشدار 80 درصد با لاگ WARNING و عدد واقعی، رد نوشتن ردکننده سقف، اندازه‌گیری پوشه)، تست مانگوی موقت با سند تصادفی 12 MiB و چک تازه و کش‌دار و شمارش نوشتن پذیرفته‌شده، تست هم‌زمانی دو مالک cdn و اندازه نامعلوم و مجموع واقعی (sidecar و audit.log و بی‌متا) و پروب مرزی دقیق تا سقف با sidecar در هر دو مسیر اندازه معلوم و نامعلوم (دقیق تا سقف پذیرفته و 1 بایت بالا رد و نامرئی)، اندازه‌گیری قبل و بعد هر سرویس و volume روی سرور با عدد، رد ping بدون رمز دراگون‌فلای و سلامت app و TON، و backup آزموده پیش از پاک‌سازی؛ skip سبز نیست.
 - اشتباه نیازمند اصلاح: تا اعمال در هر گیرنده و اثبات روی سرور واقعی همان گیرنده، وضعیت انتشار pending صریح است و اعمال در مخزن دیگر فرض نمی‌شود؛ نوشتن‌هایی که هنوز نگهبان مشترک را صدا نمی‌زنند نقص باز صریح‌اند، نه رفتار مجاز.
+- اصلاحیه موج 2 دادگاه 2027-01-01: هر نوشتن تازه این موج زیر نگهبان diskcap با سقف 2000000000 بایت هر سرویس است و رکورد پرحجم قبل و بعد اندازه‌گیری می‌شود. کلیدواژه موج 2: سقف دیسک هر نوشتن | wave2 disk cap every write 2000000000
 - کلیدواژه: سقف دیسک، حد دیسک هر سرویس، مصرف دیسک، هشدار دیسک، نوشتن fail-closed، رزرو sidecar، پروب مرزی سقف | disk cap, per-service disk limit, disk usage, disk warning, fail-closed write, 2 GB limit, sidecar reservation, exact-to-cap boundary

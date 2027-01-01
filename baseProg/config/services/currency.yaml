@@ -1,9 +1,8 @@
-# نمونه‌ی کارکردیِ config/services/*.yaml — سرویس currency، چون از قبل
-# غنی‌ترین پیکربندی رو داره. مقادیر پایین دقیقاً همون پیش‌فرض‌هایی‌ان که
-# قبل از این فایل هم فعال بودن (از internal/platform/config/defaults.go)
-# — این فایل صرفاً یک نمونه‌ی واقعی و قابل‌ویرایشه، نه یک override واقعی.
-# بقیه‌ی ۹ سرویس هنوز فایل مشابه ندارن — نبودِ فایل یعنی همون پیش‌فرض‌ها،
-# نیازی به ساختنش نیست تا واقعاً بخوای چیزی رو عوض کنی.
+# Working example of config/services/*.yaml (currency, the richest
+# config). Values equal the defaults in
+# internal/platform/config/defaults.go; this is an editable example,
+# not a real override. Other services need no file until a value
+# actually changes.
 enabled: true
 timeout: 30s
 

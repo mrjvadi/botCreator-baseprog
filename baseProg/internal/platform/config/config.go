@@ -13,7 +13,6 @@
 package config
 
 import (
-	"bufio"
 	"log"
 	"os"
 	"strings"
@@ -78,11 +77,10 @@ type MetricsConfig struct {
 	Enabled bool `yaml:"enabled"`
 }
 
-// ObservabilityConfig exists so the shape matches the platform's
-// documented layering — Metrics.Enabled has no metrics system wired to
-// it yet (go.mod's OpenTelemetry dependency is transitive/unused, see
-// ARCHITECTURE.md); this field is inert until one is built, not a fake
-// feature flag.
+// ObservabilityConfig: Logging.Level is validated and applied in
+// main (structured request-id logging); Metrics.Enabled=true fails
+// startup loudly until a metrics system is actually wired, instead
+// of being an inert flag (A2-P2-11).
 type ObservabilityConfig struct {
 	Logging LoggingConfig
 	Metrics MetricsConfig
@@ -109,33 +107,50 @@ func parseRole(v string) Role {
 	}
 }
 
-// loadDotEnv parses simple KEY=VALUE lines (blank lines and lines starting
-// with # are skipped) and applies them via os.Setenv, without overwriting
-// a variable that's already set in the real environment. Missing file is
-// not an error — .env is optional. Unchanged from before this package's
-// rewrite — still the first thing Load() does, still the mechanism every
-// deployment's real secrets flow through.
+// loadDotEnv parses KEY=VALUE lines (blank lines and # comments
+// skipped, optional "export " prefix, inline # comment on unquoted
+// values, single/double quoted values including multi-line double
+// quotes, lines up to 1MiB) and applies them via os.Setenv without
+// overwriting the real environment. A malformed line is a fatal
+// startup error naming only the line number, never its content
+// (A2-P2-15). Missing file is not an error.
 func loadDotEnv(path string) {
-	f, err := os.Open(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return
 	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	if len(raw) > 4<<20 {
+		log.Fatalf("config: .env file too large")
+	}
+	lines := strings.Split(string(raw), "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		line = strings.TrimPrefix(line, "export ")
 		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
 		k = strings.TrimSpace(k)
-		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if !ok || k == "" || strings.ContainsAny(k, " \t") {
+			log.Fatalf("config: .env line %d is malformed", i+1)
+		}
+		v = strings.TrimSpace(v)
+		if strings.HasPrefix(v, "\"") {
+			for !(len(v) >= 2 && strings.HasSuffix(v, "\"")) && i+1 < len(lines) {
+				i++
+				v += "\n" + lines[i]
+			}
+			if len(v) < 2 || !strings.HasSuffix(v, "\"") {
+				log.Fatalf("config: .env line %d has an unterminated quoted value", i+1)
+			}
+			v = v[1 : len(v)-1]
+		} else if strings.HasPrefix(v, "'") && strings.HasSuffix(v, "'") && len(v) >= 2 {
+			v = v[1 : len(v)-1]
+		} else if idx := strings.Index(v, " #"); idx >= 0 {
+			v = strings.TrimSpace(v[:idx])
+		}
 		if _, set := os.LookupEnv(k); !set {
 			os.Setenv(k, v)
 		}
 	}
-	_ = scanner.Err() // best-effort: a malformed .env just stops early, not fatal
 }

@@ -694,8 +694,11 @@ func (s *Store) deleteAs(id, owner string, internal bool) (bool, error) {
 	}
 	meta, merr := s.GetMeta(id)
 	if merr == ErrNotFound {
-		// Idempotent: also clear a lone data orphan for this id.
-		os.Remove(dataPath)
+		// Only internal cleanup may clear a lone data orphan; an
+		// external owner cannot prove ownership of a meta-less file.
+		if internal {
+			os.Remove(dataPath)
+		}
 		return false, nil
 	}
 	if merr != nil {
@@ -714,6 +717,9 @@ func (s *Store) deleteAs(id, owner string, internal bool) (bool, error) {
 		return false, fmt.Errorf("cdn: audit delete %s: %w", id, err)
 	}
 	defer audit.Close()
+	if err := writeAuditDelete(audit, meta, owner, internal); err != nil {
+		return false, fmt.Errorf("cdn: audit delete %s: %w", id, err)
+	}
 	// Meta first: a crash leaves a sweepable data orphan, never a
 	// listed file whose bytes are gone.
 	if err := os.Remove(metaPath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -728,11 +734,6 @@ func (s *Store) deleteAs(id, owner string, internal bool) (bool, error) {
 		delete(s.index, indexKey(meta.EffectiveOwner(), meta.SourceURL))
 	}
 	s.mu.Unlock()
-	if err := writeAuditDelete(audit, meta, owner, internal); err != nil {
-		// The file is gone but the audit write failed after the
-		// pre-open succeeded: say so explicitly, never pretend.
-		return true, fmt.Errorf("cdn: audit delete %s: %w", id, err)
-	}
 	return true, nil
 }
 

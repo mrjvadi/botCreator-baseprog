@@ -1,16 +1,15 @@
-# پیکربندی سطح‌ اپلیکیشن — فقط شکل/رفتار عمومی (نه secret، نه connection
-# string واقعی؛ آدرس‌های Redis/Mongo/NATS و هر credential همچنان فقط از
-# env/.env خونده می‌شن، هیچ‌وقت اینجا commit نمی‌شن — جزئیات در
-# ARCHITECTURE.md). این فایل و بقیه‌ی config/services/*.yaml اختیاری‌ان:
-# نبودشون یعنی internal/platform/config.Defaults() (که دقیقاً با رفتار
-# قبل از این معماری یکیه) به‌کار می‌ره.
+# Application-level config: public shape/behaviour only (no secret, no
+# real connection string; Redis/Mongo/NATS addresses and every
+# credential come only from env/.env, never committed here — see
+# ARCHITECTURE.md). This file and config/services/*.yaml are optional:
+# absent means internal/platform/config.Defaults() applies.
 app:
   name: baseprog
   environment: development
 
 server:
-  # پیش‌فرض HTTP_ADDR/ROLE همچنان با env قابل‌override هستن؛ این‌جا فقط
-  # مقدار پیش‌فرضِ همون رفتارِ قبلی رو صریح می‌کنه.
+  # HTTP_ADDR/ROLE defaults stay env-overridable; this only makes the
+  # previous default explicit.
   http_addr: "127.0.0.1:8080"
   role: all
 

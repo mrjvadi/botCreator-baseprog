@@ -389,8 +389,16 @@ func (s *Store) recordHistory(ctx context.Context, changed map[string]Quote) {
 	for name, q := range changed {
 		models = append(models, minuteHistoryModel(historyKindRaw, name, q.Price, q.High, q.Low, q.UpdatedAt, now))
 	}
-	if _, err := s.history.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false)); err != nil {
-		log.Printf("currency store: history write: %v", err)
+	// Bounded batches (B2-P2-06): never one unbounded BulkWrite.
+	for start := 0; start < len(models); start += 500 {
+		end := start + 500
+		if end > len(models) {
+			end = len(models)
+		}
+		if _, err := s.history.BulkWrite(ctx, models[start:end], options.BulkWrite().SetOrdered(false)); err != nil {
+			log.Printf("currency store: history write: %v", err)
+			break
+		}
 	}
 }
 
@@ -398,6 +406,8 @@ func (s *Store) recordHistory(ctx context.Context, changed map[string]Quote) {
 // The collection is optional, so callers get a clear error when MongoDB was
 // unavailable at startup instead of a misleading empty history.
 func (s *Store) History(ctx context.Context, key string, limit int) ([]historyRecord, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second) // query time cap (B2-P2-06)
+	defer cancel()
 	if s.history == nil {
 		return nil, errHistoryUnavailable
 	}
@@ -411,7 +421,7 @@ func (s *Store) History(ctx context.Context, key string, limit int) ([]historyRe
 	// A downsampled point (see history_rollup.go) comes back as one record
 	// whose High/Low/Open/Close/Count describe the whole bucket. Canonical
 	// symbol prices that share the name are not raw ticks.
-	cur, err := s.history.Find(ctx, bson.M{"symbol": key, "kind": bson.M{"$ne": historyKindSymbol}}, opts)
+	cur, err := s.history.Find(ctx, bson.M{"symbol": key, "kind": bson.M{"$ne": historyKindSymbol}, "recorded_at": bson.M{"$lte": time.Now().UTC()}}, opts)
 	if err != nil {
 		return nil, fmt.Errorf("currency store: history %q: %w", key, err)
 	}
@@ -450,18 +460,20 @@ func (s *Store) RecordSymbolPrice(ctx context.Context, symbol string, price floa
 // is false (never guessed as 0) when history is unavailable or nothing
 // was recorded for this symbol in that window yet.
 func (s *Store) DailyRange(ctx context.Context, symbol string) (min, max float64, ok bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second) // query time cap (B2-P2-06)
+	defer cancel()
 	if s.history == nil {
 		return 0, 0, false, nil
 	}
 	since := time.Now().UTC().Add(-24 * time.Hour)
 	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: bson.M{"symbol": symbol, "kind": bson.M{"$ne": historyKindRaw}, "recorded_at": bson.M{"$gte": since}}}},
+		{{Key: "$match", Value: bson.M{"symbol": symbol, "kind": bson.M{"$ne": historyKindRaw}, "recorded_at": bson.M{"$gte": since, "$lte": time.Now().UTC()}}}},
 		// Canonical points stay at full resolution for 7 days, so 24h never
 		// reaches a rollup today; reading through the extremes keeps this
 		// right if that window is ever shortened.
 		{{Key: "$group", Value: bson.M{"_id": nil, "min": bson.M{"$min": readLowExpr}, "max": bson.M{"$max": readHighExpr}}}},
 	}
-	cur, err := s.history.Aggregate(ctx, pipeline)
+	cur, err := s.history.Aggregate(ctx, pipeline, options.Aggregate())
 	if err != nil {
 		return 0, 0, false, fmt.Errorf("currency store: daily range %q: %w", symbol, err)
 	}
@@ -510,6 +522,8 @@ type Candle struct {
 // or a day) is coarser than the width asked for. Inside the untouched
 // 7-day window nothing changes: the expressions reduce to the price.
 func (s *Store) Candles(ctx context.Context, symbol string, since time.Time, buckets int) ([]Candle, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second) // query time cap (B2-P2-06)
+	defer cancel()
 	if s.history == nil {
 		return nil, errHistoryUnavailable
 	}
@@ -527,7 +541,7 @@ func (s *Store) Candles(ctx context.Context, symbol string, since time.Time, buc
 	widthMillis := float64(width / time.Millisecond)
 
 	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: bson.M{"symbol": symbol, "kind": bson.M{"$ne": historyKindRaw}, "recorded_at": bson.M{"$gte": since}}}},
+		{{Key: "$match", Value: bson.M{"symbol": symbol, "kind": bson.M{"$ne": historyKindRaw}, "recorded_at": bson.M{"$gte": since, "$lte": now}}}},
 		{{Key: "$sort", Value: bson.D{{Key: "recorded_at", Value: 1}}}},
 		{{Key: "$group", Value: bson.M{
 			"_id": bson.M{"$floor": bson.M{"$divide": bson.A{
@@ -541,7 +555,7 @@ func (s *Store) Candles(ctx context.Context, symbol string, since time.Time, buc
 		}}},
 		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
 	}
-	cur, err := s.history.Aggregate(ctx, pipeline)
+	cur, err := s.history.Aggregate(ctx, pipeline, options.Aggregate())
 	if err != nil {
 		return nil, fmt.Errorf("currency store: candles %q: %w", symbol, err)
 	}
@@ -634,7 +648,10 @@ func (s *Store) Some(ctx context.Context, names []string) (map[string]Quote, tim
 	for _, name := range names {
 		q, ok, err := s.Get(ctx, name)
 		if err != nil {
-			return nil, time.Time{}, err
+			// One corrupt blob drops only its own key, never the
+			// whole symbol/read (B2-P1-11).
+			log.Printf("currency store: skipping corrupt quote %q: %v", name, err)
+			continue
 		}
 		if ok {
 			out[name] = q

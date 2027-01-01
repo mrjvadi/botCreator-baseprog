@@ -3,9 +3,13 @@ package config
 import (
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/url"
+	"reflect"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Validate runs structural, type-level checks common to the shape of
@@ -41,6 +45,7 @@ func Validate(cfg *Config) {
 	mustParseURL("BINANCE_WS_URL", cur.BinanceWSURL, true, "wss", "ws")
 	mustParseURL("KRAKEN_WS_URL", cur.KrakenWSURL, true, "wss", "ws")
 	mustParseURL("NOBITEX_WS_URL", cur.NobitexWSURL, true, "wss", "ws")
+	validateRanges(cfg)
 	if cfg.Infrastructure.Elasticsearch.Enabled {
 		mustParseURL("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL, false, "http", "https")
 		if err := validateRuntimeDBUser("ELASTICSEARCH_URL", cfg.Infrastructure.Elasticsearch.URL); err != nil {
@@ -104,4 +109,68 @@ func validateRuntimeDBUser(name, raw string) error {
 		return fmt.Errorf("%s uses privileged database user %q; use the least-privilege app role", name, user)
 	}
 	return nil
+}
+
+// validateRanges is the central range/scheme/address gate (A2-P2-15):
+// every numeric config field is bounded, the HTTP address parses as
+// host:port, the log level is known, and metrics=true fails loudly
+// until a metrics system exists (A2-P2-11) instead of being inert.
+func validateRanges(cfg *Config) {
+	if _, port, err := net.SplitHostPort(cfg.Server.HTTPAddr); err != nil {
+		log.Fatalf("config: HTTP_ADDR is not a valid host:port address")
+	} else if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		log.Fatalf("config: HTTP_ADDR port is out of range")
+	}
+	switch cfg.Observability.Logging.Level {
+	case "debug", "info", "warn", "error", "":
+	default:
+		log.Fatalf("config: observability logging level is not debug/info/warn/error")
+	}
+	if cfg.Observability.Metrics.Enabled {
+		log.Fatalf("config: observability metrics is enabled but no metrics system is wired; refusing to pretend")
+	}
+	chart := cfg.Services.Chart
+	if chart.Workers < 0 || chart.Workers > 16 || chart.HotSetSize < 0 || chart.HotSetSize > 500 ||
+		chart.Width < 0 || chart.Width > 4000 || chart.Height < 0 || chart.Height > 4000 {
+		log.Fatalf("config: chart workers/hot_set_size/width/height out of range")
+	}
+	cdn := cfg.Services.CDN
+	if cdn.MaxUploadMB < 0 || cdn.MaxUploadMB > 1900 || cdn.OwnerQuotaMB < 0 || cdn.OwnerQuotaMB > 1900 {
+		log.Fatalf("config: cdn max_upload_mb/owner_quota_mb out of range for the 2000000000 byte disk cap")
+	}
+	walkRanges(reflect.ValueOf(cfg).Elem(), "config")
+}
+
+func walkRanges(v reflect.Value, path string) {
+	switch v.Kind() {
+	case reflect.Struct:
+		typ := v.Type()
+		for i := 0; i < v.NumField(); i++ {
+			if typ.Field(i).PkgPath != "" {
+				continue
+			}
+			walkRanges(v.Field(i), path+"."+typ.Field(i).Name)
+		}
+	case reflect.Int, reflect.Int64:
+		if v.Type() == reflect.TypeOf(time.Duration(0)) {
+			if v.Int() < 0 || v.Int() > int64(30*24*time.Hour) {
+				log.Fatalf("config: %s duration out of range", path)
+			}
+			return
+		}
+		if v.Int() < 0 || v.Int() > 10000000 {
+			log.Fatalf("config: %s integer out of range", path)
+		}
+	case reflect.Float64:
+		if math.IsNaN(v.Float()) || math.IsInf(v.Float(), 0) {
+			log.Fatalf("config: %s is not finite", path)
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Len() > 10000 {
+			log.Fatalf("config: %s list too large", path)
+		}
+		for i := 0; i < v.Len(); i++ {
+			walkRanges(v.Index(i), path)
+		}
+	}
 }
