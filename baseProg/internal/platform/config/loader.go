@@ -36,7 +36,8 @@ func Load() Config {
 	// Telegram's whole-service no-op-if-unconfigured behavior is
 	// preserved exactly, just expressed as a computed field instead of
 	// an inline check inside telegram's own New() — see ARCHITECTURE.md.
-	cfg.Services.Telegram.Enabled = os.Getenv(cfg.Services.Telegram.BotTokenEnv) != "" && cfg.Services.Telegram.ChatID != ""
+	cfg.Services.Telegram.Enabled = cfg.Services.Telegram.QueueEnabled ||
+		(os.Getenv(cfg.Services.Telegram.BotTokenEnv) != "" && cfg.Services.Telegram.ChatID != "")
 
 	Validate(&cfg)
 	return cfg
@@ -118,6 +119,9 @@ func loadServiceYAML(cfg *Config) {
 	loadYAML(configPath("services/cdn.yaml"), &cfg.Services.CDN)
 	loadYAML(configPath("services/chart.yaml"), &cfg.Services.Chart)
 	loadYAML(configPath("services/stt.yaml"), &cfg.Services.STT)
+	loadYAML(configPath("services/toolkit.yaml"), &cfg.Services.Toolkit)
+	loadYAML(configPath("services/validation.yaml"), &cfg.Services.Validation)
+	loadYAML(configPath("services/links.yaml"), &cfg.Services.Links)
 }
 
 func loadProviderYAML(cfg *Config) {
@@ -362,6 +366,27 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	tg.Timeout = env.Duration("TELEGRAM_HTTP_TIMEOUT", tg.Timeout)
 	tg.ReconnectDelay = env.Duration("TELEGRAM_RECONNECT_DELAY", tg.ReconnectDelay)
+	tg.QueueEnabled = env.Bool("TELEGRAM_QUEUE_ENABLED", tg.QueueEnabled)
+	tg.SenderMode = strings.ToLower(env.String("TELEGRAM_QUEUE_SENDER_MODE", tg.SenderMode))
+	tg.SealingKeyEnv = env.String("TELEGRAM_QUEUE_SEALING_KEY_ENV", tg.SealingKeyEnv)
+
+	tk := &cfg.Services.Toolkit
+	tk.Enabled = env.Bool("TOOLKIT_ENABLED", tk.Enabled)
+	va := &cfg.Services.Validation
+	va.Enabled = env.Bool("VALIDATION_ENABLED", va.Enabled)
+	va.MXLookupEnabled = env.Bool("VALIDATION_MX_LOOKUP", va.MXLookupEnabled)
+	if v := os.Getenv("VALIDATION_VPN_NETWORKS"); v != "" {
+		va.VPNNetworks = splitCSV(v)
+	}
+	if v := os.Getenv("VALIDATION_PROXY_NETWORKS"); v != "" {
+		va.ProxyNetworks = splitCSV(v)
+	}
+	if v := os.Getenv("VALIDATION_DATACENTER_NETWORKS"); v != "" {
+		va.DatacenterNetworks = splitCSV(v)
+	}
+	li := &cfg.Services.Links
+	li.Enabled = env.Bool("LINKS_ENABLED", li.Enabled)
+	li.PublicBaseURL = strings.TrimRight(env.String("LINKS_PUBLIC_BASE_URL", li.PublicBaseURL), "/")
 
 	cdnCfg := &cfg.Services.CDN
 	cdnCfg.DataDir = env.String("CDN_DATA_DIR", cdnCfg.DataDir)

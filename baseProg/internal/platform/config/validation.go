@@ -145,6 +145,9 @@ func validateRanges(cfg *Config) {
 	if stt.ModelSHA256 != "" && (len(stt.ModelSHA256) != 64 || !isHex(stt.ModelSHA256)) {
 		log.Fatalf("config: stt model_sha256 must be a full 64-char hex SHA256")
 	}
+	if err := validateWave1API(cfg); err != nil {
+		log.Fatalf("config: %v", err)
+	}
 	cdn := cfg.Services.CDN
 	if cdn.MaxUploadMB < 0 || cdn.MaxUploadMB > 1900 || cdn.OwnerQuotaMB < 0 || cdn.OwnerQuotaMB > 1900 {
 		log.Fatalf("config: cdn max_upload_mb/owner_quota_mb out of range for the 2000000000 byte disk cap")
@@ -205,4 +208,63 @@ func isHex(v string) bool {
 		}
 	}
 	return v != ""
+}
+
+// validateWave1API enforces the hard caps of the wave-1 API
+// services (LAW-BASEPROG-API-06/07/08/16): daily unit caps are
+// positive and bounded, the links public base is https on a known
+// host when set, validation CIDR lists parse and are bounded, and
+// the telegram queue sender mode and star cap are explicit.
+func validateWave1API(cfg *Config) error {
+	caps := map[string]int64{
+		"toolkit.daily_unit_cap":    cfg.Services.Toolkit.DailyUnitCap,
+		"validation.daily_unit_cap": cfg.Services.Validation.DailyUnitCap,
+		"links.daily_unit_cap":      cfg.Services.Links.DailyUnitCap,
+		"telegram.daily_unit_cap":   cfg.Services.Telegram.DailyUnitCap,
+	}
+	for name, cap := range caps {
+		if cap <= 0 || cap > 10000000 {
+			return fmt.Errorf("%s must be between 1 and 10000000, never unlimited", name)
+		}
+	}
+	li := cfg.Services.Links
+	if li.MaxLinksPerOwner <= 0 || li.MaxLinksPerOwner > 1000000 ||
+		li.StatsRetentionDays <= 0 || li.StatsRetentionDays > 365 ||
+		li.AbuseReportThreshold <= 0 || li.AbuseReportThreshold > 100 {
+		return fmt.Errorf("links max_links_per_owner/stats_retention_days/abuse_report_threshold out of range")
+	}
+	if li.PublicBaseURL != "" {
+		u, err := url.Parse(li.PublicBaseURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+			!strings.Contains(u.Hostname(), ".") {
+			return fmt.Errorf("links public_base_url must be https on a known public host without credentials")
+		}
+	}
+	va := cfg.Services.Validation
+	if va.AppealRetentionDays <= 0 || va.AppealRetentionDays > 365 {
+		return fmt.Errorf("validation appeal_retention_days out of range")
+	}
+	for name, nets := range map[string][]string{
+		"vpn_networks": va.VPNNetworks, "proxy_networks": va.ProxyNetworks,
+		"datacenter_networks": va.DatacenterNetworks,
+	} {
+		if len(nets) > 10000 {
+			return fmt.Errorf("validation %s list too large", name)
+		}
+		for _, n := range nets {
+			if _, _, err := net.ParseCIDR(n); err != nil {
+				return fmt.Errorf("validation %s contains an invalid CIDR", name)
+			}
+		}
+	}
+	tg := cfg.Services.Telegram
+	if tg.SenderMode != "botapi" && tg.SenderMode != "fake" {
+		return fmt.Errorf("telegram sender_mode must be botapi or fake")
+	}
+	if tg.DailyStarCapMilli < 0 || tg.DailyStarCapMilli > 100000000 ||
+		tg.MaxQueuePerOwner <= 0 || tg.MaxQueuePerOwner > 1000000 ||
+		tg.JobRetentionDays <= 0 || tg.JobRetentionDays > 90 {
+		return fmt.Errorf("telegram daily_star_cap_milli/max_queue_per_owner/job_retention_days out of range")
+	}
+	return nil
 }

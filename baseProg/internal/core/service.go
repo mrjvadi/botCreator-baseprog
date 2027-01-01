@@ -44,6 +44,15 @@ type Caller struct {
 	Scope       string
 	Operator    string
 	Role        string
+	// Owner, KeyID, Plan and Legacy are the API-key credential
+	// identity resolved by the transport (wave-1 API services):
+	// KeyID is the hash of the raw key, never the key itself.
+	// Ownership and per-service unit quota derive from these
+	// fields only, never from a body claim.
+	Owner  string
+	KeyID  string
+	Plan   string
+	Legacy bool
 }
 
 type ctxKeyCaller struct{}

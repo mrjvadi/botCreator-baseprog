@@ -174,7 +174,7 @@ var registeredScopeServices = map[string]bool{
 	"currency": true, "news": true, "movies": true, "music": true,
 	"weather": true, "jokes": true, "fortune": true,
 	"dictionary": true, "translation": true, "telegram": true,
-	"cdn": true,
+	"cdn": true, "toolkit": true, "validation": true, "links": true,
 }
 
 // writeBusError never forwards a downstream error to the browser

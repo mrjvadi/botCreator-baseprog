@@ -25,6 +25,9 @@ type ServicesConfig struct {
 	CDN         CDNConfig
 	Chart       ChartConfig
 	STT         STTConfig
+	Toolkit     ToolkitConfig
+	Validation  ValidationConfig
+	Links       LinksConfig
 }
 
 // ProvidersConfig holds the 3 services' real multi-provider registries
@@ -280,6 +283,20 @@ type TelegramConfig struct {
 	APIBaseURL     string           `yaml:"api_base_url"`
 	Symbols        []string         `yaml:"symbols"` // canonical currency symbol ids to watch (e.g. "usd", "gold18") — see currency.symbol.price_changed.v1, already Toman-normalized and labeled, so no separate label/unit-conversion config is needed here
 	ReconnectDelay time.Duration    `yaml:"reconnect_delay"`
+	// Send queue (LAW-BASEPROG-API-16). QueueEnabled registers the
+	// queue surface even without the price notifier. SenderMode
+	// "botapi" sends through the real Bot API with each consumer's
+	// sealed bot token; "fake" is the labeled local simulator and
+	// is refused in production. SealingKeyEnv names the env var
+	// holding the 32-byte AES-GCM sealing key (hex or base64);
+	// without it bot registration fails closed.
+	QueueEnabled      bool   `yaml:"queue_enabled"`
+	SenderMode        string `yaml:"sender_mode"`
+	SealingKeyEnv     string `yaml:"sealing_key_env"`
+	DailyUnitCap      int64  `yaml:"daily_unit_cap"`
+	DailyStarCapMilli int64  `yaml:"daily_star_cap_milli"`
+	MaxQueuePerOwner  int64  `yaml:"max_queue_per_owner"`
+	JobRetentionDays  int    `yaml:"job_retention_days"`
 }
 
 // CDNConfig backs the cdn service (internal/services/cdn) — this
@@ -369,4 +386,43 @@ type STTConfig struct {
 	ModelVersion           string   `yaml:"model_version"`
 	WorkerCommand          []string `yaml:"worker_command"`
 	TempDir                string   `yaml:"temp_dir"`
+}
+
+// ToolkitConfig backs the toolkit service (LAW-BASEPROG-API-07):
+// deterministic Iranian validation and Jalali calendar inside the
+// base subscription. DailyUnitCap is the separate per-credential
+// daily unit quota, fail-closed and never unlimited.
+type ToolkitConfig struct {
+	ServiceConfig `yaml:",inline"`
+	DailyUnitCap  int64 `yaml:"daily_unit_cap"`
+}
+
+// ValidationConfig backs the validation service
+// (LAW-BASEPROG-API-06): self-built signup risk score. IP signal
+// CIDR lists are operator-maintained; empty means the signal is
+// reported unknown, never fabricated. No provider key exists.
+type ValidationConfig struct {
+	ServiceConfig       `yaml:",inline"`
+	DailyUnitCap        int64         `yaml:"daily_unit_cap"`
+	MXLookupEnabled     bool          `yaml:"mx_lookup_enabled"`
+	MXTimeout           time.Duration `yaml:"mx_timeout"`
+	CacheTTL            time.Duration `yaml:"cache_ttl"`
+	VPNNetworks         []string      `yaml:"vpn_networks"`
+	ProxyNetworks       []string      `yaml:"proxy_networks"`
+	DatacenterNetworks  []string      `yaml:"datacenter_networks"`
+	AppealRetentionDays int           `yaml:"appeal_retention_days"`
+}
+
+// LinksConfig backs the links service (LAW-BASEPROG-API-08): short
+// links and dynamic QR on the owner's own domain. PublicBaseURL
+// empty means no public domain is configured yet: creation still
+// returns the code and relative path with an explicit reason, and
+// no short_url is fabricated.
+type LinksConfig struct {
+	ServiceConfig        `yaml:",inline"`
+	PublicBaseURL        string `yaml:"public_base_url"`
+	DailyUnitCap         int64  `yaml:"daily_unit_cap"`
+	MaxLinksPerOwner     int64  `yaml:"max_links_per_owner"`
+	StatsRetentionDays   int    `yaml:"stats_retention_days"`
+	AbuseReportThreshold int    `yaml:"abuse_report_threshold"`
 }

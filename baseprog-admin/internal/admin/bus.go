@@ -43,7 +43,7 @@ var knownIdentities = []string{
 	"platform", "traffic", "admin-panel", "creatorbot",
 	"currency", "news", "movies", "music", "jokes", "fortune",
 	"weather", "dictionary", "translation", "telegram", "cdn", "chart",
-	"nil",
+	"nil", "stt", "toolkit", "validation", "links",
 }
 
 // validRegistryIdentity accepts the built-in identities plus

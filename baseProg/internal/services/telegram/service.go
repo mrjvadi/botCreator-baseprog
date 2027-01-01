@@ -6,6 +6,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/redis/go-redis/v9"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
 )
@@ -20,10 +23,17 @@ import (
 type Config struct {
 	platformconfig.TelegramConfig
 	Subscribe Subscriber
+	// Queue runtime handles (LAW-BASEPROG-API-16): shared Redis
+	// and Mongo from main; Sender injects the fake simulator in
+	// tests/local mode, nil builds the real Bot API sender.
+	Redis  *redis.Client
+	Mongo  *mongo.Database
+	Sender Sender
 }
 
 type Service struct {
 	agent *notifyAgent // nil disables the notifier entirely
+	queue *queue       // nil when the send queue is disabled
 	// accounts is the telegram account/lease section core. It is
 	// test-data only in this wave: real accounts and handover stay
 	// blocked until owner decisions 1 and 2 (TELEGRAM-09..16).
@@ -35,13 +45,18 @@ type Service struct {
 // are configured — this is a narrow, optional notifier, not something
 // every deployment needs configured.
 func New(cfg Config) *Service {
-	if !cfg.Enabled {
+	svc := &Service{accounts: newAccountSection(nil)}
+	if cfg.QueueEnabled {
+		svc.queue = newQueue(cfg)
+	}
+	notifierConfigured := os.Getenv(cfg.BotTokenEnv) != "" && cfg.ChatID != ""
+	if !notifierConfigured {
 		log.Printf("telegram: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set — price notifier disabled")
-		return &Service{accounts: newAccountSection(nil)}
+		return svc
 	}
 	if cfg.Subscribe == nil {
 		log.Printf("telegram: NATS unavailable — price notifier disabled")
-		return &Service{accounts: newAccountSection(nil)}
+		return svc
 	}
 	symbols := make(map[string]bool, len(cfg.Symbols))
 	for _, s := range cfg.Symbols {
@@ -51,7 +66,7 @@ func New(cfg Config) *Service {
 	}
 	if len(symbols) == 0 {
 		log.Printf("telegram: no symbols configured (TELEGRAM_SYMBOLS) — price notifier disabled")
-		return &Service{accounts: newAccountSection(nil)}
+		return svc
 	}
 	// Half-configured is fail-closed: enabled but token/chat/base
 	// incomplete disables loudly, never builds a tokenless URL.
@@ -62,35 +77,51 @@ func New(cfg Config) *Service {
 	}
 	if token == "" || strings.TrimSpace(cfg.ChatID) == "" || !validAPIBaseURL(apiBase) {
 		log.Printf("telegram: incomplete or insecure config (token/chat/https) — price notifier disabled")
-		return &Service{accounts: newAccountSection(nil)}
+		return svc
 	}
 
-	return &Service{
-		accounts: newAccountSection(nil),
-		agent: &notifyAgent{
-			subscribe: cfg.Subscribe,
-			bot: &botClient{
-				baseURL: apiBase + "/bot" + token,
-				token:   token,
-				chatID:  cfg.ChatID,
-				http:    &http.Client{Timeout: cfg.Timeout},
-			},
-			symbols:        symbols,
-			reconnectDelay: cfg.ReconnectDelay,
+	svc.agent = &notifyAgent{
+		subscribe: cfg.Subscribe,
+		bot: &botClient{
+			baseURL: apiBase + "/bot" + token,
+			token:   token,
+			chatID:  cfg.ChatID,
+			http:    &http.Client{Timeout: cfg.Timeout},
 		},
+		symbols:        symbols,
+		reconnectDelay: cfg.ReconnectDelay,
 	}
+	return svc
 }
 
 func (s *Service) Name() string    { return "telegram" }
 func (s *Service) Version() string { return "v1" }
 
-// Endpoints is empty — this service has no HTTP/NATS API of its own, it
-// only reacts to currency's events.
-func (s *Service) Endpoints() []core.Endpoint { return nil }
-
-func (s *Service) Agents() []core.Agent {
-	if s.agent == nil {
+// Endpoints is the send-queue consumer surface
+// (LAW-BASEPROG-API-16) when the queue is enabled; the price
+// notifier itself stays a pure subscriber.
+func (s *Service) Endpoints() []core.Endpoint {
+	if s.queue == nil {
 		return nil
 	}
-	return []core.Agent{s.agent}
+	return []core.Endpoint{
+		{Name: "bot-register", Handler: s.queue.botRegister},
+		{Name: "bot-list", Handler: s.queue.botList},
+		{Name: "bot-delete", Handler: s.queue.botDelete},
+		{Name: "send", Handler: s.queue.send},
+		{Name: "status", Handler: s.queue.status},
+		{Name: "cancel", Handler: s.queue.cancel},
+		{Name: "usage", Handler: s.queue.usage},
+	}
+}
+
+func (s *Service) Agents() []core.Agent {
+	var agents []core.Agent
+	if s.agent != nil {
+		agents = append(agents, s.agent)
+	}
+	if s.queue != nil {
+		agents = append(agents, &queueAgent{q: s.queue})
+	}
+	return agents
 }

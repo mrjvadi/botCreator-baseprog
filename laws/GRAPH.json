@@ -3406,7 +3406,7 @@
       "title_fa": "امتیاز ریسک ثبت‌نام از ایمیل و شماره و IP، بدون مسدودسازی تک‌نشانه",
       "title_en": "",
       "keywords": "اعتبارسنجی ایمیل و شماره، تشخیص VPN و پروکسی، ضد ثبت‌نام جعلی | validation, ip risk score, vpn proxy detection",
-      "status": "draft",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {
@@ -3416,7 +3416,7 @@
       "title_fa": "جعبه‌ابزار قطعی ایرانی و تقویم شمسی داخل اشتراک پایه",
       "title_en": "",
       "keywords": "کد ملی و شبا و کارت، تقویم شمسی و تعطیلات، نرمال‌سازی فارسی | iranian toolkit, jalali calendar, offline validation",
-      "status": "draft",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {
@@ -3426,7 +3426,7 @@
       "title_fa": "لینک کوتاه و QR پویا روی دامنه خود مالک با ضد فیشینگ",
       "title_en": "",
       "keywords": "لینک کوتاه، QR پویا، آمار کلیک و اسکن | short link, dynamic qr, click stats",
-      "status": "draft",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {
@@ -3506,7 +3506,7 @@
       "title_fa": "صف ارسال مشترک telegram با اولویت تراکنشی و سقف ستاره",
       "title_en": "",
       "keywords": "صف ارسال تلگرام، محدودیت ارسال، پخش پولی | telegram send queue, rate limits, star cap",
-      "status": "draft",
+      "status": "approved",
       "source": "LAWS.md"
     },
     {

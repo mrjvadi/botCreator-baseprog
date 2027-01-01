@@ -192,6 +192,7 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 	ctx = core.WithCaller(ctx, core.Caller{
 		BusIdentity: caller.BusIdentity, Instance: caller.Instance,
 		Scope: caller.Scope, Operator: caller.Operator, Role: caller.Role,
+		Owner: id.Owner, KeyID: id.KeyID, Plan: id.Plan, Legacy: id.Legacy,
 	})
 	owner, keyID := traffic.PlatformOwner, id.KeyID
 	if !id.Legacy {

@@ -40,6 +40,8 @@ var probes = []serviceProbe{
 	{"dictionary", "languages"},
 	{"translation", "languages"},
 	{"cdn", "list"},
+	{"toolkit", "normalize"},
+	{"links", "list"},
 }
 
 // Agent and service lists come only from the live server

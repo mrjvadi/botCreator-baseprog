@@ -186,3 +186,69 @@ func (c *Client) post(ctx context.Context, method, contentType string, body []by
 	}
 	return -1, nil
 }
+
+// APIError is the structured Bot API failure the send queue
+// (LAW-BASEPROG-API-16) acts on: RetryAfter is honored exactly,
+// Blocked marks a chat that blocked the bot (403) so the queue
+// removes it, and Description is already token-redacted.
+type APIError struct {
+	Status      int
+	RetryAfter  time.Duration
+	Blocked     bool
+	Description string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("telegram: api error %d: %s", e.Status, e.Description)
+}
+
+// SendToChat posts one message to one chat with no internal
+// retry: the queue owns pacing, priority and retry_after.
+func (c *Client) SendToChat(ctx context.Context, chatID, text, parseMode string) error {
+	payload := map[string]string{"chat_id": chatID, "text": text}
+	if parseMode != "" {
+		payload["parse_mode"] = parseMode
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("telegram: encode request")
+	}
+	return c.postOnce(ctx, "sendMessage", body)
+}
+
+func (c *Client) postOnce(ctx context.Context, method string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(method), bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("telegram: build request failed")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		if c.OnLeg != nil {
+			c.OnLeg(int64(len(body)), 0)
+		}
+		return fmt.Errorf("telegram: request failed")
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if c.OnLeg != nil {
+		c.OnLeg(int64(len(body)), int64(len(raw)))
+	}
+	if err != nil {
+		return fmt.Errorf("telegram: read response failed")
+	}
+	var parsed apiResponse
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return &APIError{Status: resp.StatusCode, Description: "malformed response"}
+	}
+	if parsed.OK {
+		return nil
+	}
+	desc := Redact(parsed.Description, c.Token)
+	return &APIError{
+		Status:      resp.StatusCode,
+		RetryAfter:  time.Duration(parsed.Parameters.RetryAfter) * time.Second,
+		Blocked:     resp.StatusCode == http.StatusForbidden,
+		Description: desc,
+	}
+}

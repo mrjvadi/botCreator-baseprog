@@ -94,6 +94,15 @@ type Identity struct {
 // (LAW-BASEPROG-STT-06/07).
 var exactScopeEndpoints = map[string]bool{
 	"music/voice-search": true,
+	// Wave-1 API sensitive surfaces (LAW-BASEPROG-API-06/08/16):
+	// registration-risk PII, public link creation/disable and
+	// telegram bot-token registration/sending each need their exact
+	// scope; a service-level or legacy scope never grants them.
+	"validation/risk":       true,
+	"links/create":          true,
+	"links/disable":         true,
+	"telegram/bot-register": true,
+	"telegram/send":         true,
 }
 
 // Allows reports whether the identity may call service/endpoint. "*" only

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 
+	"baseprog/internal/core"
 	"baseprog/internal/platform/apikeys"
 	"baseprog/internal/platform/env"
 	"baseprog/internal/platform/traffic"
@@ -117,6 +118,13 @@ func authMiddleware(store KeyStore, service, endpoint string) func(http.Handler)
 				return
 			}
 			ctx := context.WithValue(r.Context(), ctxKeyPlan{}, id.Plan)
+			// Stamp the credential identity for handlers that own
+			// records or charge per-service unit quota (wave-1 API):
+			// owner and hashed key id only, never the raw key and
+			// never a body claim.
+			ctx = core.WithCaller(ctx, core.Caller{
+				Owner: id.Owner, KeyID: id.KeyID, Plan: id.Plan, Legacy: id.Legacy,
+			})
 			ctx = context.WithValue(ctx, ctxKeyIdentity{}, id)
 			// Traffic attribution comes from the credential only
 			// (LAW-BASEPROG-TRAFFIC-04); legacy keys have no project

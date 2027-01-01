@@ -179,11 +179,18 @@ func Defaults() Config {
 				CacheHMACKeyEnv:         "TRANSLATION_CACHE_HMAC_KEY",
 			},
 			Telegram: TelegramConfig{
-				ServiceConfig:  ServiceConfig{Enabled: false}, // derived by the loader from BotTokenEnv/ChatID, see loader.go
-				BotTokenEnv:    "TELEGRAM_BOT_TOKEN",
-				APIBaseURL:     "https://api.telegram.org",
-				Symbols:        []string{"usd", "eur", "gold18", "coin_emami"}, // dollar, euro, 18-karat gold, Emami coin — the well-known headline prices, not tgju's many gold/coin sub-variants (futures, "blubber"/bubble-value, retail-single-piece, ...); expand via TELEGRAM_SYMBOLS
-				ReconnectDelay: 5 * time.Second,
+				ServiceConfig:     ServiceConfig{Enabled: false}, // derived by the loader from BotTokenEnv/ChatID, see loader.go
+				BotTokenEnv:       "TELEGRAM_BOT_TOKEN",
+				APIBaseURL:        "https://api.telegram.org",
+				Symbols:           []string{"usd", "eur", "gold18", "coin_emami"}, // dollar, euro, 18-karat gold, Emami coin — the well-known headline prices, not tgju's many gold/coin sub-variants (futures, "blubber"/bubble-value, retail-single-piece, ...); expand via TELEGRAM_SYMBOLS
+				ReconnectDelay:    5 * time.Second,
+				QueueEnabled:      true,
+				SenderMode:        "botapi",
+				SealingKeyEnv:     "TELEGRAM_QUEUE_SEALING_KEY",
+				DailyUnitCap:      100000,
+				DailyStarCapMilli: 100000, // 100 stars per owner per day
+				MaxQueuePerOwner:  10000,
+				JobRetentionDays:  7,
 			},
 			CDN: CDNConfig{
 				ServiceConfig: ServiceConfig{Enabled: true, Timeout: 30 * time.Second},
@@ -200,6 +207,25 @@ func Defaults() Config {
 				Workers:                0, // real core count; hard cap, above cores rejected/clamped
 				QueueSize:              64,
 				PerInstanceConcurrency: 4,
+			},
+			Toolkit: ToolkitConfig{
+				ServiceConfig: ServiceConfig{Enabled: true, Timeout: 10 * time.Second},
+				DailyUnitCap:  100000,
+			},
+			Validation: ValidationConfig{
+				ServiceConfig:       ServiceConfig{Enabled: true, Timeout: 10 * time.Second},
+				DailyUnitCap:        10000,
+				MXLookupEnabled:     true,
+				MXTimeout:           2 * time.Second,
+				CacheTTL:            10 * time.Minute,
+				AppealRetentionDays: 90,
+			},
+			Links: LinksConfig{
+				ServiceConfig:        ServiceConfig{Enabled: true, Timeout: 10 * time.Second},
+				DailyUnitCap:         10000,
+				MaxLinksPerOwner:     10000,
+				StatsRetentionDays:   90,
+				AbuseReportThreshold: 3,
 			},
 			Chart: ChartConfig{
 				ServiceConfig: ServiceConfig{Enabled: true, Timeout: 30 * time.Second},

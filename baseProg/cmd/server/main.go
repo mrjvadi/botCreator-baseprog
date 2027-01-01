@@ -35,12 +35,15 @@ import (
 	"baseprog/internal/services/dictionary"
 	"baseprog/internal/services/fortune"
 	"baseprog/internal/services/jokes"
+	"baseprog/internal/services/links"
 	"baseprog/internal/services/movies"
 	"baseprog/internal/services/music"
 	"baseprog/internal/services/news"
 	"baseprog/internal/services/stt"
 	"baseprog/internal/services/telegram"
+	"baseprog/internal/services/toolkit"
 	"baseprog/internal/services/translation"
+	"baseprog/internal/services/validation"
 	"baseprog/internal/services/weather"
 )
 
@@ -272,9 +275,28 @@ func main() {
 	registerIf(reg, cfg.Services.Translation.Enabled, "translation", func() core.Service {
 		return translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: bus.publishForErr("translation")})
 	})
+	if cfg.Services.Telegram.SenderMode == "fake" && productionEnv() {
+		log.Fatalf("telegram: fake simulator sender is refused in production")
+	}
 	registerIf(reg, cfg.Services.Telegram.Enabled, "telegram", func() core.Service {
-		return telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")})
+		return telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram"), Redis: redisClient, Mongo: mongoDB})
 	})
+	// Wave-1 API services (LAW-BASEPROG-API-06/07/08), built
+	// locally and not deployed: toolkit, validation and links
+	// register only when enabled, like every other service.
+	registerIf(reg, cfg.Services.Toolkit.Enabled, "toolkit", func() core.Service {
+		return toolkit.New(toolkit.Config{ToolkitConfig: cfg.Services.Toolkit, Redis: redisClient})
+	})
+	registerIf(reg, cfg.Services.Validation.Enabled, "validation", func() core.Service {
+		return validation.New(validation.Config{ValidationConfig: cfg.Services.Validation, Redis: redisClient, Mongo: mongoDB})
+	})
+	var linksSvc *links.Service
+	if cfg.Services.Links.Enabled {
+		linksSvc = links.New(links.Config{LinksConfig: cfg.Services.Links, Redis: redisClient, Mongo: mongoDB})
+		reg.Register(linksSvc)
+	} else {
+		log.Printf("service links disabled: not constructed, no route, subject or agent")
+	}
 	registerIf(reg, cdnEnabled, "cdn", func() core.Service {
 		return cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec, Store: cdnStore})
 	})
@@ -342,6 +364,9 @@ func main() {
 		"cdn":         cfg.Services.CDN,
 		"chart":       cfg.Services.Chart,
 		"stt":         cfg.Services.STT,
+		"toolkit":     cfg.Services.Toolkit,
+		"validation":  cfg.Services.Validation,
+		"links":       cfg.Services.Links,
 	}
 	if bus != nil {
 		subscribeAdminConfig(bus, keysStore, serviceConfigs)
@@ -361,8 +386,11 @@ func main() {
 		}
 	}
 
-	srv := httpapi.New(cfg.Server.HTTPAddr, reg, httpapi.Deps{
-		Keys: keysStore, Redis: redisClient, Recorder: trafficRec})
+	deps := httpapi.Deps{Keys: keysStore, Redis: redisClient, Recorder: trafficRec}
+	if linksSvc != nil {
+		deps.Redirect = linksSvc.RedirectHandler()
+	}
+	srv := httpapi.New(cfg.Server.HTTPAddr, reg, deps)
 	listenerErr := make(chan error, 2)
 	go func() {
 		log.Printf("http: listening on %s", cfg.Server.HTTPAddr)

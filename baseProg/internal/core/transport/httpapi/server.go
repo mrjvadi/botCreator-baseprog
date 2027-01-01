@@ -32,6 +32,11 @@ type Deps struct {
 	Keys     *apikeys.Store
 	Redis    *redis.Client
 	Recorder *traffic.Recorder
+	// Redirect, when set, serves the public short-link route
+	// GET /r/<code> (LAW-BASEPROG-API-08). It is the one public
+	// unauthenticated route besides health: it only 302s to the
+	// registered https target and counts an aggregate click.
+	Redirect http.Handler
 }
 
 // New builds the HTTP gateway from injected shared dependencies.
@@ -50,6 +55,9 @@ func New(addr string, reg *core.Registry, deps Deps) *http.Server {
 	rec := deps.Recorder
 
 	mux := http.NewServeMux()
+	if deps.Redirect != nil {
+		mux.Handle("GET /r/{code}", deps.Redirect)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})

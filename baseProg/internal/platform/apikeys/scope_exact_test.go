@@ -25,3 +25,29 @@ func TestVoiceSearchRequiresExactScope(t *testing.T) {
 		t.Fatal("exact voice-search scope granted search")
 	}
 }
+
+// Wave-1 API sensitive endpoints require their exact scope
+// (LAW-BASEPROG-API-06/08/16).
+func TestWave1APIExactScopes(t *testing.T) {
+	for _, ep := range [][2]string{
+		{"validation", "risk"}, {"links", "create"}, {"links", "disable"},
+		{"telegram", "bot-register"}, {"telegram", "send"},
+	} {
+		serviceLevel := Identity{Scopes: []string{ep[0]}}
+		if serviceLevel.Allows(ep[0], ep[1]) {
+			t.Fatalf("service-level %s scope granted %s", ep[0], ep[1])
+		}
+		legacy := Identity{Scopes: []string{"*"}, Legacy: true}
+		if legacy.Allows(ep[0], ep[1]) {
+			t.Fatalf("legacy * granted %s/%s", ep[0], ep[1])
+		}
+		exact := Identity{Scopes: []string{ep[0] + "/" + ep[1]}}
+		if !exact.Allows(ep[0], ep[1]) {
+			t.Fatalf("exact %s/%s scope rejected", ep[0], ep[1])
+		}
+	}
+	// Ordinary endpoints still work with a service-level scope.
+	if !(Identity{Scopes: []string{"toolkit"}}).Allows("toolkit", "validate") {
+		t.Fatal("toolkit service scope rejected for validate")
+	}
+}

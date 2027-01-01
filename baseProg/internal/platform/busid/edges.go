@@ -25,7 +25,7 @@ const (
 var Services = []string{
 	"currency", "news", "movies", "music", "jokes", "fortune",
 	"weather", "dictionary", "translation", "telegram", "cdn", "chart",
-	"nil", "stt",
+	"nil", "stt", "toolkit", "validation", "links",
 }
 
 // Identities is every bus identity that may hold a credential.
@@ -35,7 +35,7 @@ var Services = []string{
 var Identities = append([]string{Platform, Traffic, AdminPanel, CreatorBot}, Services...)
 
 // AppIdentities is the only seed bundle the app process may mount:
-// platform, traffic, and the 14 built services (incl. nil and stt). It deliberately excludes
+// platform, traffic, and the 17 built services (incl. nil, stt and the wave-1 API services). It deliberately excludes
 // admin-panel and creatorbot, so an app compromise cannot read the
 // panel or consumer credential from its identity mount.
 var AppIdentities = append([]string{Platform, Traffic}, Services...)
@@ -319,7 +319,7 @@ var Agents = map[string][]string{
 	"jokes":      {"jokes-fetcher"},
 	"fortune":    {"ganjoor-hafez-sync"},
 	"dictionary": {"dictionary-sync"},
-	"telegram":   {"price-notifier"},
+	"telegram":   {"price-notifier", "send-queue"},
 }
 
 // KnownAgent reports whether service/agent is a registered pair.
@@ -345,8 +345,15 @@ var PublicEndpoints = map[string][]string{
 	"weather":     {"geocode", "current", "forecast", "air-quality"},
 	"dictionary":  {"lookup", "search", "languages", "related"},
 	"translation": {"translate", "detect", "languages"},
-	"telegram":    {},
-	"cdn":         {"list", "get", "delete", "fetch-external"},
+	// telegram send queue (LAW-BASEPROG-API-16): consumer surface
+	// with exact scopes for bot-register and send.
+	"telegram": {"bot-register", "bot-list", "bot-delete", "send", "status", "cancel", "usage"},
+	// Wave-1 API services (LAW-BASEPROG-API-06/07/08), built
+	// locally and not deployed.
+	"toolkit":    {"validate", "calendar", "normalize", "number-words"},
+	"validation": {"risk", "appeal", "appeal-status"},
+	"links":      {"create", "list", "get", "disable", "stats", "qr", "report"},
+	"cdn":        {"list", "get", "delete", "fetch-external"},
 	// nil official contract (LAW-BASEPROG-NIL-02): bus only, no HTTP.
 	"nil": {"chat", "status", "usage", "policy.get", "policy.put", "settings.get", "settings.put"},
 	// stt has no consumer surface at all: transcribe is internal
@@ -369,6 +376,9 @@ var InternalEndpoints = map[string][]string{
 	// stt transcribe: internal chain surface; only the music edge
 	// below reaches it, never admin-panel or a consumer identity.
 	"stt": {"transcribe"},
+	// links abuse cut/restore: admin-panel operator edge only,
+	// never a consumer identity (LAW-BASEPROG-API-08).
+	"links": {"abuse-disable", "abuse-enable"},
 }
 
 // Action is what the From identity may do on the subject.
@@ -442,6 +452,7 @@ func buildEdges() []Edge {
 		{"jokes", "categories"}, {"fortune", "about"}, {"weather", "geocode"},
 		{"dictionary", "languages"}, {"translation", "languages"},
 		{"cdn", "list"}, {"currency", "chart"},
+		{"toolkit", "normalize"}, {"links", "list"},
 	} {
 		edges = append(edges, req(AdminPanel, probe.svc, "svc.v1."+probe.svc+"."+probe.ep, "low",
 			"body<=1KiB, timeout=4s, operator delegation"))
@@ -450,6 +461,11 @@ func buildEdges() []Edge {
 	for _, ep := range InternalEndpoints["nil"] {
 		edges = append(edges, req(AdminPanel, "nil", "svc.v1.nil."+ep, "high",
 			"body<=1MiB, timeout=4s, operator delegation, audit sensitive reads"))
+	}
+	// Admin panel -> links abuse cut/restore (write, operator only).
+	for _, ep := range InternalEndpoints["links"] {
+		edges = append(edges, req(AdminPanel, "links", "svc.v1.links."+ep, "high",
+			"body<=64KiB, timeout=4s, write needs operator non-readonly + audit + reason"))
 	}
 	// Nil -> CreatorBot nilops broker: only the two fixed subjects,
 	// signed delegation instead of a body Owner (LAW-BASEPROG-NIL-10).

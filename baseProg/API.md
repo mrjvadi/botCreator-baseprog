@@ -1165,3 +1165,14 @@ nats request svc.v1.chart.get '{"symbol":"usd"}'
 `replaced_file_id` فایلی رو نام می‌بره که همین رندر جایگزینش کرد. اون فایل
 پنج دقیقه‌ی دیگه حذف می‌شه، نه همین حالا — پس مصرف‌کننده‌ای که لینک قبلی رو
 نگه داشته هم فرصت داره و هم از همین‌جا می‌فهمه که باید URL جدید رو بگیره.
+
+## موج 1 APIهای تازه (toolkit و validation و links و صف telegram)
+
+ساخته‌شده محلی در 2027-01-01 و مستقرنشده (LAW-BASEPROG-API-06 و API-07 و API-08 و API-16). هویت و مالکیت فقط از کلید API است؛ سهمیه واحد روزانه هر سرویس جدا و fail-closed است و خطای آن `quota_exceeded` با 429 یا `quota_unavailable` با 503 است. مسیرهای حساس scope دقیق می‌خواهند: `validation/risk` و `links/create` و `links/disable` و `telegram/bot-register` و `telegram/send`.
+
+| سرویس | endpointها (HTTP `/v1/...` و NATS `svc.v1...`) | قرارداد خلاصه |
+|---|---|---|
+| toolkit | `validate` و `calendar` و `normalize` و `number-words` | اعتبارسنجی آفلاین کد ملی و شبا و کارت و موبایل و کد پستی با `identity_verified: false`؛ تبدیل شمسی و میلادی و تعطیلات ثابت خورشیدی جدول خودمان و قمری و اوقات `unavailable_official_table_missing`؛ نرمال‌سازی فارسی و عدد به حروف |
+| validation | `risk` و `appeal` و `appeal-status` | امتیاز 0 تا 100 با دلیل و تصمیم `allow` یا `review` یا `challenge` و `single_signal_block: false`؛ داده خام ذخیره نمی‌شود؛ اعتراض با `appeal_id` و وضعیت |
+| links | `create` و `list` و `get` و `disable` و `stats` و `qr` و `report` و عمومی `GET /r/<code>` | مقصد فقط https امن؛ بدون دامنه پیکربندی‌شده `short_url: null` با دلیل؛ آمار تجمیعی روزانه؛ گزارش تخلف و قطع خودکار در آستانه؛ QR پویا SVG روی لینک کوتاه |
+| telegram | `bot-register` و `bot-list` و `bot-delete` و `send` و `status` و `cancel` و `usage` | توکن بات فقط write-only و مهرشده؛ `send` با `idempotency_key` اجباری و اولویت `transactional` و `normal` و `broadcast` و `paid_broadcast` زیر سقف ستاره روزانه؛ وضعیت job با `job_id` |

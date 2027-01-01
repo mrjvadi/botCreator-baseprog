@@ -176,7 +176,8 @@ func TestEdgeMapDefaultDeny(t *testing.T) {
 		}
 	}
 	// Only request targets may publish replies to an inbox; pure
-	// requesters and the endpoint-less telegram identity may not.
+	// requesters may not. Telegram is a request target since the
+	// wave-1 send queue (LAW-BASEPROG-API-16).
 	contains := func(list []string, want string) bool {
 		for _, item := range list {
 			if item == want {
@@ -185,12 +186,12 @@ func TestEdgeMapDefaultDeny(t *testing.T) {
 		}
 		return false
 	}
-	for _, id := range []string{AdminPanel, Traffic, "telegram", "chart"} {
+	for _, id := range []string{AdminPanel, Traffic, "chart"} {
 		if contains(acl[id].Publish, "_INBOX.>") {
 			t.Fatalf("%s may publish to any inbox", id)
 		}
 	}
-	for _, id := range []string{Platform, CreatorBot, "currency"} {
+	for _, id := range []string{Platform, CreatorBot, "currency", "telegram", "toolkit", "validation", "links"} {
 		if !contains(acl[id].Publish, "_INBOX.>") {
 			t.Fatalf("%s cannot publish request replies", id)
 		}
