@@ -2027,8 +2027,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: TestRetentionDeletesOldImagesInBatchesAndClearsArticles، TestRetentionDisabledAtZeroDays
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: نگهداری عکس، انقضا | media retention, expiry
+- کلیدواژه: نگهداری عکس و مقاله، انقضا، TTL مقاله، رکورد بهینه خبر | media retention, article retention, article TTL, optimized news record, expiry
 
+- اصلاحیه 2027-01-01 (موج 1 خبر، فقط commit محلی و بدون push): نگهداری سقف‌دار مقاله هم اجباری شد: ArticleRetentionDays پیش‌فرض 90 روز (NEWS_ARTICLE_RETENTION_DAYS) و رسانه پیش‌فرض 30 روز و روی سرور 7 روز؛ مقاله کهنه‌تر از سقف بر اساس discovered_at در دسته‌های سقف‌دار حذف می‌شود و 0 یا منفی به پیش‌فرض برمی‌گردد تا رشد بی‌سقف ممکن نباشد. نوشتن مقاله و رسانه هر دو پیش از نوشتن نگهبان diskcap و سقف 2000000000 بایت LAW-BASEPROG-DISK-01 را چک می‌کنند. رکورد بهینه است: فقط یک نسخه content_text ذخیره می‌شود و content_html در BSON نیست و اندازه رکورد قبل و بعد با تست عددی سنجیده می‌شود.
 ### LAW-BASEPROG-NEWS-16 — ذخیره اتمیک و تشخیص تغییر
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2150,9 +2151,10 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: TestCacheDisabledByDefaultMeansEveryCallHitsProvider، TestCacheEnabledSkipsRepeatedProviderCalls، TestCacheKeyDoesNotCollideAcrossFields، TestNoLeakageInRedisCache
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: کش حساس، هش | sensitive cache opt-in, hashed key
+- کلیدواژه: کش حساس، هش، میزبان شناخته‌شده ترجمه، کش مالک ترجمه | sensitive cache opt-in, hashed key, known translation host, owner scoped translation cache
 - اصلاحیه 2026-12-31 (موج 0 اصلاح خبر، فقط commit محلی و بدون push): کش مشترک بدون نمک بسته شد. کش فقط با override صریح و secret HMAC حداقل 32 نویسه از env نام‌برده در config روشن می‌شود و کلید HMAC با دامنه مالک و کلید صدا‌زننده از credential است؛ بدون هویت صدا‌زننده کش خوانده و نوشته نمی‌شود و پیش‌فرض خاموش می‌ماند. پیکربندی adapterها یک منبع دارد (config) و endpoint ترجمه https است یا http فقط loopback و redirect بین‌میزبان رد است (D2-P1-11 و D2-P1-14 و D2-P1-15).
 
+- اصلاحیه 2027-01-01 (موج 1 ترجمه، فقط commit محلی و بدون push): میزبان شناخته‌شده اجباری است: google فقط translation.googleapis.com و deepl فقط api.deepl.com و api-free.deepl.com و libretranslate فقط endpoint صریح اپراتور با https (http فقط loopback)؛ base ناشناخته یعنی provider تنظیم‌نشده و کلید و متن به آن نمی‌رود و redirect بین‌میزبان رد است. کلید کش HMAC علاوه بر مالک و کلید صدا‌زننده از credential، هویت endpoint provider را هم دارد تا کش پروژه یا مقصد دیگر نشت نکند. هویت و سهمیه و ترافیک از لایه مشترک credential می‌آید و report_id هر گزارش ترافیک یکتاست (LAW-BASEPROG-TRAFFIC-15).
 ### LAW-BASEPROG-TRANSLATION-06 — شکل درخواست: دقیقاً یکی از text و texts
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2321,6 +2323,7 @@
 - کلیدواژه: پاک‌سازی تعریف | plain text sanitization, caps
 - اصلاحیه 2026-12-31 (موج 0 اصلاح خبر، فقط commit محلی و بدون push): URL تلفظ و منبع provider فقط https روی میزبان‌های شناخته‌شده Wiktionary و Wikimedia و dictionaryapi.dev ذخیره و عرضه می‌شود و scheme خطرناک و میزبان مهاجم حذف می‌شود؛ base provider فقط https است (http فقط loopback) و redirect بین‌میزبان رد است (D2-P1-10 و D2-P1-11).
 
+- اصلاحیه 2027-01-01 (موج 1 لغت‌نامه، فقط commit محلی و بدون push): base provider فقط https روی میزبان شناخته‌شده است: mediawiki فقط *.wiktionary.org و dictionaryapi فقط api.dictionaryapi.dev (http فقط loopback برای fixture محلی)؛ base ناشناخته provider را خاموش می‌کند و redirect بین‌میزبان رد است. URL تلفظ و منبع در هر خواندن از انبار و کش دوباره اعتبارسنجی می‌شود.
 ### LAW-BASEPROG-DICTIONARY-07 — مجوز و انتساب همراه مدخل
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2341,8 +2344,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: TestLookupFetchesUpsertsAndPublishesOnFirstCall، TestLookupUsesOnlyLocalCache، TestLookupUnknownWordIs404
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: کش و انبار واژه | cache store provider order
+- کلیدواژه: کش و انبار واژه، تازگی مدخل لغت، کش مالک لغت‌نامه، خرابی provider لغت | cache store provider order, dictionary entry freshness, owner scoped dictionary cache, dictionary provider failure
 
+- اصلاحیه 2027-01-01 (موج 1 لغت‌نامه، فقط commit محلی و بدون push): مدخل کهنه‌تر از 30 روز در lookup تازه‌سازی زنده می‌شود و اگر provider خوابیده باشد مدخل کهنه با همان سن عرضه می‌شود و lookup نمی‌شکند؛ خرابی همه providerها خطای 5xx است و با miss واقعی 404 قاطی نمی‌شود و log بدون واژه است. کش lookup و related و search کلید هش‌دار با دامنه مالک و کلید صدا‌زننده از credential دارد و واژه و query متن ساده در کلید کش نیست و داده پروژه دیگر از کش خوانده نمی‌شود.
 ### LAW-BASEPROG-DICTIONARY-09 — کلید کش جدا برای نوع و زبان و provider
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -3866,6 +3870,7 @@
 - کلیدواژه: مجوز بازنشر خبر، ماتریس مجوز | news republication license, license matrix
 - اصلاحیه 2026-12-31 (موج 0 اصلاح، فقط commit محلی و بدون push): پیاده‌سازی بسته شد. حالت به‌تنهایی grant نیست: discovery و metadata و حالت ناشناخته یا خالی همیشه فقط تیتر و خلاصه کوتاه حداکثر 320 نویسه و لینک می‌دهند و grant روی آن‌ها در اعتبارسنجی کاتالوگ رد است؛ publisher_policy فقط با allow_full_text و allow_image صریح ثبت‌شده در کاتالوگ فید استخراج و عکس می‌گیرد و robots روی URL نهایی پس از redirect و میزبان عکس و دیوار پرداخت همچنان اعمال می‌شود؛ licensed_account_terms فقط با grant صریح و فقط متن و عکسی که خود API provider برگردانده است و scraping صفحه ناشر برای دور زدن شرایط حساب ممنوع و در کد ناممکن است. license_mode و انتساب و نام منبع روی Article و Summary و رویداد events.news.updated حمل می‌شود و enforceLicense در نوشتن و هر خواندن (item و latest و search و summary و رویداد) متن و HTML و عکس سند قدیمی بدون grant را حذف می‌کند. تیتر و ناشر متن ساده سقف‌دار و URL فقط http و https بدون credential است و URL ناامن ذخیره و عرضه نمی‌شود؛ canonical فقط هم‌میزبان URL نهایی هویت است. متن کامل فقط یک نسخه ذخیره می‌شود و content_html هنگام خواندن از content_text ساخته می‌شود. تست منفی هر 4 حالت با candidate تمام‌متن‌پذیر در license_test.go است و شمار fetch صفحه ناشر در حالت‌های بدون حق استخراج صفر اثبات شد.
 
+- اصلاحیه 2027-01-01 (موج 1 خبر، فقط commit محلی و بدون push): enforceLicense در هر خواندن شامل کش Redis latest و search هم اجرا می‌شود؛ پاسخ کش‌شده پیش از عرضه decode و هر summary دوباره enforce و خلاصه به 320 نویسه و تیتر و ناشر متن ساده و عکس فقط با grant صریح محدود می‌شود و کش خراب یا قدیمی هرگز خام برگردانده نمی‌شود. فیلتر has_content فقط محتوای مجاز با grant را می‌شمارد، نه متن قدیمی بی‌grant. تاریخ نامعلوم «الان» نمی‌شود و خالی می‌ماند و زبان و کشور به کد نرمال می‌شوند. شکست جزئی provider با log و شمارش دیده می‌شود و providerها موازی با سقف candidate و لغو context اجرا می‌شوند.
 ### LAW-BASEPROG-CURRENCY-32 — تازه‌سازی ظاهری گیت پول را دور نمی‌زند
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس currency و هر مسیر پولی مصرف‌کننده نرخ.

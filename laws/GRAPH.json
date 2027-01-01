@@ -1945,7 +1945,7 @@
       "title": "نگهداری عکس روزانه و جدا از متن",
       "title_fa": "نگهداری عکس روزانه و جدا از متن",
       "title_en": "",
-      "keywords": "نگهداری عکس، انقضا | media retention, expiry",
+      "keywords": "نگهداری عکس و مقاله، انقضا، TTL مقاله، رکورد بهینه خبر | media retention, article retention, article TTL, optimized news record, expiry",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2055,7 +2055,7 @@
       "title": "کش متن فقط با override صریح",
       "title_fa": "کش متن فقط با override صریح",
       "title_en": "",
-      "keywords": "کش حساس، هش | sensitive cache opt-in, hashed key",
+      "keywords": "کش حساس، هش، میزبان شناخته‌شده ترجمه، کش مالک ترجمه | sensitive cache opt-in, hashed key, known translation host, owner scoped translation cache",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2225,7 +2225,7 @@
       "title": "اول کش، بعد انبار، بعد provider زنده",
       "title_fa": "اول کش، بعد انبار، بعد provider زنده",
       "title_en": "",
-      "keywords": "کش و انبار واژه | cache store provider order",
+      "keywords": "کش و انبار واژه، تازگی مدخل لغت، کش مالک لغت‌نامه، خرابی provider لغت | cache store provider order, dictionary entry freshness, owner scoped dictionary cache, dictionary provider failure",
       "status": "approved",
       "source": "LAWS.md"
     },

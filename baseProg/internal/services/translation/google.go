@@ -36,7 +36,7 @@ func newGoogleTranslateClient(httpClient *http.Client, timeout time.Duration, re
 	}
 	return &googleTranslateClient{
 		apiKey:  apiKey,
-		baseURL: validatedProviderBaseURL(baseURL),
+		baseURL: validatedKnownHostBaseURL(baseURL, "translation.googleapis.com"),
 		client:  &providerHTTPClient{http: httpClient, retries: retries, retryBase: 200 * time.Millisecond, name: "google"},
 		timeout: timeout,
 	}

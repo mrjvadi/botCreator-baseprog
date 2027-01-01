@@ -36,6 +36,33 @@ func newLibreTranslateClient(httpClient *http.Client, timeout time.Duration, ret
 // loopback (a self-hosted instance on the same host); anything else is
 // treated as not configured, so text and keys never travel in clear
 // (D2-P1-11). The empty result keeps the fail-closed behavior.
+// validatedKnownHostBaseURL is validatedProviderBaseURL plus a known
+// host allowlist for hosted providers (google/deepl): a configured
+// base on any other https host is treated as not configured, so the
+// API key and user text never go to an unknown destination. Loopback
+// http stays allowed for local fixtures.
+func validatedKnownHostBaseURL(raw string, hosts ...string) string {
+	validated := validatedProviderBaseURL(raw)
+	if validated == "" {
+		return ""
+	}
+	u, err := url.Parse(validated)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return validated
+	}
+	for _, known := range hosts {
+		if host == known {
+			return validated
+		}
+	}
+	return ""
+}
+
 func validatedProviderBaseURL(raw string) string {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
 	if raw == "" {

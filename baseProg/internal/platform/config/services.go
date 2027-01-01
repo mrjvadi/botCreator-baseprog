@@ -157,10 +157,13 @@ type NewsConfig struct {
 	CycleTimeout     time.Duration `yaml:"cycle_timeout"`
 	HackerNewsURL    string        `yaml:"hackernews_url"`
 	// Stored article images are shrunk on save and expire after
-	// MediaRetentionDays (0 keeps them forever); article text is never expired.
-	MediaMaxSide       int `yaml:"media_max_side"`
-	MediaJPEGQuality   int `yaml:"media_jpeg_quality"`
-	MediaRetentionDays int `yaml:"media_retention_days"`
+	// MediaRetentionDays; articles expire after ArticleRetentionDays
+	// (default 90; 0 or negative falls back to the default, so article
+	// storage is always bounded under LAW-BASEPROG-DISK-01).
+	MediaMaxSide         int `yaml:"media_max_side"`
+	MediaJPEGQuality     int `yaml:"media_jpeg_quality"`
+	MediaRetentionDays   int `yaml:"media_retention_days"`
+	ArticleRetentionDays int `yaml:"article_retention_days"`
 	// Secrets stay in env, never in YAML — these name the env var each
 	// licensed provider's key comes from, not the key itself.
 	GuardianAPIKeyEnv      string `yaml:"guardian_api_key_env"`

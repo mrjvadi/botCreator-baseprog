@@ -127,9 +127,68 @@ func (r *mediaRetention) ensureIndex(ctx context.Context) {
 	}
 }
 
-// mediaRetentionAgent is the daily trigger for mediaRetention.
+const defaultArticleRetentionDays = 90
+
+// articleRetention deletes articles older than a bounded number of
+// days (by discovered_at, falling back to published_at for legacy
+// documents) in bounded batches, so article storage cannot grow
+// without limit under the 2 GB disk cap (NEWS-15, DISK-01).
+type articleRetention struct {
+	articles *mongo.Collection
+	days     int
+	batch    int
+	now      func() time.Time
+}
+
+func newArticleRetention(articles *mongo.Collection, days int) *articleRetention {
+	if days <= 0 {
+		days = defaultArticleRetentionDays
+	}
+	return &articleRetention{articles: articles, days: days, batch: mediaRetentionBatch, now: time.Now}
+}
+
+func (r *articleRetention) Run(ctx context.Context) (int64, error) {
+	cutoff := r.now().UTC().AddDate(0, 0, -r.days)
+	filter := bson.M{"$or": []bson.M{
+		{"discovered_at": bson.M{"$lt": cutoff}},
+		{"discovered_at": bson.M{"$exists": false}, "published_at": bson.M{"$gt": "", "$lt": cutoff.Format("2006-01-02 15:04:05")}},
+	}}
+	var deleted int64
+	for {
+		cur, err := r.articles.Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 1}).SetLimit(int64(r.batch)))
+		if err != nil {
+			return deleted, err
+		}
+		var docs []struct {
+			ID string `bson:"_id"`
+		}
+		err = cur.All(ctx, &docs)
+		cur.Close(ctx)
+		if err != nil {
+			return deleted, err
+		}
+		if len(docs) == 0 {
+			return deleted, nil
+		}
+		ids := make([]string, len(docs))
+		for i, d := range docs {
+			ids[i] = d.ID
+		}
+		res, err := r.articles.DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}})
+		if err != nil {
+			return deleted, err
+		}
+		deleted += res.DeletedCount
+		if len(docs) < r.batch {
+			return deleted, nil
+		}
+	}
+}
+
+// mediaRetentionAgent is the daily trigger for media and article retention.
 type mediaRetentionAgent struct {
-	retention *mediaRetention
+	retention *mediaRetention // nil when media expiry is disabled
+	articles  *articleRetention
 	redis     *redis.Client // nil disables the restart guard
 }
 
@@ -144,10 +203,19 @@ func (a *mediaRetentionAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaRetentionTimeout)
 	defer cancel()
-	stats, err := a.retention.Run(ctx)
-	log.Printf("news: media retention (%d days): deleted %d files, freed %d bytes, cleared %d article images", a.retention.days, stats.Files, stats.Bytes, stats.Articles)
-	if err != nil {
-		return err
+	if a.retention != nil {
+		stats, err := a.retention.Run(ctx)
+		log.Printf("news: media retention (%d days): deleted %d files, freed %d bytes, cleared %d article images", a.retention.days, stats.Files, stats.Bytes, stats.Articles)
+		if err != nil {
+			return err
+		}
+	}
+	if a.articles != nil {
+		deleted, err := a.articles.Run(ctx)
+		log.Printf("news: article retention (%d days): deleted %d articles", a.articles.days, deleted)
+		if err != nil {
+			return err
+		}
 	}
 	if a.redis != nil {
 		a.redis.Set(ctx, mediaRetentionKey, time.Now().UTC().Format(time.RFC3339Nano), 0)

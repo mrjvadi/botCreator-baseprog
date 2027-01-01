@@ -129,27 +129,58 @@ func articleID(rawURL string) string {
 }
 
 type catalogFetcher struct {
-	providers   []DiscoveryProvider
-	extractor   *Extractor
-	media       *mediaStore
-	concurrency int
+	providers       []DiscoveryProvider
+	extractor       *Extractor
+	media           *mediaStore
+	concurrency     int
+	providerTimeout time.Duration
 }
 
 func (f *catalogFetcher) Name() string { return "global-news" }
 
 func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, error) {
+	// Providers run in parallel, each with its own timeout, so one
+	// slow or dead provider cannot delay or silently hide behind the
+	// rest; partial failures are logged with the provider name and
+	// counted, never silent (D2-P1-12, D2-P2-18).
+	type result struct {
+		name  string
+		found []Candidate
+		err   error
+	}
+	results := make(chan result, len(f.providers))
+	for _, provider := range f.providers {
+		go func(provider DiscoveryProvider) {
+			pctx := ctx
+			cancel := context.CancelFunc(func() {})
+			if f.providerTimeout > 0 {
+				pctx, cancel = context.WithTimeout(ctx, f.providerTimeout)
+			}
+			defer cancel()
+			found, err := provider.Discover(pctx)
+			results <- result{name: provider.Name(), found: found, err: err}
+		}(provider)
+	}
 	candidates := make([]Candidate, 0)
 	var providerErrors []string
-	for _, provider := range f.providers {
-		found, err := provider.Discover(ctx)
-		if err != nil {
-			providerErrors = append(providerErrors, provider.Name()+": "+err.Error())
+	for range f.providers {
+		r := <-results
+		if r.err != nil {
+			log.Printf("news: provider %s failed: %s", r.name, boundedError(r.err))
+			providerErrors = append(providerErrors, r.name+": "+boundedError(r.err))
 			continue
 		}
-		candidates = append(candidates, found...)
+		candidates = append(candidates, r.found...)
+	}
+	if len(providerErrors) > 0 {
+		log.Printf("news: discovery partial failure: %d of %d providers failed, %d candidates from the rest", len(providerErrors), len(f.providers), len(candidates))
 	}
 	if len(candidates) == 0 && len(providerErrors) > 0 {
 		return nil, fmt.Errorf("news discovery: %s", strings.Join(providerErrors, "; "))
+	}
+	const maxCandidatesPerCycle = 2000
+	if len(candidates) > maxCandidatesPerCycle {
+		candidates = candidates[:maxCandidatesPerCycle]
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].PublishedAt.After(candidates[j].PublishedAt) })
 	out := make(map[string]Article, len(candidates))
@@ -161,10 +192,12 @@ func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, erro
 	var wg sync.WaitGroup
 	var outMu sync.Mutex
 	for _, c := range candidates {
-		if ctx.Err() != nil {
-			break
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return nil, ctx.Err()
 		}
-		sem <- struct{}{}
 		wg.Add(1)
 		go func(c Candidate) {
 			defer wg.Done()
@@ -197,7 +230,7 @@ func (f *catalogFetcher) processCandidate(ctx context.Context, c Candidate) (Art
 	a := Article{
 		ID: articleID(normalized), Title: title, URL: normalized, DiscoveryURL: normalized,
 		Source: c.Feed, Publisher: plainText(c.Publisher, maxPublisherRunes),
-		Country: c.Country, Language: c.Language, Feed: c.Feed,
+		Country: normalizeCountry(c.Country), Language: normalizeLanguage(c.Language), Feed: c.Feed,
 		Summary:     plainText(c.Summary, maxSummaryRunes),
 		LicenseMode: mode, Attribution: plainText(c.Publisher, maxPublisherRunes),
 		FullTextAllowed: c.AllowFullText, ImageAllowed: c.AllowImage,
@@ -257,9 +290,56 @@ func (f *catalogFetcher) processCandidate(ctx context.Context, c Candidate) (Art
 	return a, true
 }
 
+// formatPublishedAt keeps an unknown date unknown (empty, sorts
+// last); it never fabricates "now" and tops latest (D2-P1-06).
 func formatPublishedAt(t time.Time) string {
 	if t.IsZero() {
-		t = time.Now().UTC()
+		return ""
 	}
 	return t.UTC().Format("2006-01-02 15:04:05")
+}
+
+var languageNames = map[string]string{
+	"english": "en", "persian": "fa", "farsi": "fa", "arabic": "ar",
+	"french": "fr", "german": "de", "spanish": "es", "italian": "it",
+	"portuguese": "pt", "russian": "ru", "chinese": "zh", "japanese": "ja",
+	"korean": "ko", "turkish": "tr", "dutch": "nl", "hindi": "hi", "urdu": "ur",
+}
+
+var countryNames = map[string]string{
+	"iran": "IR", "united states": "US", "united kingdom": "GB",
+	"germany": "DE", "france": "FR", "qatar": "QA", "turkey": "TR",
+	"turkiye": "TR", "russia": "RU", "china": "CN", "india": "IN",
+}
+
+// normalizeLanguage maps provider language names/codes to a lowercase
+// code so exact filters (fa, en) match GDELT/licensed raw values.
+func normalizeLanguage(raw string) string {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if code, ok := languageNames[v]; ok {
+		return code
+	}
+	if len(v) >= 2 && len(v) <= 3 {
+		for _, r := range v {
+			if r < 'a' || r > 'z' {
+				return ""
+			}
+		}
+		return v
+	}
+	if i := strings.IndexAny(v, "-_"); i == 2 || i == 3 {
+		return normalizeLanguage(v[:i])
+	}
+	return ""
+}
+
+func normalizeCountry(raw string) string {
+	v := strings.TrimSpace(raw)
+	if code, ok := countryNames[strings.ToLower(v)]; ok {
+		return code
+	}
+	if len(v) == 2 {
+		return strings.ToUpper(v)
+	}
+	return ""
 }

@@ -27,7 +27,14 @@ import (
 type flexInt int
 
 func (n *flexInt) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), `"`)
+	s := string(b)
+	if len(s) >= 2 && s[0] == '"' {
+		unq, err := strconv.Unquote(s)
+		if err != nil {
+			return fmt.Errorf("flexInt: %q is not a number", s)
+		}
+		s = unq
+	}
 	if s == "" {
 		*n = 0
 		return nil
@@ -94,8 +101,11 @@ func New(cfg Config) *Service {
 		agent: &fetchAgent{client: fetcher, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, publish: cfg.Publish},
 		cache: cfg.Redis,
 	}
+	// Article retention always runs (bounded storage, NEWS-15);
+	// media retention additionally when images are stored.
+	svc.retention = &mediaRetentionAgent{articles: newArticleRetention(coll, cfg.ArticleRetentionDays), redis: cfg.Redis}
 	if media != nil && cfg.MediaRetentionDays > 0 {
-		svc.retention = &mediaRetentionAgent{retention: newMediaRetention(media, coll, cfg.MediaRetentionDays), redis: cfg.Redis}
+		svc.retention.retention = newMediaRetention(media, coll, cfg.MediaRetentionDays)
 	}
 	return svc
 }
@@ -126,7 +136,7 @@ func buildFetcher(cfg Config, safeClient *safeHTTPClient) (articleFetcher, *medi
 		return hn()
 	}
 	media := newMediaStore(cfg.Mongo, safeClient, mediaOptions{MaxSide: cfg.MediaMaxSide, JPEGQuality: cfg.MediaJPEGQuality})
-	return &catalogFetcher{providers: providers, extractor: newExtractor(safeClient, cfg.UserAgent, cfg.HostDelay), media: media, concurrency: cfg.FetchConcurrency}, media
+	return &catalogFetcher{providers: providers, extractor: newExtractor(safeClient, cfg.UserAgent, cfg.HostDelay), media: media, concurrency: cfg.FetchConcurrency, providerTimeout: cfg.Timeout}, media
 }
 
 func buildProviders(cfg Config, safeClient *safeHTTPClient, feeds []FeedConfig, names map[string]bool) []DiscoveryProvider {
@@ -225,7 +235,9 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 	cacheKey := latestCacheKey(filter)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, cacheKey).Bytes(); err == nil {
-			return cached, nil
+			if out, ok := sanitizeCachedSummaries(cached); ok {
+				return out, nil
+			}
 		}
 	}
 
@@ -308,6 +320,26 @@ func searchCacheKey(f SearchFilter) string {
 	return "news:search:" + hashCacheKey(v.Encode())
 }
 
+// sanitizeCachedSummaries re-enforces the license matrix on a cached
+// latest/search response before serving it (NEWS-22: every read). A
+// malformed or legacy cache value is a miss, never served raw.
+func sanitizeCachedSummaries(cached []byte) ([]byte, bool) {
+	var payload struct {
+		Articles []ArticleSummary `json:"articles"`
+	}
+	if err := json.Unmarshal(cached, &payload); err != nil || payload.Articles == nil {
+		return nil, false
+	}
+	for i := range payload.Articles {
+		payload.Articles[i] = enforceSummary(payload.Articles[i])
+	}
+	out, err := json.Marshal(map[string]any{"count": len(payload.Articles), "articles": payload.Articles})
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
 // search queries only the local MongoDB article archive. Providers are used by
 // background agents and are deliberately absent from this request path.
 func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
@@ -347,7 +379,9 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	key := searchCacheKey(f)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
-			return cached, nil
+			if out, ok := sanitizeCachedSummaries(cached); ok {
+				return out, nil
+			}
 		}
 	}
 	articles, err := s.store.Search(ctx, f)

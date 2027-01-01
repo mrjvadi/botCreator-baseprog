@@ -27,6 +27,7 @@ type dictionaryAPIProvider struct {
 	userAgent string
 	http      *http.Client
 	retryBase time.Duration
+	attempts  int
 }
 
 func (p *dictionaryAPIProvider) Name() string { return "dictionaryapi" }
@@ -187,16 +188,16 @@ func capStrings(in []string, max int) []string {
 
 func (p *dictionaryAPIProvider) getJSON(ctx context.Context, target string) ([]byte, error) {
 	var lastErr error
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := 0; attempt < p.maxAttempts(); attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("dictionaryapi: invalid request")
 		}
 		req.Header.Set("User-Agent", p.userAgent)
 		req.Header.Set("Accept", "application/json")
 		resp, doErr := p.http.Do(req)
 		if doErr != nil {
-			lastErr = fmt.Errorf("dictionaryapi: request failed: %w", doErr)
+			lastErr = fmt.Errorf("dictionaryapi: request failed")
 		} else {
 			body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxDictionaryAPIResponseBytes+1))
 			resp.Body.Close()
@@ -217,7 +218,7 @@ func (p *dictionaryAPIProvider) getJSON(ctx context.Context, target string) ([]b
 				return nil, lastErr
 			}
 		}
-		if attempt < 3 {
+		if attempt < p.maxAttempts()-1 {
 			delay := p.retryBase
 			if delay <= 0 {
 				delay = 200 * time.Millisecond
@@ -233,4 +234,14 @@ func (p *dictionaryAPIProvider) getJSON(ctx context.Context, target string) ([]b
 		}
 	}
 	return nil, lastErr
+}
+
+func (p *dictionaryAPIProvider) maxAttempts() int {
+	if p.attempts <= 0 {
+		return 4
+	}
+	if p.attempts > 10 {
+		return 10
+	}
+	return p.attempts
 }

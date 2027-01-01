@@ -64,7 +64,8 @@ type ArticleSummary struct {
 	Summary          string    `json:"summary,omitempty" bson:"summary,omitempty"`
 	LicenseMode      string    `json:"license_mode" bson:"license_mode"`
 	Attribution      string    `json:"attribution,omitempty" bson:"attribution,omitempty"`
-	ImageAllowed     bool      `json:"-" bson:"image_allowed,omitempty"`
+	FullTextAllowed  bool      `json:"full_text_allowed,omitempty" bson:"full_text_allowed,omitempty"`
+	ImageAllowed     bool      `json:"image_allowed,omitempty" bson:"image_allowed,omitempty"`
 	ExtractionStatus string    `json:"extraction_status" bson:"extraction_status"`
 	Image            MediaRef  `json:"image,omitempty" bson:"image,omitempty"`
 	PublishedAt      string    `json:"published_at" bson:"published_at"`
@@ -77,6 +78,7 @@ func (a Article) SummaryView() ArticleSummary {
 		ID: a.ID, Title: a.Title, URL: a.URL, Source: a.Source,
 		Publisher: a.Publisher, Country: a.Country, Language: a.Language,
 		Summary: a.Summary, LicenseMode: a.LicenseMode, Attribution: a.Attribution,
+		FullTextAllowed: a.FullTextAllowed, ImageAllowed: a.ImageAllowed,
 		ExtractionStatus: a.ExtractionStatus,
 		Image:            a.Image, PublishedAt: a.PublishedAt, DiscoveredAt: a.DiscoveredAt,
 	}

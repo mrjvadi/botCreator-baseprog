@@ -152,7 +152,10 @@ func TestSearchFiltersAndReturnsSummaries(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	_, err := s.UpsertAll(ctx, map[string]Article{
-		"1": {ID: "1", Title: "Global economy report", Publisher: "Example", Language: "en", Country: "US", ContentText: "full body", ContentHTML: "<p>full body</p>", ExtractionStatus: ExtractionExtracted, PublishedAt: "2026-08-05 10:00:00"},
+		// Full text is stored/served only under an explicit grant
+		// (NEWS-22); without it enforceLicense strips the body and
+		// has_content correctly excludes the article.
+		"1": {ID: "1", Title: "Global economy report", Publisher: "Example", Language: "en", Country: "US", LicenseMode: LicensePublisherPolicy, FullTextAllowed: true, ContentText: "full body", ExtractionStatus: ExtractionExtracted, PublishedAt: "2026-08-05 10:00:00"},
 		"2": {ID: "2", Title: "گزارش فناوری", Publisher: "نمونه", Language: "fa", Country: "IR", ExtractionStatus: ExtractionMetadataOnly, PublishedAt: "2026-08-05 11:00:00"},
 	})
 	if err != nil {

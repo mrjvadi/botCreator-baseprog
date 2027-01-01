@@ -87,6 +87,7 @@ func Defaults() Config {
 				MediaMaxSide:           1280,
 				MediaJPEGQuality:       80,
 				MediaRetentionDays:     30,
+				ArticleRetentionDays:   90,
 				GuardianAPIKeyEnv:      "GUARDIAN_API_KEY",
 				NewsAPIKeyEnv:          "NEWSAPI_API_KEY",
 				EventRegistryAPIKeyEnv: "EVENT_REGISTRY_API_KEY",

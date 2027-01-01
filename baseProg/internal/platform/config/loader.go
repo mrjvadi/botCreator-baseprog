@@ -222,6 +222,7 @@ func applyEnvOverrides(cfg *Config) {
 	n.MediaMaxSide = env.Int("NEWS_MEDIA_MAX_SIDE", n.MediaMaxSide)
 	n.MediaJPEGQuality = env.Int("NEWS_MEDIA_JPEG_QUALITY", n.MediaJPEGQuality)
 	n.MediaRetentionDays = envNonNegInt("NEWS_MEDIA_RETENTION_DAYS", n.MediaRetentionDays)
+	n.ArticleRetentionDays = env.Int("NEWS_ARTICLE_RETENTION_DAYS", n.ArticleRetentionDays)
 
 	m := &cfg.Services.Movies
 	m.TMDB.BaseURL = env.String("TMDB_API_URL", m.TMDB.BaseURL)

@@ -419,7 +419,10 @@ func summarize(text string, max int) string {
 	if len(runes) <= max {
 		return text
 	}
-	return strings.TrimSpace(string(runes[:max])) + "..."
+	if max <= 3 {
+		return string(runes[:max])
+	}
+	return strings.TrimSpace(string(runes[:max-3])) + "..."
 }
 func boundedError(err error) string {
 	s := err.Error()

@@ -48,6 +48,17 @@ func (a *syncAgent) Run(ctx context.Context) error {
 			continue
 		}
 		for _, language := range a.languages {
+			if existing, err := a.store.ByWord(ctx, key, language, ""); err == nil && len(existing) > 0 {
+				fresh := true
+				for _, e := range existing {
+					if e.UpdatedAt.IsZero() || time.Since(e.UpdatedAt) > entryFreshness {
+						fresh = false
+					}
+				}
+				if fresh {
+					continue // already warm; do not hit the provider
+				}
+			}
 			for _, p := range a.providers {
 				entries, err := p.Lookup(ctx, display, language)
 				if err != nil {
@@ -60,12 +71,12 @@ func (a *syncAgent) Run(ctx context.Context) error {
 					batch[e.ID] = e
 				}
 				diff, err := a.store.UpsertAll(ctx, batch)
-				if err != nil {
-					log.Printf("dictionary: sync upsert %q/%s: %v", display, language, err)
-					continue
-				}
 				for id, e := range diff {
 					changed[id] = e
+				}
+				if err != nil {
+					log.Printf("dictionary: sync upsert failed for language %s", language)
+					continue
 				}
 				break // this language is covered — don't also ask the fallback provider
 			}

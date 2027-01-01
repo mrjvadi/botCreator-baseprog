@@ -162,24 +162,29 @@ func TestLookupFallsBackToNextProviderNeverSubstitutesLanguage(t *testing.T) {
 func TestLookupUsesOnlyLocalCache(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := testService(t, []provider{&fakeDictProvider{name: "mediawiki"}})
-	planted := []byte(`{"word":"cat","language":"en","count":1,"entries":[{"id":"planted"}]}`)
-	key := lookupCacheKey("lookup", "cat", "en", "")
+	planted := []byte(`{"word":"cat","language":"en","count":1,"entries":[{"id":"planted","word":"cat","language":"en","definitions":["cached def"],"source":"mediawiki","source_url":"javascript:alert(1)","license":"CC BY-SA 4.0","attribution":"Wiktionary"}]}`)
+	key := lookupCacheKey("platform", "", "lookup", "cat", "en", "")
 	if err := svc.cache.Set(ctx, key, planted, cacheTTL).Err(); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.lookup(ctx, []byte(`{"word":"cat","language":"en"}`))
-	if err != nil || string(got) != string(planted) {
+	if err != nil || !strings.Contains(string(got), "planted") || strings.Contains(string(got), "javascript:") {
 		t.Fatalf("got=%s err=%v", got, err)
 	}
 }
 
 func TestLookupCacheKeysDoNotCollideAcrossKindLanguageProvider(t *testing.T) {
-	base := lookupCacheKey("lookup", "cat", "en", "")
+	base := lookupCacheKey("project-a", "key-1", "lookup", "cat", "en", "")
 	variants := []string{
-		lookupCacheKey("related", "cat", "en", ""),
-		lookupCacheKey("lookup", "cat", "fa", ""),
-		lookupCacheKey("lookup", "dog", "en", ""),
-		lookupCacheKey("lookup", "cat", "en", "mediawiki"),
+		lookupCacheKey("project-a", "key-1", "related", "cat", "en", ""),
+		lookupCacheKey("project-a", "key-1", "lookup", "cat", "fa", ""),
+		lookupCacheKey("project-a", "key-1", "lookup", "dog", "en", ""),
+		lookupCacheKey("project-a", "key-1", "lookup", "cat", "en", "mediawiki"),
+		lookupCacheKey("project-b", "key-1", "lookup", "cat", "en", ""),
+		lookupCacheKey("project-a", "key-2", "lookup", "cat", "en", ""),
+	}
+	if strings.Contains(base, "cat") {
+		t.Fatalf("cache key leaks the word: %q", base)
 	}
 	for _, v := range variants {
 		if v == base {

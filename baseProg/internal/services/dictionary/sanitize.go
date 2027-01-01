@@ -111,21 +111,50 @@ func validProviderURL(raw string) string {
 }
 
 // validProviderBaseURL is the startup check for configured provider
-// bases (D2-P1-11): https anywhere, http only on loopback for a local
-// fixture/self-hosted mirror. Invalid means the provider is disabled.
+// bases: https only on a known dictionary host (mediawiki:
+// *.wiktionary.org, dictionaryapi: api.dictionaryapi.dev), http only
+// on loopback for a local fixture. An unknown https host disables
+// the provider, so words never go to an unknown destination.
 func validProviderBaseURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Hostname() == "" || u.User != nil {
 		return false
 	}
-	if u.Scheme == "https" {
-		return true
-	}
+	host := strings.ToLower(u.Hostname())
 	if u.Scheme == "http" {
-		switch strings.ToLower(u.Hostname()) {
+		switch host {
 		case "localhost", "127.0.0.1", "::1":
 			return true
 		}
+		return false
 	}
-	return false
+	if u.Scheme != "https" {
+		return false
+	}
+	return host == "api.dictionaryapi.dev" || strings.HasSuffix(host, ".wiktionary.org")
+}
+
+// sanitizeEntry re-validates a stored/cached entry on every read:
+// plain text only, pronunciation/source URLs only https on known
+// hosts, bounded lists. Legacy documents cannot leak markup or an
+// attacker URL (DICTIONARY-06).
+func sanitizeEntry(e Entry) Entry {
+	e.Word = sanitizePlainText(e.Word)
+	e.Definitions = sanitizeList(e.Definitions, maxDefs)
+	e.Examples = sanitizeList(e.Examples, maxExamples)
+	e.Related = sanitizeList(e.Related, maxRelated)
+	e.SourceURL = validProviderURL(e.SourceURL)
+	prons := make([]Pronunciation, 0, len(e.Pronunciations))
+	for _, pr := range e.Pronunciations {
+		text, audio := sanitizePlainText(pr.Text), validProviderURL(pr.Audio)
+		if text == "" && audio == "" {
+			continue
+		}
+		prons = append(prons, Pronunciation{Text: text, Audio: audio})
+		if len(prons) >= maxPron {
+			break
+		}
+	}
+	e.Pronunciations = prons
+	return e
 }

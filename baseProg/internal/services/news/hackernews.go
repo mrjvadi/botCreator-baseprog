@@ -113,9 +113,16 @@ func (c *hnClient) fetchItem(ctx context.Context, id int) (Article, bool) {
 		LicenseMode:      LicenseDiscovery,
 		Language:         "en",
 		ExtractionStatus: ExtractionMetadataOnly,
-		PublishedAt:      time.Unix(it.Time, 0).UTC().Format("2006-01-02 15:04:05"),
+		PublishedAt:      hnPublishedAt(it.Time),
 		DiscoveredAt:     time.Now().UTC(),
 	}), true
+}
+
+func hnPublishedAt(unix int64) string {
+	if unix <= 0 {
+		return ""
+	}
+	return time.Unix(unix, 0).UTC().Format("2006-01-02 15:04:05")
 }
 
 func (c *hnClient) getJSON(ctx context.Context, url string, out any) error {

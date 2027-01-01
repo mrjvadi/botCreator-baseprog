@@ -100,6 +100,33 @@ func enforceLicense(a Article) Article {
 	return a
 }
 
+// enforceSummary is enforceLicense for the summary view: it runs on
+// every summary read, including Redis cache hits, so a cached or legacy
+// summary can never serve an ungranted image, markup title, unsafe URL
+// or a summary over 320 runes (NEWS-22).
+func enforceSummary(s ArticleSummary) ArticleSummary {
+	s.LicenseMode = normalizeLicenseMode(s.LicenseMode)
+	if s.Attribution == "" {
+		s.Attribution = s.Publisher
+	}
+	s.Title = plainText(s.Title, maxTitleRunes)
+	s.Publisher = plainText(s.Publisher, maxPublisherRunes)
+	s.Attribution = plainText(s.Attribution, maxPublisherRunes)
+	s.Summary = plainText(s.Summary, maxSummaryRunes)
+	if validArticleURL(s.URL) == "" {
+		s.URL = ""
+	}
+	if !fullTextAllowed(s.LicenseMode, s.FullTextAllowed) && s.ExtractionStatus == ExtractionExtracted {
+		s.ExtractionStatus = ExtractionMetadataOnly
+	}
+	if !imageAllowed(s.LicenseMode, s.ImageAllowed) {
+		s.Image = MediaRef{}
+	} else if s.Image.OriginalURL != "" && validArticleURL(s.Image.OriginalURL) == "" {
+		s.Image = MediaRef{}
+	}
+	return s
+}
+
 // validArticleURL returns the normalized URL only for absolute http/https
 // URLs with a host and no embedded credentials; anything else (javascript:,
 // data:, file:, scheme-relative, userinfo) returns "" and must not be

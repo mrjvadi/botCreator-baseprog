@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -43,6 +44,7 @@ type Config struct {
 type Service struct {
 	provider       Translator
 	providerName   string
+	providerHost   string        // known endpoint host; part of cache identity
 	cache          *redis.Client // nil unless opt-in + HMAC secret; see New
 	cacheSecret    []byte
 	cacheTTL       time.Duration
@@ -55,7 +57,12 @@ type Service struct {
 func New(cfg Config) *Service {
 	providerName := strings.ToLower(strings.TrimSpace(cfg.Provider))
 	timeout := cfg.Timeout
-	retries := cfg.Retry.MaxAttempts
+	// Retry.MaxAttempts is total attempts (TRANSLATION-12); the
+	// provider client counts retries after the first attempt.
+	retries := cfg.Retry.MaxAttempts - 1
+	if retries < 0 {
+		retries = 0
+	}
 	// A redirect must never carry the text or key to another host
 	// (D2-P2-26): same-host redirects only, bounded.
 	httpClient := &http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -77,6 +84,7 @@ func New(cfg Config) *Service {
 	svc := &Service{
 		provider:       provider,
 		providerName:   resolvedName,
+		providerHost:   providerEndpointHost(cfg, resolvedName),
 		maxInputBytes:  cfg.MaxInputBytes,
 		maxSegments:    cfg.MaxSegments,
 		allowedTargets: parseAllowlist(strings.Join(cfg.TargetAllowlist, ",")),
@@ -115,6 +123,24 @@ func newProvider(cfg Config, name string, httpClient *http.Client, timeout time.
 		log.Printf("translation: unknown TRANSLATION_PROVIDER %q — falling back to libretranslate", name)
 		return newLibreTranslateClient(httpClient, timeout, retries, cfg.LibreTranslate.BaseURL, os.Getenv(cfg.LibreTranslateAPIKeyEnv)), "libretranslate"
 	}
+}
+
+// providerEndpointHost returns the configured endpoint host for cache
+// identity (never the key or full URL).
+func providerEndpointHost(cfg Config, name string) string {
+	raw := ""
+	switch name {
+	case "google":
+		raw = cfg.Google.BaseURL
+	case "deepl":
+		raw = cfg.DeepL.BaseURL
+	default:
+		raw = cfg.LibreTranslate.BaseURL
+	}
+	if u, err := url.Parse(strings.TrimSpace(raw)); err == nil {
+		return strings.ToLower(u.Hostname())
+	}
+	return ""
 }
 
 func parseAllowlist(raw string) map[string]struct{} {
@@ -212,7 +238,11 @@ func (s *Service) translateOne(ctx context.Context, text, source, target string)
 		result, err := s.provider.Translate(ctx, text, source, target)
 		return result, false, err
 	}
-	key := cacheKey(s.cacheSecret, owner, keyID, text, source, target, s.providerName)
+	providerID := s.providerName
+	if s.providerHost != "" {
+		providerID += "@" + s.providerHost
+	}
+	key := cacheKey(s.cacheSecret, owner, keyID, text, source, target, providerID)
 	if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
 		var result TranslateResult
 		if json.Unmarshal(cached, &result) == nil {
@@ -273,20 +303,17 @@ type languageCache struct {
 func newLanguageCache(ttl time.Duration) *languageCache { return &languageCache{ttl: ttl} }
 
 func (c *languageCache) get(ctx context.Context, provider Translator) ([]Language, error) {
+	// The lock is held across the fetch: concurrent callers share one
+	// provider call (no stampede) and every caller gets its own copy.
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.langs != nil && time.Now().Before(c.expiry) {
-		out := c.langs
-		c.mu.Unlock()
-		return out, nil
+		return append([]Language(nil), c.langs...), nil
 	}
-	c.mu.Unlock()
-
 	langs, err := provider.Languages(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	c.langs, c.expiry = langs, time.Now().Add(c.ttl)
-	c.mu.Unlock()
-	return langs, nil
+	c.langs, c.expiry = append([]Language(nil), langs...), time.Now().Add(c.ttl)
+	return append([]Language(nil), langs...), nil
 }

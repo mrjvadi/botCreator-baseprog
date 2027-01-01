@@ -22,8 +22,9 @@ type Store struct {
 }
 
 func NewStore(ctx context.Context, coll *mongo.Collection) (*Store, error) {
+	// One compound index serves word+language and word+language+
+	// source; the shorter duplicate index is gone (D2-P2-17).
 	models := []mongo.IndexModel{
-		{Keys: bson.D{{Key: "word_key", Value: 1}, {Key: "language", Value: 1}}},
 		{Keys: bson.D{{Key: "word_key", Value: 1}, {Key: "language", Value: 1}, {Key: "source", Value: 1}}},
 	}
 	if _, err := coll.Indexes().CreateMany(ctx, models); err != nil {
@@ -50,7 +51,8 @@ func (s *Store) UpsertAll(ctx context.Context, entries map[string]Entry) (map[st
 		case errors.Is(err, mongo.ErrNoDocuments):
 			changed[id] = e
 		case err != nil:
-			return nil, fmt.Errorf("dictionary store: upsert %q: %w", id, err)
+			// Return what was written so its event is not lost.
+			return changed, fmt.Errorf("dictionary store: upsert: %w", err)
 		case !before.contentEqual(e):
 			changed[id] = e
 		}
@@ -66,7 +68,7 @@ func (s *Store) ByWord(ctx context.Context, wordKey, language, source string) ([
 	if source != "" {
 		q["source"] = source
 	}
-	cur, err := s.coll.Find(ctx, q, options.Find().SetSort(bson.D{{Key: "part_of_speech", Value: 1}}))
+	cur, err := s.coll.Find(ctx, q, options.Find().SetSort(bson.D{{Key: "part_of_speech", Value: 1}}).SetLimit(50))
 	if err != nil {
 		return nil, fmt.Errorf("dictionary store: by word: %w", err)
 	}
@@ -74,6 +76,9 @@ func (s *Store) ByWord(ctx context.Context, wordKey, language, source string) ([
 	var out []Entry
 	if err := cur.All(ctx, &out); err != nil {
 		return nil, fmt.Errorf("dictionary store: decode: %w", err)
+	}
+	for i := range out {
+		out[i] = sanitizeEntry(out[i])
 	}
 	return out, nil
 }

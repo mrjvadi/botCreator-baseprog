@@ -68,7 +68,14 @@ func entryID(source, language, wordKey, partOfSpeech string) string {
 	if pos == "" {
 		pos = "unknown"
 	}
-	return fmt.Sprintf("%s:%s:%s:%s", source, language, wordKey, pos)
+	// Escape the separator inside components so a word containing a
+	// colon can never collide with another (source, language, word,
+	// pos) tuple (D2-P2-10). Normal words keep their readable ID.
+	esc := func(s string) string {
+		s = strings.ReplaceAll(s, "%", "%25")
+		return strings.ReplaceAll(s, ":", "%3A")
+	}
+	return fmt.Sprintf("%s:%s:%s:%s", esc(source), esc(language), esc(wordKey), esc(pos))
 }
 
 // canonicalContent is the subset of Entry that determines whether a

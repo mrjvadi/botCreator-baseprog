@@ -36,7 +36,7 @@ func TestLatestUsesCache(t *testing.T) {
 	// Prime the cache with a distinctive value so a cache HIT is
 	// unambiguous — if this comes back, it proves the store was never
 	// queried for this call.
-	planted := []byte(`{"count":999,"articles":[]}`)
+	planted := []byte(`{"count":999,"articles":[{"id":"cached-1","title":"<b>Cached</b>","url":"https://example.com/a","license_mode":"discovery","summary":"short","image":{"id":"img1","original_url":"https://example.com/i.jpg"}}]}`)
 	if err := cache.Set(ctx, "news:latest:0", planted, cacheTTL).Err(); err != nil {
 		t.Fatalf("prime cache: %v", err)
 	}
@@ -45,8 +45,11 @@ func TestLatestUsesCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("latest: %v", err)
 	}
-	if string(got) != string(planted) {
-		t.Fatalf("expected the planted cache value back, got %s", got)
+	// Cache hit is proven by the planted id, but the response is
+	// re-enforced: markup title stripped, ungranted image removed,
+	// count recomputed (NEWS-22 every read).
+	if !strings.Contains(string(got), "cached-1") || strings.Contains(string(got), "img1") || strings.Contains(string(got), "<b>") || !strings.Contains(string(got), `"count":1`) {
+		t.Fatalf("expected sanitized planted cache value, got %s", got)
 	}
 }
 
@@ -135,7 +138,7 @@ func TestSearchUsesLocalCacheWithoutStoreOrProvider(t *testing.T) {
 	cache := newTestCache(t)
 	svc := &Service{cache: cache}
 	f := SearchFilter{Query: "local", Limit: 10}
-	planted := []byte(`{"count":1,"articles":[{"id":"cached"}]}`)
+	planted := []byte(`{"count":1,"articles":[{"id":"cached","title":"Cached","url":"https://example.com/a","license_mode":"metadata","summary":"short"}]}`)
 	if err := cache.Set(ctx, searchCacheKey(f), planted, cacheTTL).Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +146,8 @@ func TestSearchUsesLocalCacheWithoutStoreOrProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
-	if string(got) != string(planted) {
-		t.Fatalf("got %s, want cached response %s", got, planted)
+	if !strings.Contains(string(got), `"id":"cached"`) {
+		t.Fatalf("got %s, want cached response", got)
 	}
 }
 

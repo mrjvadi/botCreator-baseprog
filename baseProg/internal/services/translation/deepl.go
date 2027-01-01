@@ -32,7 +32,7 @@ func newDeepLClient(httpClient *http.Client, timeout time.Duration, retries int,
 	}
 	return &deepLClient{
 		apiKey:  apiKey,
-		baseURL: validatedProviderBaseURL(baseURL),
+		baseURL: validatedKnownHostBaseURL(baseURL, "api.deepl.com", "api-free.deepl.com"),
 		client:  &providerHTTPClient{http: httpClient, retries: retries, retryBase: 200 * time.Millisecond, name: "deepl"},
 		timeout: timeout,
 	}

@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -108,6 +110,7 @@ func (c *providerHTTPClient) doJSON(ctx context.Context, build buildRequestFunc,
 		attempts = 1
 	}
 	var lastErr error
+	var retryAfter time.Duration
 	for attempt := 0; attempt < attempts; attempt++ {
 		req, err := build(ctx)
 		if err != nil {
@@ -129,13 +132,14 @@ func (c *providerHTTPClient) doJSON(ctx context.Context, build buildRequestFunc,
 			case readErr != nil:
 				lastErr = providerRequestFailed(c.name, resp.StatusCode)
 			case len(body) > maxProviderResponseBytes:
-				lastErr = errProviderBadResponse
+				return errProviderBadResponse // oversize is never retried
 			case resp.StatusCode >= 200 && resp.StatusCode < 300:
 				if err := json.Unmarshal(body, out); err != nil {
 					return errProviderBadResponse
 				}
 				return nil
 			default:
+				retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
 				lastErr = providerRequestFailed(c.name, resp.StatusCode)
 				if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
 					return lastErr
@@ -148,12 +152,33 @@ func (c *providerHTTPClient) doJSON(ctx context.Context, build buildRequestFunc,
 				delay = 200 * time.Millisecond
 			}
 			delay *= time.Duration(1 << attempt)
+			if retryAfter > delay {
+				delay = retryAfter
+			}
+			if delay > 30*time.Second {
+				delay = 30 * time.Second
+			}
+			// Small deterministic jitter spread from the attempt
+			// count avoids synchronized retries without randomness
+			// in tests.
+			delay += time.Duration(attempt+1) * 17 * time.Millisecond
 			if err := waitContext(ctx, delay); err != nil {
 				return err
 			}
+			retryAfter = 0
 		}
 	}
 	return lastErr
+}
+
+// parseRetryAfter reads a delta-seconds Retry-After, capped by the
+// caller; an HTTP-date or junk value is ignored.
+func parseRetryAfter(raw string) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || secs <= 0 {
+		return 0
+	}
+	return time.Duration(secs) * time.Second
 }
 
 func waitContext(ctx context.Context, d time.Duration) error {

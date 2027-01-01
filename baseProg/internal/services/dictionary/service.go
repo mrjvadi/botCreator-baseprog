@@ -2,7 +2,10 @@ package dictionary
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,6 +19,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/traffic"
 )
 
 // flexInt decodes a JSON number or a numeric string as an int — see
@@ -24,7 +28,14 @@ import (
 type flexInt int
 
 func (n *flexInt) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), `"`)
+	s := string(b)
+	if len(s) >= 2 && s[0] == '"' {
+		unq, err := strconv.Unquote(s)
+		if err != nil {
+			return fmt.Errorf("flexInt: %q is not a number", s)
+		}
+		s = unq
+	}
 	if s == "" {
 		*n = 0
 		return nil
@@ -93,7 +104,7 @@ func New(cfg Config) *Service {
 	} else if enabled["mediawiki"] {
 		mw = &mediaWikiProvider{
 			baseURL:   cfg.MediaWiki.BaseURL,
-			userAgent: cfg.UserAgent, http: httpClient, retryBase: 200 * time.Millisecond,
+			userAgent: cfg.UserAgent, http: httpClient, retryBase: 200 * time.Millisecond, attempts: cfg.Retry.MaxAttempts,
 		}
 		providers = append(providers, mw)
 	}
@@ -102,7 +113,7 @@ func New(cfg Config) *Service {
 	} else if enabled["dictionaryapi"] {
 		providers = append(providers, &dictionaryAPIProvider{
 			baseURL:   cfg.DictionaryAPI.BaseURL,
-			userAgent: cfg.UserAgent, http: httpClient, retryBase: 200 * time.Millisecond,
+			userAgent: cfg.UserAgent, http: httpClient, retryBase: 200 * time.Millisecond, attempts: cfg.Retry.MaxAttempts,
 		})
 	}
 
@@ -195,51 +206,98 @@ func (s *Service) resolveProviders(raw string) ([]provider, error) {
 	return []provider{p}, nil
 }
 
-// resolve is the shared "get entries for this word/language, from cache,
-// then the store, then a bounded live provider call, upserting and
-// publishing whatever changed" path used by both lookup and related.
-func (s *Service) resolve(ctx context.Context, wordDisplay, wordKey, language string, providers []provider, providerFilter string) ([]Entry, error) {
+// entryFreshness bounds how old a stored entry may be before a
+// lookup tries a live refresh (D2-P1-08). A failed refresh serves
+// the stale entry; it never breaks the lookup.
+const entryFreshness = 30 * 24 * time.Hour
+
+var errProvidersUnavailable = errors.New("dictionary: providers unavailable")
+
+// resolve is the shared cache/store/provider path for lookup and
+// related. It returns the entries and whether they are persisted
+// (safe to cache). A real miss from every provider is (nil, true,
+// nil); every provider failing is errProvidersUnavailable, never a
+// fake 404 (D2-P1-09).
+func (s *Service) resolve(ctx context.Context, wordDisplay, wordKey, language string, providers []provider, providerFilter string) ([]Entry, bool, error) {
 	entries, err := s.store.ByWord(ctx, wordKey, language, providerFilter)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(entries) > 0 {
-		return entries, nil
+		fresh := true
+		for _, e := range entries {
+			if e.UpdatedAt.IsZero() || time.Since(e.UpdatedAt) > entryFreshness {
+				fresh = false
+			}
+		}
+		if fresh || len(providers) == 0 {
+			return entries, true, nil
+		}
+		// Stale: try a live refresh below; on any failure the stale
+		// entries are served instead of an error.
 	}
-
-	// Nothing stored yet — a bounded, request-time live fetch. Fail-open
-	// only applies to the cache above this; a provider failure here is a
-	// real miss, not silently ignored, but trying the *next* configured
-	// provider before giving up is not "silent translation" — every
-	// provider tried is still answering for the exact requested language.
 	fetchCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
+	misses := 0
 	for _, p := range providers {
 		fetched, lookupErr := p.Lookup(fetchCtx, wordDisplay, language)
 		if lookupErr != nil {
+			if errors.Is(lookupErr, errProviderNotFound) {
+				misses++
+			} else {
+				log.Printf("dictionary: provider %s failed for language %s", p.Name(), language)
+			}
 			continue
 		}
 		now := nowUTC()
 		batch := make(map[string]Entry, len(fetched))
+		clean := make([]Entry, 0, len(fetched))
 		for _, e := range fetched {
+			e = sanitizeEntry(e)
+			if len(e.Definitions) == 0 {
+				continue
+			}
 			e.UpdatedAt = now
 			batch[e.ID] = e
+			clean = append(clean, e)
+		}
+		if len(clean) == 0 {
+			misses++
+			continue
 		}
 		changed, upsertErr := s.store.UpsertAll(ctx, batch)
-		if upsertErr != nil {
-			log.Printf("dictionary: upsert %q/%s: %v", wordDisplay, language, upsertErr)
-		} else if s.publish != nil && len(changed) > 0 {
+		if s.publish != nil && len(changed) > 0 {
 			if data, marshalErr := json.Marshal(changed); marshalErr == nil {
 				s.publish("events.dictionary.updated", data)
 			}
 		}
-		return fetched, nil
+		if upsertErr != nil {
+			// Served but not persisted: the caller must not cache it
+			// as if stored (D2-P2-24). No word in the log.
+			log.Printf("dictionary: upsert failed for language %s", language)
+			return clean, false, nil
+		}
+		return clean, true, nil
 	}
-	return nil, nil
+	if len(entries) > 0 {
+		return entries, true, nil // stale fallback
+	}
+	if len(providers) > 0 && misses < len(providers) {
+		return nil, false, errProvidersUnavailable
+	}
+	return nil, true, nil
 }
 
-func lookupCacheKey(kind, wordKey, language, provider string) string {
-	return fmt.Sprintf("dictionary:%s:%s:%s:%s", kind, language, wordKey, provider)
+// lookupCacheKey is a hash scoped to the credential owner/key, so
+// the word never appears in a Redis key and one project can never
+// read another project's cached entry (D2-P2-22).
+func lookupCacheKey(owner, keyID, kind, wordKey, language, provider string) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{owner, keyID, kind, language, wordKey, provider}, "\x1f")))
+	return "dictionary:" + kind + ":" + hex.EncodeToString(sum[:])
+}
+
+func cacheIdentity(ctx context.Context) (string, string) {
+	return traffic.OwnerFromContext(ctx)
 }
 
 type lookupRequest struct {
@@ -273,14 +331,17 @@ func (s *Service) lookup(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	providerFilter := strings.ToLower(strings.TrimSpace(body.Provider))
 
-	cacheKey := lookupCacheKey("lookup", wordKey, language, providerFilter)
+	owner, keyID := cacheIdentity(ctx)
+	cacheKey := lookupCacheKey(owner, keyID, "lookup", wordKey, language, providerFilter)
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
-			return cached, nil
+			if out, ok := sanitizeCachedLookup(cached); ok {
+				return out, nil
+			}
 		}
 	}
 
-	entries, err := s.resolve(ctx, wordDisplay, wordKey, language, providers, providerFilter)
+	entries, persisted, err := s.resolve(ctx, wordDisplay, wordKey, language, providers, providerFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +353,7 @@ func (s *Service) lookup(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.cache != nil {
+	if s.cache != nil && persisted {
 		s.cache.Set(ctx, cacheKey, out, cacheTTL)
 	}
 	return out, nil
@@ -323,14 +384,15 @@ func (s *Service) related(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	providerFilter := strings.ToLower(strings.TrimSpace(body.Provider))
 
-	cacheKey := lookupCacheKey("related", wordKey, language, providerFilter)
+	owner, keyID := cacheIdentity(ctx)
+	cacheKey := lookupCacheKey(owner, keyID, "related", wordKey, language, providerFilter)
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
 			return cached, nil
 		}
 	}
 
-	entries, err := s.resolve(ctx, wordDisplay, wordKey, language, providers, providerFilter)
+	entries, persisted, err := s.resolve(ctx, wordDisplay, wordKey, language, providers, providerFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -342,11 +404,32 @@ func (s *Service) related(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.cache != nil {
+	if s.cache != nil && persisted {
 		s.cache.Set(ctx, cacheKey, out, cacheTTL)
 	}
 	return out, nil
 }
+
+// sanitizeCachedLookup re-validates cached entries on read.
+func sanitizeCachedLookup(cached []byte) ([]byte, bool) {
+	var payload struct {
+		Word     string  `json:"word"`
+		Language string  `json:"language"`
+		Entries  []Entry `json:"entries"`
+	}
+	if err := json.Unmarshal(cached, &payload); err != nil || payload.Entries == nil {
+		return nil, false
+	}
+	for i := range payload.Entries {
+		payload.Entries[i] = sanitizeEntry(payload.Entries[i])
+	}
+	out, err := json.Marshal(map[string]any{"word": payload.Word, "language": payload.Language, "count": len(payload.Entries), "entries": payload.Entries})
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
 func flattenRelated(entries []Entry) []string {
 	var out []string
 	for _, e := range entries {
@@ -380,6 +463,12 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	if body.Limit < 0 || body.Skip < 0 {
 		return nil, fmt.Errorf("%w: limit and skip must not be negative", core.ErrBadRequest)
 	}
+	if body.Skip > 10000 {
+		return nil, fmt.Errorf("%w: skip exceeds maximum 10000", core.ErrBadRequest)
+	}
+	if len([]rune(query)) > 200 {
+		return nil, fmt.Errorf("%w: q exceeds maximum 200 characters", core.ErrBadRequest)
+	}
 	limit := int(body.Limit)
 	if limit <= 0 || limit > maxSearchHits {
 		limit = maxSearchHits
@@ -394,7 +483,8 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: search is unavailable", core.ErrBadRequest)
 	}
 
-	cacheKey := fmt.Sprintf("dictionary:search:%s:%d:%d", strings.ToLower(query), limit, skip)
+	owner, keyID := cacheIdentity(ctx)
+	cacheKey := lookupCacheKey(owner, keyID, "search", strings.ToLower(query), strconv.Itoa(limit), strconv.Itoa(skip))
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
 			return cached, nil

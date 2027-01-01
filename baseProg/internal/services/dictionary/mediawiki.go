@@ -44,6 +44,7 @@ type mediaWikiProvider struct {
 	userAgent string
 	http      *http.Client
 	retryBase time.Duration
+	attempts  int
 }
 
 func (p *mediaWikiProvider) Name() string { return "mediawiki" }
@@ -85,10 +86,18 @@ func (p *mediaWikiProvider) Lookup(ctx context.Context, wordDisplay, language st
 	wordKey := strings.ToLower(wordDisplay)
 
 	var entries []Entry
+	byPOS := make(map[string]int)
 	for key, blocks := range raw {
 		for _, blk := range blocks {
-			if !strings.EqualFold(key, language) && !strings.EqualFold(blk.Language, displayName) {
-				continue // a different language's block on the same page — never substitute it
+			// "other" blocks are accepted only by exact language
+			// name; named blocks must match both key and name
+			// (when a name is present). Never substitute.
+			if strings.EqualFold(key, "other") {
+				if !strings.EqualFold(blk.Language, displayName) {
+					continue
+				}
+			} else if !strings.EqualFold(key, language) || (blk.Language != "" && !strings.EqualFold(blk.Language, displayName)) {
+				continue
 			}
 			defs := make([]string, 0, len(blk.Definitions))
 			var examples []string
@@ -101,7 +110,7 @@ func (p *mediaWikiProvider) Lookup(ctx context.Context, wordDisplay, language st
 				PartOfSpeech: strings.ToLower(strings.TrimSpace(blk.PartOfSpeech)),
 				Definitions:  sanitizeList(defs, maxDefs),
 				Examples:     sanitizeList(examples, maxExamples),
-				Source:       p.Name(), SourceURL: sourceURL, SourceRevision: revision,
+				Source:       p.Name(), SourceURL: validProviderURL(sourceURL), SourceRevision: revision,
 				License:     "CC BY-SA 4.0",
 				Attribution: fmt.Sprintf("Wiktionary contributors, %s (CC BY-SA 4.0)", sourceURL),
 			}
@@ -109,6 +118,14 @@ func (p *mediaWikiProvider) Lookup(ctx context.Context, wordDisplay, language st
 				continue // sanitization left nothing usable — don't emit an empty sense
 			}
 			entry.ID = entryID(entry.Source, entry.Language, entry.WordKey, entry.PartOfSpeech)
+			if idx, ok := byPOS[entry.PartOfSpeech]; ok {
+				// Same part of speech from several blocks merges
+				// instead of overwriting (D2-P2-23).
+				entries[idx].Definitions = capStrings(dedupeStrings(append(entries[idx].Definitions, entry.Definitions...)), maxDefs)
+				entries[idx].Examples = capStrings(dedupeStrings(append(entries[idx].Examples, entry.Examples...)), maxExamples)
+				continue
+			}
+			byPOS[entry.PartOfSpeech] = len(entries)
 			entries = append(entries, entry)
 		}
 	}
@@ -209,16 +226,16 @@ func extractRevision(etag string) string {
 func (p *mediaWikiProvider) getJSON(ctx context.Context, path string) ([]byte, http.Header, error) {
 	target := strings.TrimRight(p.baseURL, "/") + path
 	var lastErr error
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := 0; attempt < p.maxAttempts(); attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("mediawiki: invalid request")
 		}
 		req.Header.Set("User-Agent", p.userAgent)
 		req.Header.Set("Accept", "application/json")
 		resp, doErr := p.http.Do(req)
 		if doErr != nil {
-			lastErr = fmt.Errorf("mediawiki: request failed: %w", doErr)
+			lastErr = fmt.Errorf("mediawiki: request failed")
 		} else {
 			body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxMediaWikiResponseBytes+1))
 			resp.Body.Close()
@@ -239,7 +256,7 @@ func (p *mediaWikiProvider) getJSON(ctx context.Context, path string) ([]byte, h
 				return nil, nil, lastErr
 			}
 		}
-		if attempt < 3 {
+		if attempt < p.maxAttempts()-1 {
 			delay := p.retryBase
 			if delay <= 0 {
 				delay = 200 * time.Millisecond
@@ -255,4 +272,14 @@ func (p *mediaWikiProvider) getJSON(ctx context.Context, path string) ([]byte, h
 		}
 	}
 	return nil, nil, lastErr
+}
+
+func (p *mediaWikiProvider) maxAttempts() int {
+	if p.attempts <= 0 {
+		return 4
+	}
+	if p.attempts > 10 {
+		return 10
+	}
+	return p.attempts
 }

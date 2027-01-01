@@ -107,7 +107,11 @@ func (s *Store) UpsertAll(ctx context.Context, articles map[string]Article) (map
 		// it would cross the 2 GB per-service disk cap.
 		var incoming int64
 		for _, a := range pending {
-			incoming += int64(len(a.Title) + len(a.Summary) + len(a.ContentText) + 1024)
+			if raw, err := bson.Marshal(a); err == nil {
+				incoming += int64(len(raw)) + 512
+			} else {
+				incoming += int64(len(a.Title)+len(a.Summary)+len(a.ContentText)) + 1024
+			}
 		}
 		if err := diskcap.CheckMongo(ctx, s.coll.Database(), incoming); err != nil {
 			return changed, fmt.Errorf("news store: %w", err)
@@ -187,10 +191,19 @@ func (s *Store) Summaries(ctx context.Context, filter SearchFilter) ([]ArticleSu
 		q["extraction_status"] = filter.Status
 	}
 	if filter.HasContent != nil {
+		// Only licensed content counts: legacy ungranted full text in
+		// the store must not leak its existence through this filter.
+		granted := bson.A{LicensePublisherPolicy, LicenseLicensedAccountTerms}
 		if *filter.HasContent {
 			q["content_text"] = bson.M{"$exists": true, "$ne": ""}
+			q["full_text_allowed"] = true
+			q["license_mode"] = bson.M{"$in": granted}
 		} else {
-			q["$or"] = []bson.M{{"content_text": bson.M{"$exists": false}}, {"content_text": ""}}
+			q["$or"] = []bson.M{
+				{"content_text": bson.M{"$exists": false}}, {"content_text": ""},
+				{"full_text_allowed": bson.M{"$ne": true}},
+				{"license_mode": bson.M{"$nin": granted}},
+			}
 		}
 	}
 	date := bson.M{}
@@ -198,7 +211,11 @@ func (s *Store) Summaries(ctx context.Context, filter SearchFilter) ([]ArticleSu
 		date["$gte"] = filter.From
 	}
 	if filter.To != "" {
-		date["$lte"] = filter.To
+		to := filter.To
+		if len(to) == len("2006-01-02") {
+			to += " 23:59:59" // date-only `to` includes that whole day
+		}
+		date["$lte"] = to
 	}
 	if len(date) > 0 {
 		q["published_at"] = date
@@ -215,20 +232,7 @@ func (s *Store) Summaries(ctx context.Context, filter SearchFilter) ([]ArticleSu
 		return nil, fmt.Errorf("news store: search decode: %w", err)
 	}
 	for i := range out {
-		// Legacy summaries fail closed: image only under the recorded
-		// grant stored on the document (NEWS-22).
-		out[i].LicenseMode = normalizeLicenseMode(out[i].LicenseMode)
-		if out[i].Attribution == "" {
-			out[i].Attribution = out[i].Publisher
-		}
-		out[i].Title = plainText(out[i].Title, maxTitleRunes)
-		out[i].Summary = plainText(out[i].Summary, maxSummaryRunes)
-		if validArticleURL(out[i].URL) == "" {
-			out[i].URL = ""
-		}
-		if !imageAllowed(out[i].LicenseMode, out[i].ImageAllowed) {
-			out[i].Image = MediaRef{}
-		}
+		out[i] = enforceSummary(out[i])
 	}
 	return out, nil
 }

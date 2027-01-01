@@ -38,7 +38,7 @@ func (p *licensedProvider) discoverGuardian(ctx context.Context) ([]Candidate, e
 	}
 	resp, err := p.http.Get(ctx, raw, maxDocumentBytes)
 	if err != nil {
-		return nil, fmt.Errorf("guardian %s: %w", p.feed.ID, err)
+		return nil, fmt.Errorf("guardian %s: %s", p.feed.ID, p.redact(err))
 	}
 	var payload struct {
 		Response struct {
@@ -65,7 +65,7 @@ func (p *licensedProvider) discoverNewsAPI(ctx context.Context) ([]Candidate, er
 	}
 	resp, err := p.http.Get(ctx, raw, maxDocumentBytes)
 	if err != nil {
-		return nil, fmt.Errorf("newsapi %s: %w", p.feed.ID, err)
+		return nil, fmt.Errorf("newsapi %s: %s", p.feed.ID, p.redact(err))
 	}
 	var payload struct {
 		Articles []struct {
@@ -98,7 +98,7 @@ func (p *licensedProvider) discoverEventRegistry(ctx context.Context) ([]Candida
 	}
 	resp, err := p.http.Get(ctx, raw, maxDocumentBytes)
 	if err != nil {
-		return nil, fmt.Errorf("event registry %s: %w", p.feed.ID, err)
+		return nil, fmt.Errorf("event registry %s: %s", p.feed.ID, p.redact(err))
 	}
 	var payload struct {
 		Articles struct {
@@ -143,4 +143,14 @@ func withAPIKey(raw, parameter, key string) (string, error) {
 	q.Set(parameter, key)
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+// redact strips the provider API key from any error text before it
+// can reach a log or caller (D2-P2-21).
+func (p *licensedProvider) redact(err error) string {
+	s := err.Error()
+	if p.apiKey != "" {
+		s = strings.ReplaceAll(s, p.apiKey, "[redacted]")
+	}
+	return boundedError(fmt.Errorf("%s", s))
 }
