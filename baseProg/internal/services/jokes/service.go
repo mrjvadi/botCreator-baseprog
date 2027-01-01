@@ -118,7 +118,7 @@ func New(cfg Config) *Service {
 		log.Printf("jokes: no providers enabled (JOKES_PROVIDERS=%q); the corpus/sync agent will do nothing", strings.Join(cfg.Providers, ","))
 	}
 
-	return &Service{
+	svc := &Service{
 		store: store,
 		agent: &syncAgent{
 			providers:   providers,
@@ -134,6 +134,16 @@ func New(cfg Config) *Service {
 		allowUnsafe:     allowUnsafe,
 		defaultLanguage: cfg.DefaultLanguage,
 	}
+	// Outbox indexes are created in the wiring (NEWS-16 round-2
+	// amendment): relay, pending-payload unique and sent TTL.
+	if svc.agent.box != nil {
+		ictx, icancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := svc.agent.box.EnsureIndexes(ictx); err != nil {
+			log.Printf("jokes: DEGRADED outbox indexes: %v", err)
+		}
+		icancel()
+	}
+	return svc
 }
 
 func (s *Service) Name() string    { return "jokes" }

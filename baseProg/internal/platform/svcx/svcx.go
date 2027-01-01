@@ -106,10 +106,21 @@ func (f *Flight) Do(ctx context.Context, key string, fn func() (any, error)) (an
 	c := &flightCall{done: make(chan struct{})}
 	f.calls[key] = c
 	f.mu.Unlock()
-	c.val, c.err = fn()
-	close(c.done)
+	// A panicking leader must never lock the key or its waiters
+	// (round-2 amendment): the panic becomes an error for the
+	// leader and every waiter, the key is freed first, and a later
+	// call with the same key runs fresh.
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				c.val, c.err = nil, fmt.Errorf("svcx: flight %q panicked: %v", key, r)
+			}
+		}()
+		c.val, c.err = fn()
+	}()
 	f.mu.Lock()
 	delete(f.calls, key)
 	f.mu.Unlock()
+	close(c.done)
 	return c.val, c.err
 }

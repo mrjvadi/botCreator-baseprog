@@ -159,27 +159,6 @@ func validateSymbolRecord(rec SymbolRecord) error {
 	return nil
 }
 
-// validAgentPair is the closed registered service/agent set the
-// panel may control (ADMIN-15 amendment): no free-form agent name
-// reaches the bus.
-func validAgentPair(service, agent string) bool {
-	for _, pair := range TriggerableAgents {
-		if pair.Service == service && pair.Agent == agent {
-			return true
-		}
-	}
-	return false
-}
-
-func validServiceName(service string) bool {
-	for _, s := range AllServices {
-		if s == service {
-			return true
-		}
-	}
-	return false
-}
-
 // validReason is the one reason rule (round 2): a required reason
 // must carry real text; whitespace-only is rejected by direct API
 // calls exactly as by the page.

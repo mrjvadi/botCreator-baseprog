@@ -56,6 +56,9 @@ for rel in ["baseprog-admin/.dockerignore", "baseProg/.dockerignore"]:
 # style local helpers. A helper the regex cannot see is a defect:
 # the helper-name scan below fails on any env* call shape outside
 # the known list.
+# digit-helper probe (ADMIN-21 round-2 amendment): envFoo90 must
+# be seen by the helper scan, never silently skipped.
+expect(re.findall(r'\b(env[A-Za-z0-9]+)\("([A-Z][A-Z0-9_]+)"', 'envFoo90("SOME_FLAG")') == [("envFoo90", "SOME_FLAG")], "env digit helper envFoo90 scanned")
 HELPER = r'(?:os\.Getenv|os\.LookupEnv|getenv|env\.(?:String|Int|Bool|Duration|Float)|envFloat|envNonNegInt|envInt|envBool|envString|envDuration)'
 for mod in ["baseProg", "baseprog-admin"]:
     code = set()
@@ -65,7 +68,7 @@ for mod in ["baseProg", "baseprog-admin"]:
             continue
         text = p.read_text(errors="ignore")
         code |= set(re.findall(HELPER + r'\("([A-Z][A-Z0-9_]+)"', text))
-        for h in re.findall(r'\b(env[A-Za-z]+)\("[A-Z][A-Z0-9_]+"', text):
+        for h in re.findall(r'\b(env[A-Za-z0-9]+)\("[A-Z][A-Z0-9_]+"', text):
             if h not in {"envFloat", "envNonNegInt", "envInt", "envBool", "envString", "envDuration"}:
                 unknown_helpers.add(h)
     for p in (root/mod).glob("docker-compose*.yml"):

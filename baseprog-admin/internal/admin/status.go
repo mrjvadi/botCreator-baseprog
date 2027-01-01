@@ -40,34 +40,11 @@ var probes = []serviceProbe{
 	{"dictionary", "languages"},
 	{"translation", "languages"},
 	{"cdn", "list"},
-	{"chart", "chart"},
 }
 
-// TriggerableAgents lists (service, agent) pairs the admin dashboard
-// offers a "run now" button for — only real background fetch agents,
-// not event-driven subscribers (telegram) or services with none at all
-// (weather, translation). Some names are provider-derived (see e.g.
-// movies/agent.go's Name()) and could drift if a service's provider
-// selection ever changes — this is a best-effort preset list, not the
-// only way to trigger: the dashboard also exposes a free-form
-// service/agent field for anything not listed here.
-var TriggerableAgents = []struct{ Service, Agent string }{
-	{"currency", "tgju-fetcher"},
-	{"currency", "wallex-ws"},
-	{"currency", "tabdeal-ws"},
-	{"currency", "binance-ws"},
-	{"currency", "kraken-ws"},
-	{"currency", "nobitex-ws"},
-	{"currency", "bitpin-fetcher"},
-	{"currency", "symbol-change-notifier"},
-	{"currency", "usdt-peg-adjuster"},
-	{"news", "global-news-fetcher"},
-	{"movies", "tmdb-movies-fetcher"},
-	{"music", "musicbrainz-music-fetcher"},
-	{"jokes", "jokes-fetcher"},
-	{"fortune", "ganjoor-hafez-sync"},
-	{"dictionary", "dictionary-sync"},
-}
+// Agent and service lists come only from the live server
+// registry (ADMIN-15 round-2 amendment): no preset list is shown
+// or accepted when the registry is missing, empty or in error.
 
 // ServiceStatus is one probed service's result.
 type ServiceStatus struct {
@@ -206,9 +183,6 @@ func sanitizeProviderDetail(raw []byte) json.RawMessage {
 
 func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 	subject := "svc.v1." + p.Service + "." + p.Endpoint
-	if p.Service == "chart" {
-		subject = "svc.v1.currency.chart"
-	}
 	start := time.Now()
 	msg, err := c.requestAs(subject, []byte("{}"), "system:panel-probe", "readonly")
 	latency := time.Since(start).Milliseconds()
@@ -248,7 +222,7 @@ func (c *Client) Trigger(operator, role, service, agent string) (AgentAck, error
 // on the other end. There's no separate "disable this provider" NATS
 // subject: currency's tgju/wallex/tabdeal providers each correspond
 // 1:1 to one agent (tgju-fetcher/wallex-ws/tabdeal-ws — see
-// ProviderAgents below), so pausing that agent IS disabling the
+// live registry providers), so pausing that agent IS disabling the
 // provider, live, without inventing a second control mechanism.
 func (c *Client) Pause(operator, role, service, agent, reason string) (AgentAck, error) {
 	return c.publishControl(operator, role, "admin.pause", service, agent, reason)
@@ -262,7 +236,7 @@ func (c *Client) publishControl(operator, role, subject, service, agent, reason 
 		return AgentAck{}, errors.New("bus not connected")
 	}
 	if !c.ValidAgentPair(operator, role, service, agent) {
-		return AgentAck{}, errors.New("unknown agent pair")
+		return AgentAck{}, ErrUnknownAgentPair
 	}
 	payload, err := json.Marshal(map[string]any{
 		"service": service, "agent": agent,
@@ -297,26 +271,67 @@ type Registry struct {
 		Agent   string `json:"agent"`
 		Paused  bool   `json:"paused"`
 	} `json:"agents"`
+	Providers []struct {
+		ID     string `json:"id"`
+		Agent  string `json:"agent"`
+		Paused bool   `json:"paused"`
+	} `json:"providers"`
+	Error string `json:"error,omitempty"`
 }
 
+// Registry reads the live registry and treats an error reply or an
+// empty registry as an explicit error, never a successful empty
+// list (ADMIN-15 round-2 amendment).
 func (c *Client) Registry(operator, role string) (Registry, error) {
 	var reg Registry
 	msg, err := c.requestAs("admin.registry", []byte("{}"), operator, role)
 	if err != nil {
 		return reg, err
 	}
-	if err := json.Unmarshal(msg.Data, &reg); err != nil {
+	if headerError(msg) != "" {
+		return reg, errors.New("live registry unavailable")
+	}
+	return parseRegistry(msg.Data)
+}
+
+// parseRegistry validates one admin.registry reply body: an error
+// field or an empty service list is an explicit error.
+func parseRegistry(data []byte) (Registry, error) {
+	var reg Registry
+	if err := json.Unmarshal(data, &reg); err != nil {
 		return reg, errors.New("invalid registry reply")
+	}
+	if reg.Error != "" {
+		return reg, errors.New("live registry error: " + reg.Error)
+	}
+	if len(reg.Services) == 0 {
+		return reg, errors.New("live registry is empty")
 	}
 	return reg, nil
 }
 
-// ValidAgentPair accepts a preset pair or a pair in the live server
-// registry; a stale page naming an unknown agent is refused.
-func (c *Client) ValidAgentPair(operator, role, service, agent string) bool {
-	if validAgentPair(service, agent) {
-		return true
+// ErrUnknownAgentPair is returned when a control command names a
+// pair absent from the live registry.
+var ErrUnknownAgentPair = errors.New("unknown agent pair")
+
+// ValidService accepts only a service present in the live registry.
+func (c *Client) ValidService(operator, role, service string) bool {
+	reg, err := c.Registry(operator, role)
+	if err != nil {
+		return false
 	}
+	for _, s := range reg.Services {
+		if s.Name == service {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidAgentPair accepts only a pair present in the live server
+// registry; a preset pair without a live registry is refused and a
+// stale page naming an unknown agent is refused.
+func (c *Client) ValidAgentPair(operator, role, service, agent string) bool {
 	reg, err := c.Registry(operator, role)
 	if err != nil {
 		return false
@@ -327,33 +342,6 @@ func (c *Client) ValidAgentPair(operator, role, service, agent string) bool {
 		}
 	}
 	return false
-}
-
-// ProviderAgents maps each currency provider id (as shown in /providers'
-// Detail) to the one agent that fetches it — see the Pause/Resume doc
-// comment above for why this is how "disable a provider" works.
-var ProviderAgents = map[string]string{
-	"tgju":    "tgju-fetcher",
-	"wallex":  "wallex-ws",
-	"tabdeal": "tabdeal-ws",
-	"binance": "binance-ws",
-	"kraken":  "kraken-ws",
-	"nobitex": "nobitex-ws",
-	"bitpin":  "bitpin-fetcher",
-}
-
-// AllServices is every real service in the platform (see
-// internal/platform/config/services.go's ServicesConfig) — the dashboard
-// uses this for its per-service settings page, which every service has
-// (even weather/translation/telegram, which have no probe or agents).
-var AllServices = []string{
-	"currency", "news", "movies", "music", "weather",
-	"jokes", "fortune", "dictionary", "translation", "telegram",
-	// cdn and chart have downstream config snapshots and are in
-	// the panel list (round 2); nil has no config snapshot and
-	// the page states that gap explicitly. Full management
-	// coverage of cdn/chart/telegram/nil stays wave 2.
-	"cdn", "chart",
 }
 
 // GetConfig fetches one service's read-only settings snapshot from

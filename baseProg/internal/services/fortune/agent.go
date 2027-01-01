@@ -51,8 +51,11 @@ func (a *syncAgent) Run(ctx context.Context) error {
 	// the whole divan can take most of a 5-minute budget, leaving the
 	// Mongo upsert loop with ~0ms and failing every write with "context
 	// deadline exceeded" even though the fetch itself fully succeeded.
+	// A poison relay never blocks the fetch cycle (NEWS-16
+	// round-2 amendment): log it and fetch fresh data; only an
+	// unacked Enqueue of the new event keeps the cursor back.
 	if err := a.relayPending(ctx); err != nil {
-		return err
+		log.Printf("fortune: outbox relay: %v", err)
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
 	items, err := a.client.FetchAll(fetchCtx)

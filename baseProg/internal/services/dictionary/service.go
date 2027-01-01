@@ -113,6 +113,12 @@ func New(cfg Config) *Service {
 		languages: languages, publish: cfg.Publish, timeout: cfg.Timeout,
 	}
 
+	if svc.degraded {
+		// Degraded is behaviour, not only a log line
+		// (DICTIONARY-15 round-2 amendment): no sync agent is
+		// built and lookup/search/related are unavailable.
+		return svc
+	}
 	syncLanguages := filterLanguages(cfg.SyncLanguages, languages)
 	svc.agent = &syncAgent{
 		words: cfg.SyncWords, languages: syncLanguages, providers: providers, store: store,
@@ -120,6 +126,15 @@ func New(cfg Config) *Service {
 		timeout:  cfg.CycleTimeout,
 		publish:  cfg.Publish,
 		box:      outbox.New(cfg.Mongo, "dictionary", cfg.Publish),
+	}
+	// Outbox indexes are created in the wiring (NEWS-16 round-2
+	// amendment): relay, pending-payload unique and sent TTL.
+	if svc.agent.box != nil {
+		ictx, icancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := svc.agent.box.EnsureIndexes(ictx); err != nil {
+			log.Printf("dictionary: DEGRADED outbox indexes: %v", err)
+		}
+		icancel()
 	}
 	return svc
 }
@@ -137,7 +152,7 @@ func filterLanguages(codes []string, allowed map[string]string) []string {
 func (s *Service) Name() string    { return "dictionary" }
 func (s *Service) Version() string { return "v1" }
 func (s *Service) Agents() []core.Agent {
-	if s.agent == nil {
+	if s.degraded || s.agent == nil {
 		return nil
 	}
 	return []core.Agent{s.agent}
@@ -147,7 +162,7 @@ func (s *Service) unavailable(_ context.Context, _ []byte) ([]byte, error) {
 }
 
 func (s *Service) Endpoints() []core.Endpoint {
-	if s.store == nil {
+	if s.degraded || s.store == nil {
 		return []core.Endpoint{
 			{Name: "lookup", Handler: s.unavailable},
 			{Name: "search", Handler: s.unavailable},
@@ -402,7 +417,7 @@ func (s *Service) related(ctx context.Context, req []byte) ([]byte, error) {
 	cacheKey := lookupCacheKey(owner, keyID, "related", wordKey, language, providerFilter)
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
-			if out, ok := sanitizeCachedRelated(cached); ok {
+			if out, ok := sanitizeCachedRelated(cached, language); ok {
 				return out, nil
 			}
 		}
@@ -439,7 +454,7 @@ func sanitizeCachedLookup(cached []byte) ([]byte, bool) {
 	for i := range payload.Entries {
 		payload.Entries[i] = sanitizeEntry(payload.Entries[i])
 	}
-	out, err := json.Marshal(map[string]any{"word": payload.Word, "language": payload.Language, "count": len(payload.Entries), "entries": payload.Entries})
+	out, err := json.Marshal(map[string]any{"word": sanitizePlainText(payload.Word), "language": strings.ToLower(strings.TrimSpace(payload.Language)), "count": len(payload.Entries), "entries": payload.Entries})
 	if err != nil {
 		return nil, false
 	}
@@ -503,7 +518,7 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	cacheKey := lookupCacheKey(owner, keyID, "search", strings.ToLower(query), strconv.Itoa(limit), strconv.Itoa(skip))
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
-			if out, ok := sanitizeCachedSearch(cached); ok {
+			if out, ok := sanitizeCachedSearch(cached, limit, skip); ok {
 				return out, nil
 			}
 		}
@@ -544,7 +559,11 @@ func sortLanguageInfo(out []languageInfo) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
 }
 
-func sanitizeCachedRelated(cached []byte) ([]byte, bool) {
+// sanitizeCachedRelated re-validates a cached related payload
+// against the request that asked for it: a poisoned cache entry
+// whose language differs from the validated request language is
+// rejected whole, never echoed (DICTIONARY-06 round-2 amendment).
+func sanitizeCachedRelated(cached []byte, language string) ([]byte, bool) {
 	var payload struct {
 		Word     string   `json:"word"`
 		Language string   `json:"language"`
@@ -553,12 +572,18 @@ func sanitizeCachedRelated(cached []byte) ([]byte, bool) {
 	if err := json.Unmarshal(cached, &payload); err != nil || payload.Related == nil {
 		return nil, false
 	}
+	if strings.ToLower(strings.TrimSpace(payload.Language)) != language {
+		return nil, false
+	}
 	related := sanitizeList(payload.Related, maxRelated)
-	out, err := json.Marshal(map[string]any{"word": sanitizePlainText(payload.Word), "language": payload.Language, "related": related})
+	out, err := json.Marshal(map[string]any{"word": sanitizePlainText(payload.Word), "language": language, "related": related})
 	return out, err == nil
 }
 
-func sanitizeCachedSearch(cached []byte) ([]byte, bool) {
+// sanitizeCachedSearch re-validates limit/skip against the
+// validated request values: a negative or over-cap limit/skip in
+// a poisoned cache is rejected, never echoed.
+func sanitizeCachedSearch(cached []byte, limit, skip int) ([]byte, bool) {
 	var payload struct {
 		Query string   `json:"query"`
 		Limit int      `json:"limit"`
@@ -568,7 +593,12 @@ func sanitizeCachedSearch(cached []byte) ([]byte, bool) {
 	if err := json.Unmarshal(cached, &payload); err != nil || payload.Words == nil {
 		return nil, false
 	}
+	if payload.Limit != limit || payload.Skip != skip ||
+		payload.Limit < 0 || payload.Limit > maxSearchHits ||
+		payload.Skip < 0 || payload.Skip > 10000 {
+		return nil, false
+	}
 	words := sanitizeList(payload.Words, maxSearchHits)
-	out, err := json.Marshal(map[string]any{"query": sanitizePlainText(payload.Query), "count": len(words), "limit": payload.Limit, "skip": payload.Skip, "words": words})
+	out, err := json.Marshal(map[string]any{"query": sanitizePlainText(payload.Query), "count": len(words), "limit": limit, "skip": skip, "words": words})
 	return out, err == nil
 }

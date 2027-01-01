@@ -40,8 +40,11 @@ func (a *fetchAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	// A poison relay never blocks the fetch cycle (NEWS-16
+	// round-2 amendment): log it and fetch fresh data; only an
+	// unacked Enqueue of the new event keeps the cursor back.
 	if err := a.relayPending(ctx); err != nil {
-		return err
+		log.Printf("news: outbox relay: %v", err)
 	}
 	articles, err := a.client.FetchAll(ctx)
 	if err != nil {

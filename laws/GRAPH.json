@@ -985,7 +985,7 @@
       "title": "فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا",
       "title_fa": "فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا",
       "title_en": "",
-      "keywords": "فهرست سخت‌کد، پیش‌تنظیم، رانش | hardcoded preset lists",
+      "keywords": "فهرست سخت‌کد، پیش‌تنظیم، رانش، رجیستری زنده پنل، رجیستری زنده، allowlist ایجنت زنده | hardcoded preset lists, live registry panel, live registry allowlist, agent registry",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -1955,7 +1955,7 @@
       "title": "ذخیره اتمیک و تشخیص تغییر",
       "title_fa": "ذخیره اتمیک و تشخیص تغییر",
       "title_en": "",
-      "keywords": "ذخیره، تشخیص تغییر | atomic upsert, change detection, indexes",
+      "keywords": "ذخیره، تشخیص تغییر، outbox رویداد، outbox رویداد تکراری، حذف‌تنها، relay مسموم، dead-letter | atomic upsert, change detection, indexes, durable outbox event, duplicate payload event, poison relay, dead letter",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -3814,7 +3814,7 @@
       "title_fa": "pack-board",
       "title_en": "pack-board",
       "keywords": "",
-      "source": "skills/pack-board/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-court",
@@ -3823,7 +3823,7 @@
       "title_fa": "pack-court",
       "title_en": "pack-court",
       "keywords": "",
-      "source": "skills/pack-court/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-database-security",
@@ -3832,7 +3832,7 @@
       "title_fa": "pack-database-security",
       "title_en": "pack-database-security",
       "keywords": "",
-      "source": "skills/pack-database-security/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-graph",
@@ -3841,7 +3841,7 @@
       "title_fa": "pack-graph",
       "title_en": "pack-graph",
       "keywords": "",
-      "source": "skills/pack-graph/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-inspector",
@@ -3850,7 +3850,7 @@
       "title_fa": "pack-inspector",
       "title_en": "pack-inspector",
       "keywords": "",
-      "source": "skills/pack-inspector/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-models",
@@ -3859,7 +3859,7 @@
       "title_fa": "pack-models",
       "title_en": "pack-models",
       "keywords": "",
-      "source": "skills/pack-models/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-panel-uiux",
@@ -3868,7 +3868,7 @@
       "title_fa": "pack-panel-uiux",
       "title_en": "pack-panel-uiux",
       "keywords": "",
-      "source": "skills/pack-panel-uiux/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-project-onboarding",
@@ -3877,7 +3877,7 @@
       "title_fa": "pack-project-onboarding",
       "title_en": "pack-project-onboarding",
       "keywords": "",
-      "source": "skills/pack-project-onboarding/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-rules",
@@ -3886,7 +3886,7 @@
       "title_fa": "pack-rules",
       "title_en": "pack-rules",
       "keywords": "",
-      "source": "skills/pack-rules/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-secretaries",
@@ -3895,7 +3895,7 @@
       "title_fa": "pack-secretaries",
       "title_en": "pack-secretaries",
       "keywords": "",
-      "source": "skills/pack-secretaries/SKILL.md"
+      "source": "SKILL.md"
     },
     {
       "id": "pack-specialists",
@@ -3904,7 +3904,7 @@
       "title_fa": "pack-specialists",
       "title_en": "pack-specialists",
       "keywords": "",
-      "source": "skills/pack-specialists/SKILL.md"
+      "source": "SKILL.md"
     }
   ],
   "edges": [

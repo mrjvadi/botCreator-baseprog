@@ -244,6 +244,7 @@
   .pill { font-family: var(--mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 9px; border-radius: var(--r-pill); direction: ltr; display: inline-block; }
   .pill.up, .pill.on { background: var(--good-soft); color: var(--good); }
   .pill.down, .pill.off { background: var(--bad-soft); color: var(--bad); }
+  .pill.degraded { background: var(--warn-soft, rgba(245,158,11,.14)); color: var(--warn, #f59e0b); }
   .svc-meta { font-family: var(--mono); font-size: 11.5px; color: var(--ink-soft); direction: ltr; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .spark path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -857,7 +858,7 @@
   }
 
   // ================= dashboard page =================
-  function pill(up, state) { const st = state || (up ? 'up' : 'down'); return `<span class="pill ${st === 'up' ? 'up' : 'down'}">${escapeHtml(st)}</span>`; }
+  function pill(up, state) { const st = state || (up ? 'up' : 'down'); const cls = st === 'up' ? 'up' : (st === 'degraded' ? 'degraded' : 'down'); return `<span class="pill ${cls}">${escapeHtml(st)}</span>`; }
 
   function sparkline(samples) {
     if (!samples || samples.length < 2) return '';
@@ -878,11 +879,12 @@
     try {
       const data = await loadStatusAndHistory();
       const probed = new Set(data.services.map(s => s.service));
+      const registryServices = ((data.registry && data.registry.services) || []).map(s => s.name);
       svcEl.innerHTML = data.services.map(s => `
         <div class="svc-card" tabindex="0" role="button" aria-label="${escapeHtml(s.service)}" data-jump="${escapeHtml(s.service)}">
           <div class="svc-top"><span class="svc-name">${escapeHtml(s.service)}</span>${pill(s.up, s.state)}</div>
           <div class="svc-meta"><span>${escapeHtml(s.up ? s.latency_ms + ' ms' : (s.error || 'unreachable'))}</span>${sparkline(historyByService[s.service])}</div>
-        </div>`).join('') + (data.all_services || []).filter(s => !probed.has(s)).map(s => `
+        </div>`).join('') + registryServices.filter(s => !probed.has(s)).map(s => `
         <div class="svc-card" tabindex="0" role="button" aria-label="${escapeHtml(s)}" data-jump="${escapeHtml(s)}">
           <div class="svc-top"><span class="svc-name">${escapeHtml(s)}</span></div>
           <div class="svc-meta"><span>بدونِ probe — تنظیمات در دسترسه</span></div>
@@ -899,8 +901,8 @@
 
   // ================= services page =================
   let selectedService = 'currency';
-  // Agents come from the server registry list in /api/status
-  // (triggerable_agents), never a second hard-coded page list.
+  // Agents, services and providers come only from the live server
+  // registry in /api/status, never a hard-coded page list.
 
   function renderTabs(allServices) {
     $('svcTabs').innerHTML = allServices.map(s =>
@@ -1146,14 +1148,14 @@
   async function loadServiceDetail(force) {
     try {
       if (force || !lastStatus) await loadStatusAndHistory();
-      const regServices = ((lastStatus.registry && lastStatus.registry.services) || []).map(x => x.name);
-      const all = regServices.length ? [...new Set([...regServices, ...(lastStatus.all_services || [])])] : (lastStatus.all_services || []);
+      const all = ((lastStatus.registry && lastStatus.registry.services) || []).map(x => x.name);
+      if (all.length && !all.includes(selectedService)) selectedService = all[0];
       renderTabs(all);
 
       const svc = lastStatus.services.find(s => s.service === selectedService);
       $('detailName').textContent = selectedService;
       if (svc) {
-        $('detailPill').outerHTML = `<span class="pill ${svc.up ? 'up' : 'down'}" id="detailPill">${escapeHtml(svc.state || (svc.up ? 'up' : 'down'))}</span>`;
+        $('detailPill').outerHTML = `<span class="pill ${svc.state === 'degraded' ? 'degraded' : (svc.up ? 'up' : 'down')}" id="detailPill">${escapeHtml(svc.state || (svc.up ? 'up' : 'down'))}</span>`;
         $('detailMeta').textContent = svc.up ? `latency ${svc.latency_ms}ms` : (svc.error || 'unreachable');
       } else {
         $('detailPill').outerHTML = `<span class="pill" id="detailPill"></span>`;
@@ -1161,15 +1163,15 @@
       }
 
       const provBlock = $('detailProvidersBlock');
-      if (svc && svc.detail && svc.detail.providers) {
+      const regProviders = (lastStatus.registry && lastStatus.registry.providers) || [];
+      if (selectedService === 'currency' && regProviders.length) {
         provBlock.hidden = false;
-        const providerAgents = lastStatus.provider_agents || {};
-        $('detailProviders').innerHTML = svc.detail.providers.map(p => {
-          const agent = providerAgents[p.id];
-          const toggle = agent
-            ? `<button data-control="pause" data-service="currency" data-agent="${escapeHtml(agent)}">توقف</button><button data-control="resume" data-service="currency" data-agent="${escapeHtml(agent)}">ازسرگیری</button>`
-            : '';
-          return `<span class="prov-chip ${escapeHtml(p.status)}"><span class="dot"></span>${escapeHtml(p.id)} · ${escapeHtml(p.status)}${toggle}</span>`;
+        const statusByID = {};
+        if (svc && svc.detail && svc.detail.providers) svc.detail.providers.forEach(p => { statusByID[p.id] = p.status; });
+        $('detailProviders').innerHTML = regProviders.map(p => {
+          const status = statusByID[p.id] || (p.paused ? 'paused' : 'running');
+          const toggle = `<button data-control="pause" data-service="currency" data-agent="${escapeHtml(p.agent)}">توقف</button><button data-control="resume" data-service="currency" data-agent="${escapeHtml(p.agent)}">ازسرگیری</button>`;
+          return `<span class="prov-chip ${escapeHtml(status)}"><span class="dot"></span>${escapeHtml(p.id)} · ${escapeHtml(status)}${toggle}</span>`;
         }).join('');
       } else {
         provBlock.hidden = true;
@@ -1182,11 +1184,8 @@
         loadSymbolsTable();
       }
 
-      const regAgents = ((lastStatus.registry && lastStatus.registry.agents) || [])
+      const agents = ((lastStatus.registry && lastStatus.registry.agents) || [])
         .filter(p => p.service === selectedService);
-      const agents = regAgents.length ? regAgents
-        : (lastStatus.triggerable_agents || []).filter(p => (p.Service || p.service) === selectedService)
-            .map(p => ({ agent: p.Agent || p.agent, paused: false }));
       $('detailAgents').innerHTML = agents.length ? agents.map(entry => { const a = entry.agent; return `
         <div class="agent-row">
           <span class="agent-name">${escapeHtml(a)} ${entry.paused ? '<span class="pill off">paused</span>' : '<span class="pill on">running</span>'}</span>
@@ -1343,25 +1342,115 @@
     };
   }
 })();
-  // fa/en shell language switch (F2-P1-15): nav and page titles in
-  // both languages; service names and data stay as-is.
-  const i18n = {
-    fa: { dashboard: 'نمای‌کلی', services: 'سرویس‌ها', keys: 'کلیدهای API', events: 'رویدادها', dir: 'rtl', lang: 'fa', toggle: 'EN' },
-    en: { dashboard: 'Overview', services: 'Services', keys: 'API keys', events: 'Events', dir: 'ltr', lang: 'en', toggle: 'FA' },
+  // fa/en language switch (ADMIN-17 round-2 amendment): the whole
+  // panel surface translates — navigation, page titles, section
+  // headings, buttons, labels, placeholders, aria labels and
+  // dynamically rendered text/toasts — not only navigation.
+  // Service names and data stay as-is. A MutationObserver keeps
+  // later renders (poll, toasts, tables) in the chosen language.
+  const faToEn = {
+    'نمای‌کلی': 'Overview', 'سرویس‌ها': 'Services', 'کلیدهای API': 'API keys', 'رویدادها': 'Events',
+    'نمای‌کلیِ سرویس‌ها': 'Services overview', 'وضعیتِ لحظه‌ایِ همه‌ی سرویس‌ها': 'Live status of every service',
+    'وضعیت، providerها، کنترلِ agent و تنظیماتِ هر سرویس': 'Status, providers, agent control and settings per service',
+    'مدیریتِ کلیدهای گیت‌ویِ مشتری': 'Customer gateway key management',
+    'جریانِ رویدادها': 'Event stream', 'رویدادهای زنده روی NATS': 'Live events on NATS',
+    'پنل عملیات baseProg': 'baseProg operations panel',
+    'برای دسترسی، کلید عملیاتی ادمین (ADMIN_API_KEYS) را وارد کنید.': 'Enter the admin operator key (ADMIN_API_KEYS) to access the panel.',
+    'کلید اپراتور': 'Operator key', 'کلید امنیتی خود را بنویسید': 'Type your security key',
+    'ورود به پنل': 'Sign in', 'خروج': 'Sign out', 'تازه‌سازی': 'Refresh', 'منو': 'Menu',
+    'در حال اتصال…': 'Connecting…', 'متصل': 'Connected', 'قطع — تلاش مجدد…': 'Disconnected — retrying…',
+    'سلامتِ Providerها': 'Provider health', 'کاتالوگِ نمادها': 'Symbol catalog',
+    'جستجوی نماد': 'Search symbol', 'جستجو (id، یا برچسب به هر زبانی)…': 'Search (id, or label in any language)…',
+    '+ نمادِ جدید': '+ New symbol', 'نمادِ جدید': 'New symbol', 'بستن': 'Close',
+    'برچسبِ فارسی': 'Persian label', 'ویرایش': 'Edit', 'چیزی پیدا نشد': 'Nothing found',
+    'ذخیره': 'Save', 'حذفِ این نماد': 'Delete this symbol',
+    'دلیل این تغییر (اجباری)': 'Reason for this change (required)',
+    'دلیل حذف (اجباری)': 'Deletion reason (required)',
+    'کنترلِ Agentها': 'Agent control', 'اجرا': 'Run', 'توقف': 'Pause', 'ازسرگیری': 'Resume',
+    'فقط agentهای ثبت‌شده بالا قابل کنترل‌اند؛ نام آزاد پذیرفته نمی‌شود.': 'Only the registered agents above can be controlled; free-form names are refused.',
+    'این سرویس agentِ زمان‌بندی‌شده نداره.': 'This service has no scheduled agent.',
+    'تنظیمات': 'Settings', 'بدونِ probe — تنظیمات در دسترسه': 'No probe — settings available',
+    'بدونِ NATS endpoint برای probe (فقط subscriber یا بدونِ endpoint سبک)': 'No NATS endpoint to probe (subscriber only or no light endpoint)',
+    'مالک': 'Owner', 'مالک (owner)': 'Owner', 'ساختِ کلید': 'Create key',
+    'کلید قدیمی': 'Legacy key', 'کلیدِ قدیمی': 'Legacy key',
+    'مهاجرتِ کلید قدیمی': 'Migrate legacy key', 'بستنِ مسیر قدیمی': 'Close legacy path',
+    'مهلت کارکرد کلید قدیمی (روز)': 'Legacy key grace period (days)',
+    'هنوز هیچ کلیدی ساخته نشده': 'No keys created yet',
+    'کلید (ماسک)': 'Key (masked)', 'پلن/سهمیه': 'Plan/quota', 'وضعیت': 'Status',
+    'ساخته‌شده': 'Created', 'آخرین استفاده': 'Last used', 'عملیات': 'Actions',
+    'چرخش': 'Rotate', 'لغو': 'Revoke', 'کپی': 'Copy', 'ذخیره کردم، ببند': 'Saved, close',
+    'منتظرِ رویدادها…': 'Waiting for events…',
+    'تایید': 'Confirm', 'تایید و انجام': 'Confirm and apply', 'انصراف': 'Cancel',
+    'دلیل (اجباری)': 'Reason (required)', 'دلیل اجباری است': 'Reason is required',
+    'توقف agent': 'Pause agent', 'ذخیره نماد': 'Save symbol', 'حذف نماد': 'Delete symbol',
+    'لغو کلید': 'Revoke key', 'چرخش کلید': 'Rotate key', 'بستن مسیر قدیمی': 'Close legacy path',
+    'کلید نامعتبره': 'Invalid key', 'اتصال برقرار نشد': 'Connection failed',
+    'نشست تمام شده، دوباره وارد شوید': 'Session expired, sign in again',
+    'تلاش ناموفق زیاد بوده؛ کمی بعد دوباره امتحان کنید': 'Too many failed attempts; try again later',
+    'حداقل یک source لازمه': 'At least one source is required',
+    'حداقل یک زبان/برچسب لازمه': 'At least one language/label is required',
+    'دلیل تغییر اجباری است': 'Change reason is required',
+    'دلیل حذف اجباری است': 'Deletion reason is required',
+    'حذف شد': 'deleted', 'به‌روزرسانی شد — همین الان فعاله': 'updated — live now',
+    'ساخته شد — همین الان فعاله': 'created — live now',
+    'مسیر قدیمی بسته است؛ فقط کلیدهای نسخه 2 کار می‌کنند.': 'Legacy path is closed; only version 2 keys work.',
+    'برچسب‌ها (بر اساسِ زبان)': 'Labels (by language)',
+    'برچسب‌ها، با کاما جدا کنید': 'Labels, comma separated', '+ زبان': '+ Language',
+    'زبان': 'Language', 'زبان (fa)': 'Language (fa)',
   };
+  const faPrefixes = [
+    ['خطا: ', 'Error: '], ['خطای سرور: ', 'Server error: '],
+    ['کلید ساخته شد: ', 'Key created: '], ['لغو شد: ', 'Revoked: '],
+    ['چرخید: ', 'Rotated: '], ['مهاجرت شد: ', 'Migrated: '],
+    ['مسیر قدیمی بسته شد؛ رکورد بسته‌شده: ', 'Legacy path closed; closed record: '],
+  ];
+  const enToFa = {};
+  Object.entries(faToEn).forEach(([fa, en]) => { enToFa[en] = fa; });
   let uiLang = 'fa';
+  function translateText(s) {
+    if (!s) return s;
+    const dict = uiLang === 'en' ? faToEn : enToFa;
+    const trimmed = s.trim();
+    if (dict[trimmed]) return s.replace(trimmed, dict[trimmed]);
+    let out = s;
+    for (const [fa, en] of faPrefixes) {
+      out = uiLang === 'en' ? out.split(fa).join(en) : out.split(en).join(fa);
+    }
+    for (const key of Object.keys(dict).sort((a, b) => b.length - a.length)) {
+      if (key.length >= 4 && out.includes(key)) out = out.split(key).join(dict[key]);
+    }
+    return out;
+  }
+  function translateTree(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(n => { const v = translateText(n.textContent); if (v !== n.textContent) n.textContent = v; });
+    root.querySelectorAll && root.querySelectorAll('[placeholder],[aria-label],[title]').forEach(el => {
+      ['placeholder', 'aria-label', 'title'].forEach(attr => {
+        const v = el.getAttribute(attr);
+        if (v) el.setAttribute(attr, translateText(v));
+      });
+    });
+  }
+  const i18nObserver = new MutationObserver(muts => {
+    if (uiLang !== 'en') return;
+    i18nObserver.disconnect();
+    muts.forEach(m => m.addedNodes.forEach(n => {
+      if (n.nodeType === 1) translateTree(n);
+      else if (n.nodeType === 3) n.textContent = translateText(n.textContent);
+    }));
+    i18nObserver.observe(document.body, { childList: true, subtree: true });
+  });
   const langBtn = document.getElementById('langToggle');
   if (langBtn) langBtn.onclick = () => {
     uiLang = uiLang === 'fa' ? 'en' : 'fa';
-    const t = i18n[uiLang];
-    document.documentElement.lang = t.lang;
-    document.documentElement.dir = t.dir;
-    langBtn.textContent = t.toggle;
-    document.querySelectorAll('.nav-item').forEach(el => {
-      const label = t[el.dataset.page];
-      if (label) el.childNodes.forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) n.textContent = ' ' + label + ' '; });
-    });
-    $('pageTitle').textContent = t[currentPage] || $('pageTitle').textContent;
+    document.documentElement.lang = uiLang;
+    document.documentElement.dir = uiLang === 'fa' ? 'rtl' : 'ltr';
+    langBtn.textContent = uiLang === 'fa' ? 'EN' : 'FA';
+    translateTree(document.body);
+    i18nObserver.disconnect();
+    if (uiLang === 'en') i18nObserver.observe(document.body, { childList: true, subtree: true });
   };
 </script>
 </body>

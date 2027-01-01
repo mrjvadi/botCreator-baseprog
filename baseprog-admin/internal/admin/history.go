@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"sort"
 	"sync"
 	"time"
 )
@@ -21,6 +22,15 @@ type Sample struct {
 // operator to see a recent trend without the buffer growing unbounded.
 const maxSamples = 200
 
+// maxHistoryServices caps distinct service keys loaded from the
+// history file (ADMIN-05 round-2 amendment): a poisoned or stale
+// file with hundreds of keys never grows memory unbounded.
+const maxHistoryServices = 64
+
+// historyPersistWindow coalesces file writes: recording a sample
+// does not rewrite the whole file every time.
+const historyPersistWindow = 5 * time.Second
+
 // History accumulates status samples in memory, independent of whether
 // any dashboard tab is open — Run (below) polls on its own schedule, so
 // history exists even if nobody's watching. In-memory, not Redis: this
@@ -30,9 +40,13 @@ const maxSamples = 200
 // matters here (there's exactly one admin binary, unlike the
 // multi-replica-aware services it monitors).
 type History struct {
-	mu      sync.Mutex
-	samples map[string][]Sample
-	file    string // ADMIN_HISTORY_FILE; empty = in-memory only, stated in the page
+	mu        sync.Mutex
+	samples   map[string][]Sample
+	file      string // ADMIN_HISTORY_FILE; empty = in-memory only, stated in the page
+	persisted bool   // true only after a write actually succeeded
+	dirty     bool
+	lastWrite time.Time
+	timer     *time.Timer
 }
 
 func NewHistory() *History {
@@ -41,11 +55,30 @@ func NewHistory() *History {
 		if data, err := os.ReadFile(h.file); err == nil {
 			var saved map[string][]Sample
 			if json.Unmarshal(data, &saved) == nil {
+				type entry struct {
+					svc    string
+					buf    []Sample
+					latest time.Time
+				}
+				entries := make([]entry, 0, len(saved))
 				for svc, buf := range saved {
 					if len(buf) > maxSamples {
 						buf = buf[len(buf)-maxSamples:]
 					}
-					h.samples[svc] = buf
+					var latest time.Time
+					if len(buf) > 0 {
+						latest = buf[len(buf)-1].Time
+					}
+					entries = append(entries, entry{svc, buf, latest})
+				}
+				sort.Slice(entries, func(i, j int) bool {
+					return entries[i].latest.After(entries[j].latest)
+				})
+				if len(entries) > maxHistoryServices {
+					entries = entries[:maxHistoryServices]
+				}
+				for _, e := range entries {
+					h.samples[e.svc] = e.buf
 				}
 			}
 		}
@@ -53,36 +86,76 @@ func NewHistory() *History {
 	return h
 }
 
-// Persisted reports whether history survives a panel restart.
-func (h *History) Persisted() bool { return h.file != "" }
+// Persisted reports whether history actually survives a panel
+// restart: true only after a write succeeded, never merely
+// because ADMIN_HISTORY_FILE is set.
+func (h *History) Persisted() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.persisted
+}
 
 func (h *History) persistLocked() {
 	if h.file == "" {
+		h.persisted = false
 		return
 	}
 	data, err := json.Marshal(h.samples)
 	if err != nil {
+		h.persisted = false
 		return
 	}
 	tmp := h.file + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		log.Printf("admin: history persist failed: %v", err)
+		h.persisted = false
 		return
 	}
 	if err := os.Rename(tmp, h.file); err != nil {
 		log.Printf("admin: history persist rename failed: %v", err)
+		h.persisted = false
+		return
+	}
+	h.persisted = true
+	h.dirty = false
+	h.lastWrite = time.Now()
+}
+
+// persistCoalescedLocked writes now when the window has elapsed,
+// otherwise schedules one flush for the whole burst.
+func (h *History) persistCoalescedLocked() {
+	if h.file == "" {
+		return
+	}
+	if h.lastWrite.IsZero() || time.Since(h.lastWrite) >= historyPersistWindow {
+		h.persistLocked()
+		return
+	}
+	h.dirty = true
+	if h.timer == nil {
+		h.timer = time.AfterFunc(historyPersistWindow, func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.timer = nil
+			if h.dirty {
+				h.persistLocked()
+			}
+		})
 	}
 }
 
 func (h *History) record(service string, s Sample) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, exists := h.samples[service]; !exists && len(h.samples) >= maxHistoryServices {
+		return
+	}
 	buf := append(h.samples[service], s)
 	if len(buf) > maxSamples {
 		buf = buf[len(buf)-maxSamples:]
 	}
 	h.samples[service] = buf
-	h.persistLocked()
+	h.persistCoalescedLocked()
 }
 
 // Snapshot returns a copy of every service's accumulated samples — safe

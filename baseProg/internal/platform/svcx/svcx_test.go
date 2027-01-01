@@ -49,3 +49,42 @@ func TestWave2FlightSingleflight(t *testing.T) {
 		t.Fatalf("singleflight ran %d times, want 1", calls.Load())
 	}
 }
+
+// Checkpoint 96 probe: a panicking leader frees the key and every
+// waiter; a later call with the same key runs fresh.
+func TestRound2FlightPanicFreesWaiters(t *testing.T) {
+	var f Flight
+	started := make(chan struct{})
+	release := make(chan struct{})
+	leaderDone := make(chan error, 1)
+	go func() {
+		_, err := f.Do(context.Background(), "k", func() (any, error) {
+			close(started)
+			<-release
+			panic("boom")
+		})
+		leaderDone <- err
+	}()
+	<-started
+	waiterDone := make(chan error, 1)
+	go func() {
+		_, err := f.Do(context.Background(), "k", func() (any, error) { return 1, nil })
+		waiterDone <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	for name, ch := range map[string]chan error{"leader": leaderDone, "waiter": waiterDone} {
+		select {
+		case err := <-ch:
+			if err == nil {
+				t.Fatalf("%s got nil error from panicking leader", name)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s locked by panicking leader", name)
+		}
+	}
+	val, err := f.Do(context.Background(), "k", func() (any, error) { return 7, nil })
+	if err != nil || val.(int) != 7 {
+		t.Fatalf("fresh call after panic: %v %v", val, err)
+	}
+}

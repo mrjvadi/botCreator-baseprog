@@ -89,6 +89,15 @@ func New(cfg Config) *Service {
 		overlap:  cfg.DateOverlap,
 		publish:  cfg.Publish, box: outbox.New(cfg.Mongo, "music", cfg.Publish),
 	}
+	// Outbox indexes are created in the wiring (NEWS-16 round-2
+	// amendment): relay, pending-payload unique and sent TTL.
+	if service.agent.box != nil {
+		ictx, icancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := service.agent.box.EnsureIndexes(ictx); err != nil {
+			log.Printf("music: DEGRADED outbox indexes: %v", err)
+		}
+		icancel()
+	}
 	return service
 }
 

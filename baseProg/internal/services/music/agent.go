@@ -36,8 +36,11 @@ func (a *musicAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	// A poison relay never blocks the fetch cycle (NEWS-16
+	// round-2 amendment): log it and fetch fresh data; only an
+	// unacked Enqueue of the new event keeps the cursor back.
 	if err := a.relayPending(ctx); err != nil {
-		return err
+		log.Printf("music: outbox relay: %v", err)
 	}
 
 	now := time.Now

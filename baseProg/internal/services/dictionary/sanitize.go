@@ -187,15 +187,36 @@ func sanitizeEntry(e Entry) Entry {
 }
 
 // sanitizeAttribution keeps attribution as plain text and drops any
-// URL that is not https on a known dictionary host.
+// URL-like token that is not https on a known dictionary host,
+// including scheme-relative //host/path and javascript:/data:
+// forms without :// (DICTIONARY-06 round-2 amendment).
 func sanitizeAttribution(raw string) string {
 	clean := sanitizePlainText(raw)
 	fields := strings.Fields(clean)
 	for i, f := range fields {
-		trimmed := strings.Trim(f, "(),.;")
-		if strings.Contains(trimmed, "://") && validProviderURL(trimmed) == "" {
+		trimmed := strings.Trim(f, "(),.;<>\"'[]{}")
+		if urlLikeToken(trimmed) && validProviderURL(trimmed) == "" {
 			fields[i] = strings.Replace(f, trimmed, "", 1)
 		}
 	}
 	return strings.Join(strings.Fields(strings.Join(fields, " ")), " ")
+}
+
+func urlLikeToken(s string) bool {
+	if strings.Contains(s, "://") || strings.HasPrefix(s, "//") {
+		return true
+	}
+	// scheme: form (javascript:alert(1), data:text/html, http:...)
+	colon := strings.Index(s, ":")
+	if colon <= 0 {
+		return false
+	}
+	for i, r := range s[:colon] {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			i > 0 && (r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.')
+		if !ok {
+			return false
+		}
+	}
+	return true
 }

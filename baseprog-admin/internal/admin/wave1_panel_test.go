@@ -72,14 +72,18 @@ func TestValidateSymbolRecordServerSide(t *testing.T) {
 }
 
 func TestAgentAllowlistAndServiceAllowlist(t *testing.T) {
-	if !validAgentPair("currency", "tgju-fetcher") {
-		t.Fatal("registered agent pair rejected")
+	// Live registry only (ADMIN-15 round-2 amendment): without a
+	// live registry every pair and service is refused, preset or not.
+	client := &Client{}
+	if client.ValidAgentPair("op", "admin", "currency", "tgju-fetcher") {
+		t.Fatal("preset agent pair accepted without live registry")
 	}
-	if validAgentPair("currency", "rm-rf") || validAgentPair("evil", "tgju-fetcher") {
+	if client.ValidAgentPair("op", "admin", "currency", "rm-rf") ||
+		client.ValidAgentPair("op", "admin", "evil", "tgju-fetcher") {
 		t.Fatal("unregistered agent pair accepted")
 	}
-	if validServiceName("evil") || !validServiceName("currency") {
-		t.Fatal("service allowlist wrong")
+	if client.ValidService("op", "admin", "evil") || client.ValidService("op", "admin", "currency") {
+		t.Fatal("service accepted without live registry")
 	}
 }
 

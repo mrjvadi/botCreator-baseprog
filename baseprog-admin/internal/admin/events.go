@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +165,8 @@ func sensitiveKey(k string) bool {
 	return false
 }
 
+var credentialAssignment = regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?key|signing[_-]?key|private[_-]?key|password|passwd|secret|credential|authorization|cookie|session|seed)\s*[:=]\s*\S+`)
+
 func maskPreview(data []byte) string {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
@@ -208,7 +211,11 @@ func maskPreview(data []byte) string {
 			return out
 		case string:
 			lower := strings.ToLower(t)
-			if strings.Contains(lower, "bearer ") || strings.Contains(lower, "token") {
+			if strings.Contains(lower, "bearer ") || strings.Contains(lower, "token") ||
+				credentialAssignment.MatchString(t) {
+				// Credential assignments inside free text
+				// (api_key=... / password: ... in a note) are
+				// masked whole (ADMIN-21 round-2 amendment).
 				return "[masked]"
 			}
 			return t

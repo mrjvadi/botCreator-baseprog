@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -47,20 +48,21 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 		if !methodOnly(w, r, http.MethodGet) {
 			return
 		}
-		statuses := client.Probe(4 * time.Second)
+		// The live registry is the only service/agent/provider
+		// source (ADMIN-15 round-2 amendment): its error is
+		// explicit, never a successful preset fallback.
 		reg, regErr := client.Registry(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()))
-		out := map[string]any{
+		if regErr != nil {
+			writeJSONError(w, http.StatusBadGateway, "live registry unavailable")
+			return
+		}
+		statuses := client.Probe(4 * time.Second)
+		writeJSON(w, map[string]any{
 			"checked_at":         time.Now().UTC(),
 			"services":           statuses,
-			"all_services":       AllServices,
-			"triggerable_agents": TriggerableAgents,
-			"provider_agents":    ProviderAgents,
-			"registry_available": regErr == nil,
-		}
-		if regErr == nil {
-			out["registry"] = reg
-		}
-		writeJSON(w, out)
+			"registry":           reg,
+			"registry_available": true,
+		})
 	})))
 
 	mux.Handle("/api/config", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +70,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			return
 		}
 		service := r.URL.Query().Get("service")
-		if !validServiceName(service) {
+		if !client.ValidService(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), service) {
 			writeJSONError(w, http.StatusBadRequest, "unknown service")
 			return
 		}
@@ -478,7 +480,9 @@ func agentControlHandler(client *Client, verb string, apply func(operator, role,
 			Reason  string `json:"reason"`
 			Confirm bool   `json:"confirm"`
 		}
-		if err := decodeStrict(w, r, 1<<16, &body); err != nil || !client.ValidAgentPair(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent) {
+		// Exactly one live-registry validation per control, inside
+		// publishControl (ADMIN-07 round-2 amendment).
+		if err := decodeStrict(w, r, 1<<16, &body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "unknown service/agent pair")
 			return
 		}
@@ -487,6 +491,10 @@ func agentControlHandler(client *Client, verb string, apply func(operator, role,
 			return
 		}
 		ack, err := apply(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent, body.Reason)
+		if errors.Is(err, ErrUnknownAgentPair) {
+			writeJSONError(w, http.StatusBadRequest, "unknown service/agent pair")
+			return
+		}
 		if err != nil {
 			writeBusError(w, err)
 			return

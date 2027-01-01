@@ -153,8 +153,10 @@ func TestRound2WhitespaceReasonAndUnregisteredScope(t *testing.T) {
 			t.Fatalf("registered scope %v rejected: %v", scopes, err)
 		}
 	}
-	if !validServiceName("cdn") || !validServiceName("chart") || validServiceName("nil") {
-		t.Fatal("config service list wrong: cdn/chart in, nil gap explicit")
+	// Config service list comes from the live registry only
+	// (ADMIN-15 round-2 amendment); without it nothing is valid.
+	if (&Client{}).ValidService("op", "admin", "cdn") {
+		t.Fatal("service accepted without live registry")
 	}
 	raw, err := os.ReadFile("static/index.html")
 	if err != nil {

@@ -729,7 +729,29 @@ func subscribeAdminRegistry(bus *busWiring, reg *core.Registry, sched *core.Sche
 			}
 			services = append(services, svcInfo{Name: svc.Name(), Endpoints: eps})
 		}
-		data, _ := json.Marshal(map[string]any{"services": services, "agents": sched.Snapshot()})
+		// Providers come from the live registry too (ADMIN-15
+		// round-2 amendment): a currency provider exists in the
+		// panel list only while its fetcher/ws agent is actually
+		// scheduled, with its real paused state.
+		type providerInfo struct {
+			ID     string `json:"id"`
+			Agent  string `json:"agent"`
+			Paused bool   `json:"paused"`
+		}
+		providers := []providerInfo{}
+		agents := sched.Snapshot()
+		for _, a := range agents {
+			if a.Service != "currency" {
+				continue
+			}
+			for _, suffix := range []string{"-fetcher", "-ws"} {
+				if strings.HasSuffix(a.Agent, suffix) {
+					providers = append(providers, providerInfo{
+						ID: strings.TrimSuffix(a.Agent, suffix), Agent: a.Agent, Paused: a.Paused})
+				}
+			}
+		}
+		data, _ := json.Marshal(map[string]any{"services": services, "agents": agents, "providers": providers})
 		respondSigned(bus, m, data)
 	}); err != nil {
 		log.Printf("admin.registry: subscribe failed: %v", err)
@@ -761,7 +783,10 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, sched *core.Sch
 			return
 		}
 		target := req.Service + "/" + req.Agent
-		if !busid.KnownAgent(req.Service, req.Agent) {
+		// Live registry only (ADMIN-15 round-2 amendment): control
+		// accepts only an agent actually scheduled right now; a
+		// static KnownAgent list never authorizes a stale pair.
+		if _, scheduled := sched.Paused(req.Service, req.Agent); !scheduled {
 			log.Printf("%s: unknown agent %s rejected", subject, target)
 			respondSigned(bus, m, []byte(`{"ok":false,"error":"unknown agent"}`))
 			return

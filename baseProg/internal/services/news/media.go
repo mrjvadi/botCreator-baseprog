@@ -19,9 +19,10 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// mediaMu serializes image Save against retention deletion in this
-// process so the winner is deterministic (D2-P2-04); retention also
-// rechecks uploadDate before deleting for other processes.
+// mediaMu serializes the stored-image write of Save against
+// retention deletion in this process so the winner is deterministic
+// (D2-P2-04); it is never held across the download. Retention also
+// rechecks uploadDate under the lock before deleting.
 var mediaMu sync.Mutex
 
 type mediaStore struct {
@@ -45,8 +46,10 @@ func newMediaStore(db *mongo.Database, client *safeHTTPClient, opts mediaOptions
 // Save downloads an image, shrinks it and stores it in GridFS keyed by the
 // SHA-256 of the downloaded bytes, so the same picture is stored once.
 func (s *mediaStore) Save(ctx context.Context, rawURL string) (MediaRef, error) {
-	mediaMu.Lock()
-	defer mediaMu.Unlock()
+	// Download and shrink run OUTSIDE mediaMu (NEWS-15 round-2
+	// amendment): one slow download never serializes every Save
+	// and retention. Only the existing-check, upload-date touch
+	// and GridFS write below run under the shared lock.
 	resp, err := s.http.Get(ctx, rawURL, maxImageBytes)
 	if err != nil {
 		return MediaRef{}, err
@@ -58,12 +61,14 @@ func (s *mediaStore) Save(ctx context.Context, rawURL string) (MediaRef, error) 
 	}
 	digestBytes := sha256.Sum256(resp.Body)
 	digest := hex.EncodeToString(digestBytes[:])
-	if ref, found, err := s.existing(ctx, digest); err != nil || found {
-		return ref, err
-	}
 	img, err := s.opts.optimize(resp.Body, detected)
 	if err != nil {
 		return MediaRef{}, err
+	}
+	mediaMu.Lock()
+	defer mediaMu.Unlock()
+	if ref, found, err := s.existing(ctx, digest); err != nil || found {
+		return ref, err
 	}
 	ref := MediaRef{ID: digest, OriginalURL: rawURL, ContentType: img.ContentType, Size: int64(len(img.Body)), Width: img.Width, Height: img.Height}
 	// Extension comes only from the detected real type, never the URL

@@ -36,9 +36,7 @@ func (e *Extractor) allowedByRobots(ctx context.Context, articleURL *url.URL) bo
 			e.cacheRobots(origin, rules)
 			return true
 		}
-		e.mu.Lock()
-		e.robots[origin] = robotsCacheEntry{fetched: time.Now(), failed: true}
-		e.mu.Unlock()
+		e.cacheRobotsEntry(origin, robotsCacheEntry{fetched: time.Now(), failed: true})
 		return false
 	}
 	rules := parseRobots(string(resp.Body))
@@ -47,15 +45,31 @@ func (e *Extractor) allowedByRobots(ctx context.Context, articleURL *url.URL) bo
 }
 
 func (e *Extractor) cacheRobots(origin string, rules robotsRules) {
+	e.cacheRobotsEntry(origin, robotsCacheEntry{fetched: time.Now(), rules: rules})
+}
+
+// cacheRobotsEntry bounds the cache at 256 origins for failed
+// entries exactly as for successful ones (NEWS-09 round-2
+// amendment): a flood of failing origins cannot grow the map
+// past the cap. The oldest entry is evicted first.
+func (e *Extractor) cacheRobotsEntry(origin string, entry robotsCacheEntry) {
 	e.mu.Lock()
-	if len(e.robots) >= 256 {
-		for key := range e.robots {
-			delete(e.robots, key)
-			break
+	defer e.mu.Unlock()
+	if e.robots == nil {
+		e.robots = make(map[string]robotsCacheEntry)
+	}
+	if _, exists := e.robots[origin]; !exists {
+		for len(e.robots) >= 256 {
+			oldest, oldestAt := "", time.Time{}
+			for key, cached := range e.robots {
+				if oldest == "" || cached.fetched.Before(oldestAt) {
+					oldest, oldestAt = key, cached.fetched
+				}
+			}
+			delete(e.robots, oldest)
 		}
 	}
-	e.robots[origin] = robotsCacheEntry{fetched: time.Now(), rules: rules}
-	e.mu.Unlock()
+	e.robots[origin] = entry
 }
 
 func robotsPath(u *url.URL) string {

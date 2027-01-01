@@ -31,11 +31,11 @@ func TestWave2AttributionAndCacheSanitize(t *testing.T) {
 	if strings.Contains(e.Attribution, "evil.example") || e.SourceURL != "" {
 		t.Fatalf("attribution/source not sanitized: %+v", e)
 	}
-	related, ok := sanitizeCachedRelated([]byte(`{"word":"cat","language":"en","related":["<script>x</script>kitten","https://evil.example"]}`))
+	related, ok := sanitizeCachedRelated([]byte(`{"word":"cat","language":"en","related":["<script>x</script>kitten","https://evil.example"]}`), "en")
 	if !ok || strings.Contains(string(related), "<script>") {
 		t.Fatalf("related cache not sanitized: %s", related)
 	}
-	search, ok := sanitizeCachedSearch([]byte(`{"query":"ca","limit":5,"skip":0,"words":["<b>cat</b>"]}`))
+	search, ok := sanitizeCachedSearch([]byte(`{"query":"ca","limit":5,"skip":0,"words":["<b>cat</b>"]}`), 5, 0)
 	if !ok || strings.Contains(string(search), "<b>") {
 		t.Fatalf("search cache not sanitized: %s", search)
 	}
@@ -63,6 +63,43 @@ func TestWave2NegativeCacheAndDegraded(t *testing.T) {
 		}
 		if _, err := ep.Handler(context.Background(), []byte(`{}`)); err == nil {
 			t.Fatalf("degraded endpoint %s must fail loudly", ep.Name)
+		}
+	}
+}
+
+// Checkpoint 96 probes: attribution without ://, poisoned cache
+// language/limit/skip, degraded behaviour.
+func TestRound2AttributionAndCachePoison(t *testing.T) {
+	for _, raw := range []string{
+		"Wiktionary //evil.example/x (CC BY-SA)",
+		"Wiktionary javascript:alert(1) (CC BY-SA)",
+		"Wiktionary data:text/html;base64,AAAA (CC BY-SA)",
+	} {
+		got := sanitizeAttribution(raw)
+		if strings.Contains(got, "evil.example") || strings.Contains(got, "javascript:") ||
+			strings.Contains(got, "data:") {
+			t.Fatalf("attribution %q not sanitized: %q", raw, got)
+		}
+	}
+	if _, ok := sanitizeCachedRelated(
+		[]byte(`{"word":"cat","language":"fa","related":["kitten"]}`), "en"); ok {
+		t.Fatal("related cache with wrong language accepted")
+	}
+	if _, ok := sanitizeCachedSearch(
+		[]byte(`{"query":"ca","limit":-5,"skip":999999,"words":["cat"]}`), 5, 0); ok {
+		t.Fatal("search cache with negative limit / huge skip accepted")
+	}
+	degraded := &Service{degraded: true, languages: map[string]string{}}
+	if degraded.Agents() != nil {
+		t.Fatal("degraded dictionary must have no agent")
+	}
+	for _, ep := range degraded.Endpoints() {
+		if ep.Name == "languages" {
+			continue
+		}
+		if _, err := ep.Handler(context.Background(), []byte(`{}`)); err == nil ||
+			!strings.Contains(err.Error(), "unavailable") {
+			t.Fatalf("endpoint %s degraded error = %v", ep.Name, err)
 		}
 	}
 }

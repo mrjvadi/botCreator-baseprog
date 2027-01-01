@@ -78,6 +78,15 @@ func New(cfg Config) *Service {
 	}
 	provider := &tmdbClient{baseURL: cfg.TMDB.BaseURL, token: token, region: cfg.Region, language: cfg.Language, http: providerhttp.Client(&http.Client{Timeout: cfg.Timeout}), pageLimit: cfg.PageLimit, retryBase: cfg.Retry.BaseDelay}
 	service.agent = &tmdbAgent{provider: provider, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, overlap: cfg.ChangeOverlap, publish: cfg.Publish, box: outbox.New(cfg.Mongo, "movies", cfg.Publish)}
+	// Outbox indexes are created in the wiring (NEWS-16 round-2
+	// amendment): relay, pending-payload unique and sent TTL.
+	if service.agent.box != nil {
+		ictx, icancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := service.agent.box.EnsureIndexes(ictx); err != nil {
+			log.Printf("movies: DEGRADED outbox indexes: %v", err)
+		}
+		icancel()
+	}
 	return service
 }
 

@@ -178,27 +178,30 @@ func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, erro
 	if len(candidates) == 0 && len(providerErrors) > 0 {
 		return nil, fmt.Errorf("news discovery: %s", strings.Join(providerErrors, "; "))
 	}
-	const maxCandidatesPerCycle = 2000
-	if len(candidates) > maxCandidatesPerCycle {
-		candidates = candidates[:maxCandidatesPerCycle]
-	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].PublishedAt.After(candidates[j].PublishedAt) })
-	// Deterministic dedupe (D2-P2-04): the same article URL from two
-	// feeds is processed once; the winner is fixed by feed/license
-	// order, never by goroutine completion order.
+	// Deterministic dedupe (D2-P2-04, NEWS-09 round-2 amendment):
+	// the same article URL from two feeds is processed once; the
+	// winner is chosen by licence strength first (a licensed feed
+	// with grant beats an alphabetical discovery feed, so licensed
+	// content is never lost), then content presence, and only then
+	// deterministically by feed name. The candidate cap applies
+	// after date sort and dedupe, never before.
 	{
 		seen := make(map[string]bool, len(candidates))
-		deduped := candidates[:0]
 		sorted := append([]Candidate(nil), candidates...)
 		sort.SliceStable(sorted, func(i, j int) bool {
 			if sorted[i].URL != sorted[j].URL {
 				return sorted[i].URL < sorted[j].URL
+			}
+			if ri, rj := candidateLicenceRank(sorted[i]), candidateLicenceRank(sorted[j]); ri != rj {
+				return ri > rj
 			}
 			if sorted[i].Feed != sorted[j].Feed {
 				return sorted[i].Feed < sorted[j].Feed
 			}
 			return sorted[i].LicenseMode < sorted[j].LicenseMode
 		})
+		deduped := make([]Candidate, 0, len(sorted))
 		for _, c := range sorted {
 			key := normalizeArticleURL(c.URL)
 			if key != "" && seen[key] {
@@ -208,6 +211,11 @@ func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, erro
 			deduped = append(deduped, c)
 		}
 		candidates = deduped
+	}
+	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].PublishedAt.After(candidates[j].PublishedAt) })
+	const maxCandidatesPerCycle = 2000
+	if len(candidates) > maxCandidatesPerCycle {
+		candidates = candidates[:maxCandidatesPerCycle]
 	}
 	out := make(map[string]Article, len(candidates))
 	concurrency := f.concurrency
@@ -244,6 +252,38 @@ func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, erro
 		return nil, ctx.Err()
 	}
 	return out, nil
+}
+
+// candidateLicenceRank orders dedupe candidates by what their
+// licence actually permits carrying, strongest first.
+func candidateLicenceRank(c Candidate) int {
+	rank := 0
+	switch normalizeLicenseMode(c.LicenseMode) {
+	case LicenseLicensedAccountTerms:
+		rank = 30
+		if c.AllowFullText {
+			rank = 50
+		}
+	case LicensePublisherPolicy:
+		rank = 20
+		if c.AllowFullText {
+			rank = 40
+		}
+	case LicenseMetadata:
+		rank = 10
+	case LicenseDiscovery:
+		rank = 0
+	}
+	if strings.TrimSpace(c.ContentText) != "" {
+		rank += 5
+	}
+	if c.AllowImage && strings.TrimSpace(c.ImageURL) != "" {
+		rank += 2
+	}
+	if strings.TrimSpace(c.Summary) != "" {
+		rank++
+	}
+	return rank
 }
 
 func (f *catalogFetcher) processCandidate(ctx context.Context, c Candidate) (Article, bool) {

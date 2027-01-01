@@ -71,11 +71,27 @@ func New(cfg Config) *Service {
 
 	safeClient := newSafeHTTPClient(safeHTTPConfig{Timeout: cfg.Timeout, UserAgent: cfg.UserAgent})
 	fetcher, media := buildFetcher(cfg, safeClient)
+	if fetcher == nil {
+		// No usable provider selected: degraded loudly with
+		// unavailable endpoints and no agent, never a silent
+		// Hacker News fallback (NEWS-15 round-2 amendment).
+		log.Printf("news: DEGRADED no usable provider selected; endpoints unavailable, no agent")
+		return &Service{cache: cfg.Redis, degraded: true}
+	}
 
 	svc := &Service{
 		store: store,
 		agent: &fetchAgent{client: fetcher, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, publish: cfg.Publish, box: outbox.New(cfg.Mongo, "news", cfg.Publish)},
 		cache: cfg.Redis,
+	}
+	// Outbox indexes are created in the wiring (NEWS-16 round-2
+	// amendment): relay, pending-payload unique and sent TTL.
+	if svc.agent.box != nil {
+		ictx, icancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := svc.agent.box.EnsureIndexes(ictx); err != nil {
+			log.Printf("news: DEGRADED outbox indexes: %v", err)
+		}
+		icancel()
 	}
 	// Article retention always runs (bounded storage, NEWS-15);
 	// media retention additionally when images are stored.
@@ -87,8 +103,9 @@ func New(cfg Config) *Service {
 }
 
 // buildFetcher picks the article source. The catalog fetcher (with image
-// storage) is used when at least one configured provider is usable; every
-// other case falls back to Hacker News, which stores no images (media is nil).
+// storage) is used when at least one configured provider is usable.
+// Hacker News runs only when explicitly selected as the sole provider;
+// every other no-provider case returns nil and the service is degraded.
 func buildFetcher(cfg Config, safeClient *safeHTTPClient) (articleFetcher, *mediaStore) {
 	hn := func() (articleFetcher, *mediaStore) {
 		limit := cfg.MaxItemsPerFeed
@@ -103,13 +120,13 @@ func buildFetcher(cfg Config, safeClient *safeHTTPClient) (articleFetcher, *medi
 	}
 	feeds, err := loadFeedCatalog(cfg.FeedsFile)
 	if err != nil {
-		log.Printf("news: %v; falling back to Hacker News", err)
-		return hn()
+		log.Printf("news: %v; no usable provider", err)
+		return nil, nil
 	}
 	providers := buildProviders(cfg, safeClient, feeds, names)
 	if len(providers) == 0 {
-		log.Printf("news: no enabled providers selected; falling back to Hacker News")
-		return hn()
+		log.Printf("news: no enabled providers selected")
+		return nil, nil
 	}
 	media := newMediaStore(cfg.Mongo, safeClient, mediaOptions{MaxSide: cfg.MediaMaxSide, JPEGQuality: cfg.MediaJPEGQuality})
 	return &catalogFetcher{providers: providers, extractor: newExtractor(safeClient, cfg.UserAgent, cfg.HostDelay), media: media, concurrency: cfg.FetchConcurrency, providerTimeout: cfg.Timeout}, media
@@ -148,7 +165,7 @@ func (s *Service) Name() string    { return "news" }
 func (s *Service) Version() string { return "v1" }
 
 func (s *Service) Agents() []core.Agent {
-	if s.agent == nil {
+	if s.degraded || s.agent == nil {
 		return nil
 	}
 	if s.retention == nil {
