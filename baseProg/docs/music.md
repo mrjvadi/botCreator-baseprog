@@ -28,7 +28,7 @@ nats request svc.v1.music.latest '{"country":"US","limit":10}' --server $NATS_UR
  "limit": 10, "skip": 0}
 ```
 
-`q`/`title`/`album` متن آزاد روی text index محلی‌ن. `limit` سقفش ۲۰۰.
+`q`/`title`/`album` متن آزاد روی text index محلی‌ن. `limit` سقفش 200.
 
 ```json
 // پاسخ
@@ -85,7 +85,7 @@ nats subscribe events.music.updated --server $NATS_URL
 
 payload: `map[string]ReleaseSummary` (کلید = MBID، بدون لیست کامل
 track) — فقط release‌های واقعاً تغییریافته‌ی هر چرخه، نه کل کاتالوگ.
-ingestion با نرخ مؤدبانه‌ی MusicBrainz (۱ درخواست/ثانیه پیش‌فرض) و
+ingestion با نرخ مؤدبانه‌ی MusicBrainz (1 درخواست/ثانیه پیش‌فرض) و
 افزایشی (incremental) اجرا می‌شه.
 
 ## کدهای خطا

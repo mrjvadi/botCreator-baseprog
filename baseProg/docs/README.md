@@ -20,7 +20,7 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
   GET، query-string خودکار به JSON تبدیل می‌شه (همه‌چیز رشته)؛ روی NATS
   query-string در کار نیست، پس مقادیر عددی/بولی باید با نوع درست
   فرستاده بشن (`{"limit":5}`، نه `{"limit":"5"}`).
-- **پاسخ خطا**: همیشه `{"error": "..."}`. کدهای خطای مشترک:
+- **پاسخ خطا**: endpoint عمومی `{"error": "..."}` و endpoint داخلی micro با هدر `Nats-Service-Error` (ADMIN-12). کدهای خطای مشترک:
 
   | کد | دلیل |
   |---|---|
@@ -55,7 +55,7 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
 
 | سرویس | راهنما | منبع داده | ایجنت پس‌زمینه؟ | رویداد NATS |
 |---|---|---|---|---|
-| **currency** | [docs/currency.md](currency.md) | tgju + Alanchand (پول/طلای ایران) + Wallex/Tabdeal/Nobitex/Bitpin WS (کریپتوی ایران) + Binance/Kraken WS + CoinMarketCap (کریپتوی جهانی) | بله (۹ ایجنت) | `currency.symbol.price_changed.v1` (مصرف‌کننده) + `internal.currency.raw.*` (داخلی) |
+| **currency** | [docs/currency.md](currency.md) | tgju + Alanchand (پول/طلای ایران) + Wallex/Tabdeal/Nobitex/Bitpin WS (کریپتوی ایران) + Binance/Kraken WS + CoinMarketCap (کریپتوی جهانی) | بله (9 ایجنت) | `currency.symbol.price_changed.v1` (مصرف‌کننده) + `internal.currency.raw.*` (داخلی) |
 | **cdn** | [docs/cdn.md](cdn.md) | آپلود مستقیم + کشِ pull-through از URL خارجی | **نه** (درخواست‌محور) | ندارد — به‌علاوه یک listener HTTP خامِ جدا برای آپلود/دانلودِ خودِ فایل (نه NATS) |
 | **news** | [docs/news.md](news.md) | Google News/GDELT/RSS/... | بله | `events.news.updated` |
 | **movies** | [docs/movies.md](movies.md) | TMDB | بله | `events.movies.updated` |
@@ -64,6 +64,8 @@ HTTP و معماری کلی به [../API.md](../API.md) و [../README.md](../REA
 | **fortune** | [docs/fortune.md](fortune.md) | Ganjoor (دیوان حافظ) | بله | `events.fortune.updated` |
 | **weather** | [docs/weather.md](weather.md) | Open-Meteo | **نه** (درخواست‌محور) | ندارد |
 | **dictionary** | [docs/dictionary.md](dictionary.md) | Wiktionary (MediaWiki) + dictionaryapi.dev | بله (اختیاری، فقط پیش‌گرم‌سازی) | `events.dictionary.updated` |
+| **chart** | [docs/chart.md](chart.md) | رستر کارت قیمت داخل currency | بله (گرم‌کردن) | `chart.image.updated.v1` |
+| **telegram** | [docs/telegram.md](telegram.md) | اکانت و ارسال تلگرامی | بله | ندارد (subscriber) |
 | **translation** | [docs/translation.md](translation.md) | LibreTranslate/Google/DeepL | **نه** (درخواست‌محور، بدون ذخیره) | **هیچ‌وقت** (طراحی حریم‌خصوصی) |
 
 هر سرویس تازه که بعداً اضافه بشه، طبق همین الگو (`internal/services/<name>/`،

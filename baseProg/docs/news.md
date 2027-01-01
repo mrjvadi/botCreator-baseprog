@@ -28,7 +28,7 @@ resp, _ := nc.Request("svc.v1.news.latest", []byte(`{"limit":5}`), 2*time.Second
 {"limit": 5, "language": "en", "country": "US", "publisher": "Example", "has_content": true}
 ```
 
-بدون `limit`، حداکثر ۱۰۰ تا. پاسخ ۱۰ ثانیه در Redis کش می‌شه.
+بدون `limit`، حداکثر 100 تا. پاسخ 10 ثانیه در Redis کش می‌شه.
 
 ```json
 // پاسخ
@@ -51,7 +51,7 @@ resp, _ := nc.Request("svc.v1.news.latest", []byte(`{"limit":5}`), 2*time.Second
 ```
 
 فیلترهای بیشتر: `country`, `publisher`, `status`, `from`, `to`. `limit`
-سقفش ۲۰۰. پاسخ همون شکل summary در `latest` است (متن کامل نمی‌آد).
+سقفش 200. پاسخ همون شکل summary در `latest` است (متن کامل نمی‌آد).
 
 ### `svc.v1.news.item`
 

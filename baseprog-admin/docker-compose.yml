@@ -5,6 +5,17 @@ services:
   # mounted read-only; never the identities root or app bundle.
   admin:
     build: .
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/app/admin", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     # LAW-BASEPROG-DISK-01: bounded logs under the 2 GB service cap.
     logging:
       driver: json-file

@@ -35,15 +35,26 @@ services:
       REDIS_URL: "redis://:${DRAGONFLY_PASSWORD:?DRAGONFLY_PASSWORD is required}@dragonfly:6379/0"
       MONGO_URL: "mongodb://baseprog-app:${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}@mongo:27017/baseprog?authSource=baseprog"
       NEWS_MEDIA_RETENTION_DAYS: "7"
+      # Elasticsearch is never started on this server; no live URL
+      # may point at the absent container (F2-P1-20).
+      ELASTICSEARCH_URL: ""
     volumes:
       - ${BASEPROG_BUS_IDENTITY_DIR_HOST:?BASEPROG_BUS_IDENTITY_DIR_HOST is required}:/run/bus-identities:ro
     depends_on:
-      - dragonfly
-      - mongo
+      dragonfly:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+        required: false
+      elasticsearch:
+        condition: service_healthy
+        required: false
 
   dragonfly:
     logging: *diskcap-logging
-    command: ["--requirepass", "${DRAGONFLY_PASSWORD:?DRAGONFLY_PASSWORD is required}", "--maxmemory", "256mb"]
+    command: ["--requirepass", "${DRAGONFLY_PASSWORD:?DRAGONFLY_PASSWORD is required}", "--maxmemory", "256mb", "--dir", "/data", "--dbfilename", "dump.rdb"]
 
   mongo:
     logging: *diskcap-logging
@@ -62,3 +73,6 @@ networks:
   edge:
     external: true
     name: baseprog_edge
+
+# Local-only services keep their profile on the server too, so a
+# manual server compose run never starts them (F2-P1-20).

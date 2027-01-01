@@ -29,8 +29,8 @@ nats request svc.v1.jokes.random '{"language":"fa","count":1}' --server $NATS_UR
 {"language": "en", "category": "pun", "safe": true, "count": 3}
 ```
 
-`language` نبود → پیش‌فرض `JOKES_DEFAULT_LANGUAGE`؛ `count` سقفش ۱۰
-(پیش‌فرض ۱).
+`language` نبود → پیش‌فرض `JOKES_DEFAULT_LANGUAGE`؛ `count` سقفش 10
+(پیش‌فرض 1).
 
 ```json
 // پاسخ
@@ -44,7 +44,7 @@ nats request svc.v1.jokes.random '{"language":"fa","count":1}' --server $NATS_UR
 {"q": "chicken", "language": "en", "category": "pun", "safe": true, "limit": 20, "skip": 0}
 ```
 
-همه‌ی فیلدها اختیاری؛ `q` متن آزاد روی Elasticsearch. `limit` سقفش ۲۰۰.
+همه‌ی فیلدها اختیاری؛ `q` متن آزاد روی Elasticsearch. `limit` سقفش 200.
 خطا: `400` `limit`/`skip` منفی؛ `500` Elasticsearch در دسترس نیست.
 
 ### `svc.v1.jokes.item`

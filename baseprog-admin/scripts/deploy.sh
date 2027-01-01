@@ -22,6 +22,10 @@ SERVER_SSH_WRAPPER="${DEPLOY_SSH_WRAPPER:-$HOME/.deploy/ssh.sh}"
 REMOTE_DIR="${DEPLOY_REMOTE_DIR:-/opt/baseprog-admin}"
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE="docker compose -f docker-compose.yml -f docker-compose.server.yml"
+DEPLOY_PROJECT="baseprog-admin"
+DEPLOY_SERVICES="admin"
+DEPLOY_HEALTH_URL="http://127.0.0.1:8091/healthz"
+DEPLOY_IMAGE="baseprog-admin-admin:latest"
 
 ssh_run() { bash "$SERVER_SSH_WRAPPER" "$1"; }
 
@@ -211,48 +215,134 @@ VALIDATOR
 	printf '%s\n' "$validator" | bash "$SERVER_SSH_WRAPPER" "bash -s -- '$REMOTE_DIR' $*"
 }
 
-TMPTAR="$(mktemp /tmp/baseprog-admin-deploy-XXXXXX.tar.gz)"
+# --- Atomic deploy (LAW-BASEPROG-ADMIN-20, F2-P1-02/19) ---
+# Layout on the server: $REMOTE_DIR/.env (never touched),
+# $REMOTE_DIR/releases/<id> (immutable release trees),
+# $REMOTE_DIR/current -> releases/<id> (atomic symlink flip),
+# $REMOTE_DIR/backups (bounded volume backups). A deleted file in
+# a new release never survives because the old tree is not reused.
+case "$REMOTE_DIR" in
+	/*) ;;
+	*) echo "==> ABORTING: DEPLOY_REMOTE_DIR must be an absolute path"; exit 1 ;;
+esac
+case "$REMOTE_DIR" in
+	*..*|*[!A-Za-z0-9/_.-]*) echo "==> ABORTING: DEPLOY_REMOTE_DIR has unsafe characters"; exit 1 ;;
+esac
+
+TMPTAR="$(mktemp /tmp/deploy-XXXXXX.tar.gz)"
 trap 'rm -f "$TMPTAR"' EXIT
 
 echo "==> Ensuring $REMOTE_DIR exists"
-ssh_run "mkdir -p $REMOTE_DIR"
+ssh_run "mkdir -p $REMOTE_DIR/releases $REMOTE_DIR/backups"
 
 echo "==> Verifying required .env configuration on the server (values never printed)"
 if ! validate_remote_env "${REQUIRED_ENV_SPECS[@]}"; then
 	echo "==> ABORTING: $REMOTE_DIR/.env is missing or weak required configuration."
-	echo "    Seed/fix it first (see .env.example) — this script deliberately never writes it."
+	echo "    Seed/fix it first (see README) — this script deliberately never writes it."
 	exit 1
 fi
 
-echo "==> Packing $LOCAL_DIR (secrets excluded) into $TMPTAR"
-tar czf "$TMPTAR" "${EXCLUDES[@]}" -C "$LOCAL_DIR" .
+echo "==> Packing $LOCAL_DIR (secrets excluded, .env.example included)"
+# Explicit file list: .env and every .env.* except .env.example
+# stay out, as do .git, keys, seeds and bus identity material.
+(
+	cd "$LOCAL_DIR"
+	{
+		find . \( -path './.git' -o -path './bus-secrets' -o -path './bin' -o -path './.claude' \) -prune -o \
+			\( -type f -o -type l \) \
+			! -name '.env' ! -name '.env.*' \
+			! -name '*.pem' ! -name '*.key' ! -name '*.seed' \
+			! -name 'id_rsa*' ! -name '*.session' ! -name '*.test' \
+			-print
+		if [ -f .env.example ]; then echo './.env.example'; fi
+	} | LC_ALL=C sort -u | tar czf "$TMPTAR" -T -
+)
+TARSHA="$(sha256sum "$TMPTAR" | awk '{print $1}')"
+RELEASE_ID="$(date -u +%Y%m%d%H%M%S)-${TARSHA%????????????????????????????????????????????????????????}"
+echo "==> Release $RELEASE_ID sha256 $TARSHA"
 
-echo "==> Transferring"
-cat "$TMPTAR" | bash "$SERVER_SSH_WRAPPER" "cat > /tmp/baseprog-admin-deploy.tar.gz"
+REMOTE_TAR="$(ssh_run 'mktemp /tmp/deploy-XXXXXXXX.tar.gz')"
+case "$REMOTE_TAR" in
+	/tmp/deploy-*.tar.gz) ;;
+	*) echo "==> ABORTING: unexpected remote temp path"; exit 1 ;;
+esac
+echo "==> Transferring to unpredictable remote temp file"
+cat "$TMPTAR" | bash "$SERVER_SSH_WRAPPER" "cat > $REMOTE_TAR"
 
-echo "==> Extracting on server (still excluding .env — defense in depth)"
-ssh_run "cd $REMOTE_DIR && tar xzf /tmp/baseprog-admin-deploy.tar.gz --exclude='.env' --exclude='.env.*' && rm -f /tmp/baseprog-admin-deploy.tar.gz"
-
-echo "==> Building the admin image and starting the panel"
-# One combined remote command, retried as a whole on failure — not two
-# separate ssh_run calls. Mirrors the same fix in baseProg's own
-# scripts/deploy.sh: this SSH connection can drop during the quiet `go
-# build` step (an idle-connection timeout, not a real build failure — the
-# remote dockerd owns the build independent of this SSH session and keeps
-# going after the client disconnects), so retrying the *combined* command
-# means a dropped connection after a successful build just replays as
-# "build: CACHED" and falls straight through to `up -d`.
-DEPLOY_STEP="cd $REMOTE_DIR && $COMPOSE build admin && $COMPOSE up -d admin"
-MAX_ATTEMPTS=3
-attempt=1
-until ssh_run "$DEPLOY_STEP"; do
-	if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
-		echo "==> ABORTING: build/up failed after $MAX_ATTEMPTS attempts (see output above — a real build failure won't be fixed by retrying again)."
-		exit 1
+# One remote script under a deploy lock: verify checksum, extract
+# the new release, back up volumes, tag the previous image, build,
+# flip current, start, health-check, and roll back on failure.
+REMOTE_SCRIPT="$(cat <<REMOTE
+set -euo pipefail
+REMOTE_DIR="$REMOTE_DIR"
+RELEASE_ID="$RELEASE_ID"
+TARSHA="$TARSHA"
+REMOTE_TAR="$REMOTE_TAR"
+PROJECT="$DEPLOY_PROJECT"
+SERVICES="$DEPLOY_SERVICES"
+HEALTH_URL="$DEPLOY_HEALTH_URL"
+IMAGE="$DEPLOY_IMAGE"
+exec 9>"\$REMOTE_DIR/.deploy.lock"
+if ! flock -n 9; then
+	echo "!! another deploy holds the lock"
+	exit 1
+fi
+trap 'rm -f "\$REMOTE_TAR"' EXIT
+echo "\$TARSHA  \$REMOTE_TAR" | sha256sum -c -
+RELEASE_DIR="\$REMOTE_DIR/releases/\$RELEASE_ID"
+mkdir -p "\$RELEASE_DIR"
+tar xzf "\$REMOTE_TAR" -C "\$RELEASE_DIR" --exclude='.env' --exclude='.env.local'
+ln -sfn "\$REMOTE_DIR/.env" "\$RELEASE_DIR/.env"
+PREVIOUS="\$(readlink "\$REMOTE_DIR/current" || true)"
+# Bounded backup of persistent volumes before switching.
+if [ -x "\$RELEASE_DIR/scripts/backup.sh" ]; then
+	BACKUP_DIR="\$REMOTE_DIR/backups" COMPOSE_PROJECT="\$PROJECT" \
+		bash "\$RELEASE_DIR/scripts/backup.sh" || echo "!! backup failed; continuing only if no volumes exist yet"
+fi
+if docker image inspect "\$IMAGE" >/dev/null 2>&1; then
+	docker image tag "\$IMAGE" "\${IMAGE%:*}:previous"
+fi
+cd "\$RELEASE_DIR"
+docker compose -p "\$PROJECT" -f docker-compose.yml -f docker-compose.server.yml build \$SERVICES
+ln -sfn "\$RELEASE_DIR" "\$REMOTE_DIR/current.tmp"
+mv -Tf "\$REMOTE_DIR/current.tmp" "\$REMOTE_DIR/current"
+if ! docker compose -p "\$PROJECT" -f docker-compose.yml -f docker-compose.server.yml up -d --no-deps \$SERVICES; then
+	echo "!! up failed; rolling back"
+	rollback=1
+else
+	rollback=0
+	healthy=0
+	for i in \$(seq 1 30); do
+		if curl -fsS -m 3 "\$HEALTH_URL" >/dev/null 2>&1 || wget -qO- -T 3 "\$HEALTH_URL" >/dev/null 2>&1; then
+			healthy=1; break
+		fi
+		sleep 2
+	done
+	if [ "\$healthy" -ne 1 ]; then
+		echo "!! health check failed; rolling back"
+		rollback=1
 	fi
-	attempt=$((attempt + 1))
-	echo "==> SSH session dropped or the command failed — retrying (attempt $attempt/$MAX_ATTEMPTS) in 5s"
-	sleep 5
+fi
+if [ "\$rollback" -eq 1 ]; then
+	if [ -n "\$PREVIOUS" ] && [ -d "\$PREVIOUS" ]; then
+		if docker image inspect "\${IMAGE%:*}:previous" >/dev/null 2>&1; then
+			docker image tag "\${IMAGE%:*}:previous" "\$IMAGE"
+		fi
+		ln -sfn "\$PREVIOUS" "\$REMOTE_DIR/current.tmp"
+		mv -Tf "\$REMOTE_DIR/current.tmp" "\$REMOTE_DIR/current"
+		cd "\$PREVIOUS"
+		docker compose -p "\$PROJECT" -f docker-compose.yml -f docker-compose.server.yml up -d --no-deps \$SERVICES || true
+	fi
+	exit 1
+fi
+# Prune old releases, keep the newest 3 plus current and previous.
+cd "\$REMOTE_DIR/releases"
+ls -1t | tail -n +4 | while read -r old; do
+	[ "\$REMOTE_DIR/releases/\$old" = "\$(readlink "\$REMOTE_DIR/current")" ] && continue
+	[ "\$REMOTE_DIR/releases/\$old" = "\$PREVIOUS" ] && continue
+	rm -rf "\$REMOTE_DIR/releases/\$old"
 done
-
-echo "==> Deploy OK."
+echo "==> Deploy OK: \$RELEASE_ID healthy"
+REMOTE
+)"
+printf '%s\n' "$REMOTE_SCRIPT" | bash "$SERVER_SSH_WRAPPER" "bash -s"

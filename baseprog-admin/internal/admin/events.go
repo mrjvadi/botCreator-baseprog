@@ -3,8 +3,10 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nats-io/nats.go"
 )
@@ -32,6 +34,7 @@ var eventSubjects = []string{
 	"events.jokes.updated",
 	"events.fortune.updated",
 	"events.dictionary.updated",
+	"chart.image.updated.v1",
 }
 
 // liveEvent is one NATS message re-shaped for the dashboard's event
@@ -44,6 +47,16 @@ type liveEvent struct {
 	Time      time.Time `json:"time"`
 	SizeBytes int       `json:"size_bytes"`
 	Preview   string    `json:"preview"`
+	// Dropped counts events this slow client missed since the last
+	// delivered one; loss is explicit, never silent (ADMIN-06).
+	Dropped int `json:"dropped,omitempty"`
+}
+
+const maxSSEClients = 32
+
+type subscriber struct {
+	ch      chan liveEvent
+	dropped int
 }
 
 const maxPreview = 240
@@ -52,12 +65,12 @@ const maxPreview = 240
 // client. One Hub per process, started once in cmd/admin/main.go.
 type Hub struct {
 	mu   sync.Mutex
-	subs map[chan liveEvent]struct{}
+	subs map[*subscriber]struct{}
 	bus  *BusIdentity
 }
 
 func NewHub(bus *BusIdentity) *Hub {
-	return &Hub{subs: make(map[chan liveEvent]struct{}), bus: bus}
+	return &Hub{subs: make(map[*subscriber]struct{}), bus: bus}
 }
 
 // eventPublishers is the only identity allowed to publish each
@@ -99,36 +112,86 @@ func (h *Hub) Subscribe(nc *nats.Conn) error {
 	return nil
 }
 
+// preview masks sensitive values and cuts on a rune boundary so a
+// Persian payload is never split mid-character (F2-P2-04).
 func preview(data []byte) string {
-	s := string(data)
+	s := maskPreview(data)
 	if len(s) <= maxPreview {
 		return s
 	}
-	return s[:maxPreview] + "…"
+	cut := maxPreview
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+func maskPreview(data []byte) string {
+	var v any
+	if err := json.Unmarshal(data, &v); err != nil {
+		return string(data)
+	}
+	var mask func(any) any
+	mask = func(x any) any {
+		switch t := x.(type) {
+		case map[string]any:
+			out := make(map[string]any, len(t))
+			for k, val := range t {
+				lk := strings.ToLower(k)
+				if strings.Contains(lk, "token") || strings.Contains(lk, "secret") ||
+					strings.Contains(lk, "password") || strings.Contains(lk, "api_key") ||
+					strings.Contains(lk, "apikey") || lk == "key" {
+					out[k] = "[masked]"
+				} else {
+					out[k] = mask(val)
+				}
+			}
+			return out
+		case []any:
+			out := make([]any, len(t))
+			for i, val := range t {
+				out[i] = mask(val)
+			}
+			return out
+		default:
+			return x
+		}
+	}
+	b, err := json.Marshal(mask(v))
+	if err != nil {
+		return string(data)
+	}
+	return string(b)
 }
 
 func (h *Hub) broadcast(ev liveEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for ch := range h.subs {
+	for sub := range h.subs {
+		ev.Dropped = sub.dropped
 		select {
-		case ch <- ev:
-		default: // a slow/gone client must never block the broadcaster for everyone else
+		case sub.ch <- ev:
+			sub.dropped = 0
+		default: // a slow client never blocks the rest; loss is counted
+			sub.dropped++
 		}
 	}
 }
 
-func (h *Hub) add() chan liveEvent {
-	ch := make(chan liveEvent, 32)
+func (h *Hub) add() *subscriber {
 	h.mu.Lock()
-	h.subs[ch] = struct{}{}
-	h.mu.Unlock()
-	return ch
+	defer h.mu.Unlock()
+	if len(h.subs) >= maxSSEClients {
+		return nil
+	}
+	sub := &subscriber{ch: make(chan liveEvent, 32)}
+	h.subs[sub] = struct{}{}
+	return sub
 }
 
-func (h *Hub) remove(ch chan liveEvent) {
+func (h *Hub) remove(sub *subscriber) {
 	h.mu.Lock()
-	delete(h.subs, ch)
+	delete(h.subs, sub)
 	h.mu.Unlock()
 }
 
@@ -136,6 +199,9 @@ func (h *Hub) remove(ch chan liveEvent) {
 // Events — plain text/event-stream, no library needed, just enough for
 // a dashboard's own EventSource to consume.
 func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request) {
+	if !methodOnly(w, r, http.MethodGet) {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -145,8 +211,13 @@ func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	ch := h.add()
-	defer h.remove(ch)
+	sub := h.add()
+	if sub == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "too many event stream clients")
+		return
+	}
+	defer h.remove(sub)
+	ch := sub.ch
 
 	ctx := r.Context()
 	for {

@@ -22,6 +22,7 @@ type SymbolSource struct {
 	Source   string `json:"source"`
 	Key      string `json:"key"`
 	Currency string `json:"currency,omitempty"`
+	ChangeTo string `json:"change_to,omitempty"`
 }
 
 type SymbolRecord struct {

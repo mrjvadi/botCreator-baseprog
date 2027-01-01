@@ -33,7 +33,7 @@ curl -H "X-API-Key: <کلید شما>" "http://localhost:8080/v1/currency/latest
 |---|---|
 | از سقف پلن رد شدی | `429 Too Many Requests` + هدر `Retry-After: 60` |
 
-سقف درخواست در دقیقه بر اساس پلنِ کلید: `free` = ۳۰، `pro` = ۶۰۰. اگه
+سقف درخواست در دقیقه بر اساس پلنِ کلید: `free` = 30، `pro` = 600. اگه
 Redis در دسترس نباشه، auth همچنان اجرا می‌شه ولی rate limit غیرفعال
 می‌شه (fail-open) — یک قطعی Redis نباید ترافیک واقعی رو مسدود کنه.
 
@@ -194,7 +194,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/item?key=price_d
 {"key": "price_dollar_rl", "limit": 100}
 ```
 
-`limit` اختیاری است، مقدار پیش‌فرض ۱۰۰ و سقف آن ۱۰۰۰ است.
+`limit` اختیاری است، مقدار پیش‌فرض 100 و سقف آن 1000 است.
 
 **پاسخ** `200`:
 
@@ -319,7 +319,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbol?symbol=bi
 curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/symbol?symbol=bitcoin&currency=CNY"
 ```
 
-۱۷۸ نماد موجوده — تقریباً همه‌ی طلا/سکه/ارزهای tgju به‌علاوه ۶ نماد کریپتوی
+178 نماد موجوده — تقریباً همه‌ی طلا/سکه/ارزهای tgju به‌علاوه 6 نماد کریپتوی
 چندمنبعی (`bitcoin`, `ethereum`, `tether`, `tron`, `paxg`, `ounce`). فهرست کامل رو با
 [`/symbols`](#getpost-v1currencysymbols) بگیر؛ جزئیات و منبع داده در
 [README.md](README.md#نمادها-یک-قیمت-تمیز-به-هر-واحدی-که-بخوای).
@@ -413,7 +413,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/currency/quality?symbol=b
 {"limit": 5, "language": "en", "country": "US", "publisher": "Example", "has_content": true}
 ```
 
-بدون `limit`، حداکثر ۱۰۰ تا برمی‌گرده. پاسخ تا ۱۰ ثانیه در Redis کش می‌شه.
+بدون `limit`، حداکثر 100 تا برمی‌گرده. پاسخ تا 10 ثانیه در Redis کش می‌شه.
 
 **پاسخ** `200`:
 
@@ -449,7 +449,7 @@ nats request svc.v1.news.latest '{"limit":5}'
 
 جست‌وجوی local Mongo text index روی عنوان، ناشر، خلاصه و متن استخراج‌شده.
 فیلترها: `q`، `language`، `country`، `publisher`، `status`، `from`، `to`،
-`has_content`، `limit` و `skip`. `limit` حداکثر ۲۰۰ است. پاسخ همان ساختار
+`has_content`، `limit` و `skip`. `limit` حداکثر 200 است. پاسخ همان ساختار
 summary در `latest` را دارد و متن کامل را برنمی‌گرداند.
 
 ```sh
@@ -486,7 +486,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/item?id=49187256"
 
 | Subject | Payload | کِی منتشر می‌شه |
 |---|---|---|
-| `events.currency.updated` | `map[string]Quote` (کلید = همون کلید خام) | هر بار قیمتی از هر سه منبع عوض بشه |
+| `currency.symbol.price_changed.v1` | تغییر قیمت نماد کانونیک با سن قیمت | هر بار قیمت نماد کانونیک عوض بشه؛ جریان خام provider فقط داخلی است (`internal.currency.raw.*`) و مصرف‌کننده به آن دسترسی ندارد |
 | `events.news.updated` | `map[string]ArticleSummary` (کلید = شناسه‌ی مقاله؛ بدون متن/HTML کامل) | هر بار مقاله‌ی جدید یا تغییریافته پیدا بشه |
 | `events.movies.updated` | `map[int64]MovieSummary` (بدون overview/credits کامل) | هر چرخه TMDB که metadata یا وضعیت لیست تغییر کند |
 | `events.music.updated` | `map[string]ReleaseSummary` (کلید = MBID release؛ بدون لیست کامل track) | هر چرخه MusicBrainz که release‌ای جدید/تغییریافته پیدا شود |
@@ -495,7 +495,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/news/item?id=49187256"
 | `events.dictionary.updated` | `map[string]Entry` (کلید = `source:language:word:pos`) | هر چرخه sync یا هر `lookup`/`related` درخواست‌محورِ تازه که محتوای معناییِ یک entry واقعاً تغییر کند |
 
 ```sh
-nats subscribe events.currency.updated
+nats subscribe currency.symbol.price_changed.v1
 nats subscribe events.news.updated
 nats subscribe events.movies.updated
 nats subscribe events.music.updated
@@ -505,7 +505,7 @@ nats subscribe events.dictionary.updated
 ```
 
 ```go
-sub, _ := nc.Subscribe("events.currency.updated", func(m *nats.Msg) {
+sub, _ := nc.Subscribe("currency.symbol.price_changed.v1", func(m *nats.Msg) {
     var changed map[string]currency.Quote
     json.Unmarshal(m.Data, &changed)
 })
@@ -520,7 +520,7 @@ sub, _ := nc.Subscribe("events.currency.updated", func(m *nats.Msg) {
 
 ### endpointهای `latest`، `upcoming` و `trending`
 
-درخواست اختیاری: `limit` (حداکثر ۲۰۰)، `skip`، `language` و `region`؛ برای
+درخواست اختیاری: `limit` (حداکثر 200)، `skip`، `language` و `region`؛ برای
 `latest` همچنین `q`، `genre`، `person` و `year` قابل استفاده‌اند. `upcoming`
 و `trending` پرچم local متناظر را فیلتر می‌کنند.
 
@@ -570,7 +570,7 @@ URL متادیتای کاور از Cover Art Archive نگه‌داری می‌ش
 
 درخواست اختیاری: `q`/`title`/`album` (متن آزاد روی text index محلی)،
 `artist`، `label`، `isrc`، `country` (کد دو‌حرفی)، `language`، `from`/`to`
-(تاریخ `YYYY-MM-DD`/`YYYY-MM`/`YYYY`)، `limit` (حداکثر ۲۰۰) و `skip`.
+(تاریخ `YYYY-MM-DD`/`YYYY-MM`/`YYYY`)، `limit` (حداکثر 200) و `skip`.
 
 ```sh
 curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/music/latest?country=US&limit=10"
@@ -607,7 +607,7 @@ ISRCها، هنرمندان، آلبوم). MBID نامعتبر `400` و recordin
 رویداد `events.music.updated`، `map[string]ReleaseSummary` (کلید = MBID) است
 و فقط release‌های واقعاً تغییریافته‌ی هر چرخه را منتشر می‌کند — نه کل
 مجموعه، و نه لیست کامل track. ingestion با نرخ مؤدبانه‌ی MusicBrainz (پیش‌فرض
-۱ درخواست بر ثانیه) و User-Agent توصیفی الزامی اجرا می‌شود و کاملاً افزایشی
+1 درخواست بر ثانیه) و User-Agent توصیفی الزامی اجرا می‌شود و کاملاً افزایشی
 (incremental) است، نه یک آینه‌ی کامل و لحظه‌ای کل کاتالوگ جهانی.
 
 ---
@@ -637,8 +637,8 @@ ISRCها، هنرمندان، آلبوم). MBID نامعتبر `400` و recordin
 ### `GET/POST /v1/jokes/random`
 
 **درخواست** (همه اختیاری): `{"language":"en","category":"pun","safe":true,"count":3}`.
-`language` نبود، پیش‌فرض `JOKES_DEFAULT_LANGUAGE` می‌شه؛ `count` سقفش ۱۰ است
-(پیش‌فرض ۱).
+`language` نبود، پیش‌فرض `JOKES_DEFAULT_LANGUAGE` می‌شه؛ `count` سقفش 10 است
+(پیش‌فرض 1).
 
 **پاسخ** `200`: `{"count": N, "jokes": [Joke, ...]}`.
 
@@ -651,7 +651,7 @@ nats request svc.v1.jokes.random '{"language":"fa","count":1}'
 
 **درخواست**: `{"q":"chicken","language":"en","category":"pun","safe":true,"limit":20,"skip":0}`
 — همه‌ی فیلدها اختیاری؛ `q` متن آزاد روی Elasticsearch است (بدون آن، همه‌ی
-نتایج مطابق بقیه‌ی فیلترها برمی‌گردن). `limit` سقفش ۲۰۰ است.
+نتایج مطابق بقیه‌ی فیلترها برمی‌گردن). `limit` سقفش 200 است.
 
 **پاسخ** `200`: `{"count": N, "jokes": [Joke, ...]}`.
 
@@ -704,7 +704,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/jokes/categories"
 جوک‌های دوبخشی (`setup`/`delivery`) به‌جای `text`، همین دو فیلد رو دارن؛
 `text` و `setup`/`delivery` با `omitempty` هستن، هیچ‌وقت هر دو با هم نمی‌آن.
 
-`random`/`search` به مدت کوتاهی (۱۰ ثانیه، با هر ترکیب فیلتر در کلید کش)
+`random`/`search` به مدت کوتاهی (10 ثانیه، با هر ترکیب فیلتر در کلید کش)
 در Redis کش می‌شن.
 
 ---
@@ -738,7 +738,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/hafez"
 
 برای یک جفت (`seed`، تاریخ تقویمِ تهران) همیشه همون غزل رو برمی‌گردونه.
 
-**درخواست** (اختیاری): `{"seed": "my-anon-id"}` — `seed` حداکثر ۱۲۸
+**درخواست** (اختیاری): `{"seed": "my-anon-id"}` — `seed` حداکثر 128
 کاراکتر؛ خالی/غایب هم معتبره (فال روزانه‌ی مشترک/عمومی).
 
 **پاسخ** `200`: شیء `Fortune` با `method:"daily"` و `date` (تاریخ تقویم
@@ -814,7 +814,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/fortune/about"
 ### `GET/POST /v1/weather/geocode`
 
 **درخواست**: `{"name": "Tehran", "count": 10, "language": "en"}` — فقط
-`name` اجباریه؛ `count` سقفش ۵۰، `language` کد دو‌حرفی (پیش‌فرض `en`).
+`name` اجباریه؛ `count` سقفش 50، `language` کد دو‌حرفی (پیش‌فرض `en`).
 
 **پاسخ** `200`: `{"count": N, "locations": [Location, ...]}`.
 
@@ -841,7 +841,7 @@ nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}'
 
 ### `GET/POST /v1/weather/forecast`
 
-**درخواست**: مثل `current` به‌علاوه `days` (پیش‌فرض ۷، سقف ۱۶ — محدودیت
+**درخواست**: مثل `current` به‌علاوه `days` (پیش‌فرض 7، سقف 16 — محدودیت
 خودِ Open-Meteo)، `hourly`/`daily` (فهرست فیلدهای دلخواه، رشته‌ی
 کاما-جدا از یک allow-list ثابت — فیلد ناشناخته `400` می‌ده).
 
@@ -870,9 +870,9 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/air-quality?lat=3
 
 | Endpoint | TTL |
 |---|---|
-| `geocode` | ۲۴ ساعت |
-| `current` | ۵ دقیقه |
-| `forecast` | ۱۵ دقیقه |
+| `geocode` | 24 ساعت |
+| `current` | 5 دقیقه |
+| `forecast` | 15 دقیقه |
 
 کلید کش شامل مختصات، واحدها، `timezone`، و (برای `forecast`) فیلدهای
 درخواستی است. اگه Redis در دسترس نباشه، کش fail-open می‌شه — هر درخواست
@@ -902,7 +902,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/weather/air-quality?lat=3
 **درخواست**: `{"word": "cat", "language": "en", "provider": "mediawiki"}`
 — `word`/`language` اجباری، `provider` اختیاری (`mediawiki` یا
 `dictionaryapi`؛ نبودش یعنی هر provider پیکربندی‌شده به ترتیب امتحان
-می‌شه). `word` حداکثر ۶۴ کاراکتر، با NFC یونیکد نرمال می‌شه (فرم‌های
+می‌شه). `word` حداکثر 64 کاراکتر، با NFC یونیکد نرمال می‌شه (فرم‌های
 ترکیبی/غیرترکیبیِ فارسی/عربی به یک کلید می‌رسن). `language` باید یکی از
 کدهای `languages` باشه.
 
@@ -936,7 +936,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/related" -d '{
 
 **درخواست**: `{"q": "cat", "limit": 10, "skip": 0}` — `q` اجباری، روی
 action رسمی `list=search` خودِ MediaWiki (نه scraping صفحه)؛ `limit` سقفش
-۵۰، `skip` برای صفحه‌بندی (از `sroffset` خودِ MediaWiki). فقط عنوان واژه‌ها
+50، `skip` برای صفحه‌بندی (از `sroffset` خودِ MediaWiki). فقط عنوان واژه‌ها
 رو برمی‌گردونه، نه تعریف کامل.
 
 **پاسخ** `200`: `{"query","count","limit","skip","words":[...]}`.
@@ -981,7 +981,7 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/dictionary/languages"
 
 ### کش
 
-پاسخ‌های موفق `lookup`/`related`/`search` به مدت کوتاهی (۳۰ ثانیه) در
+پاسخ‌های موفق `lookup`/`related`/`search` به مدت کوتاهی (30 ثانیه) در
 Redis کش می‌شن — کلید کش شامل نوع endpoint، زبان، واژه/query، و provider
 است، پس یک `lookup` هیچ‌وقت با یک `related` یا یک provider دیگه قاطی
 نمی‌شه. اگه Redis در دسترس نباشه، fail-open می‌شه — هر درخواست مستقیم و
@@ -1084,13 +1084,13 @@ curl -H "X-API-Key: <your-api-key>" "localhost:8080/v1/translation/languages"
 
 - **کش یک‌دقیقه‌ای** (`chart.cache_ttl`). تا وقتی از آخرین رندر کمتر از
   این گذشته باشه، همون لینک قبلی بدون هیچ رندری برمی‌گرده. یک دقیقه‌ست نه
-  ۱۵ ثانیه چون هر رندر URL تازه می‌سازه و تلگرام پیش‌نمایشِ لینکِ ندیده رو
+  15 ثانیه چون هر رندر URL تازه می‌سازه و تلگرام پیش‌نمایشِ لینکِ ندیده رو
   به‌موقع واکشی نمی‌کنه.
 - **گرم نگه‌داشتن پرطرفدارها**. هر درخواست یک hit حساب می‌شه و agentِ
   `chart-refresher` هر `chart.refresh_interval` پرتقاضاترین
   `chart.hot_set_size` نماد رو دوباره بررسی می‌کنه. اگر قیمت تکون
   نخورده باشه **چیزی رندر و آپلود نمی‌شه** — فقط تاریخ کش تازه می‌شه؛
-  این تنها دلیلیه که رفرشِ هر ۱۵ ثانیه روی کل مجموعه ارزون درمیاد.
+  این تنها دلیلیه که رفرشِ هر 15 ثانیه روی کل مجموعه ارزون درمیاد.
   رتبه‌بندی با گذشت زمان افت می‌کنه، پس «محبوبیت» یعنی تقاضای همین حالا،
   نه مجموع درخواست‌ها از زمان بالا آمدن پروسه.
 - **اولویت**. درخواستِ یک نمادِ کش‌نشده از کل صفِ پس‌زمینه جلو می‌زنه و

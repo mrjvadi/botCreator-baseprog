@@ -7,10 +7,11 @@ WORKDIR /src
 # Caps the compiler's own parallel worker count — see baseProg's own
 # Dockerfile for the incident that motivated this (a handful of
 # overlapping builds exhausted a small server's RAM+swap together).
-ENV GOFLAGS="-p=2"
+ENV GOFLAGS="-p=1"
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
+COPY cmd ./cmd
+COPY internal ./internal
 RUN CGO_ENABLED=0 go build -o /out/admin ./cmd/admin
 
 FROM gcr.io/distroless/static-debian12:nonroot

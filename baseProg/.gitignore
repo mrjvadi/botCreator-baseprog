@@ -1,15 +1,19 @@
 .env
 .env.*
+!.env.example
 /bin/
 *.exe
 *.test
 *.out
 *.log
 .DS_Store
-/data/
 /.claude/
-/.agents/
-*.md
 # Bus identity material (seeds, TLS keys, generated server config)
 bus-secrets/
 *.seed
+*.pem
+*.key
+id_rsa*
+*.session
+/backups/
+/data/cdn/

@@ -5,7 +5,7 @@
 - مدل: پروژه کامل چندبخشی؛ 14 سرویس (12 سرویس فعلی به‌علاوه stt مرکزی ساخته‌نشده و nil ایجنت مشترک ساخته‌نشده داخل baseprog) و پنل عملیات جدا baseprog-admin
 - زبان گزارش: فارسی؛ قالب رقم: 123 (انگلیسی)
 - مخزن و مبنا: commit 4045039؛ قانون‌ها از کد استخراج و در دادگاه‌ها تصویب شدند، نه از سندها
-- شمار قوانین خاص این رجیستری: 320 قانون؛ 284 approved و 36 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 376 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
+- شمار قوانین خاص این رجیستری: 322 قانون؛ 286 approved و 36 draft. قوانین عمومی حاکم RulesSkill نسخه 1.1.0 جدا از این شمارش 56 قانون است (بخش «قوانین عمومی حاکم» همین سند) و جمع قوانین حاکم پروژه 378 قانون می‌شود؛ قانون عمومی جای قانون خاص را نمی‌گیرد. قانون دوگانه دادگاه تخصصی (approved در هنجار و draft در سازوکار) وضعیت اصلی‌اش approved است و دوگانگی‌اش در مدخل نوشته شده
 - تصمیم‌های فقط مالک: در laws/reports/owner-decisions.md
 
 ## ترتیب خواندن
@@ -148,6 +148,8 @@
 - LAW-BASEPROG-ADMIN-17 — صفحه پنل فارسی RTL و تک‌فایل embed شده است — approved
 - LAW-BASEPROG-ADMIN-18 — قرارداد ریشه مخزن: دو ماژول، env جدا، secret بیرون از گیت — approved
 - LAW-BASEPROG-ADMIN-19 — نشست امن و دامنه پنل عملیات سطح بالاتر — approved
+- LAW-BASEPROG-ADMIN-20 — استقرار اتمیک و سلامت و backup و دانلود checksumدار | atomic deploy, health, backup and checksummed downloads — approved
+- LAW-BASEPROG-ADMIN-21 — اعتبارسنجی سرور پنل و خطای عمومی و روش صریح هر مسیر | panel server validation, generic errors and explicit methods — approved
 - LAW-BASEPROG-SAFEHTTP-01 — تنها فچر مجاز URL کاربر، با سیاست ثابت — approved
 - LAW-BASEPROG-SAFEHTTP-02 — آدرس خصوصی/رزروشده هم هنگام validate هم هنگام dial بسته است — approved
 - LAW-BASEPROG-SAFEHTTP-03 — سقف حجم و وضعیت پاسخ فچر — approved
@@ -761,6 +763,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کنترل ایجنت ادمین | admin.trigger, admin.pause, admin.resume
 
+- اصلاحیه موج 1 پنل (Rule): Operator credentials (ADMIN_API_KEYS, key:operator[:readonly]) and customer gateway keys are separate keyspaces; neither is ever accepted in the other's place, a customer plan never grants panel access, and the panel shows customer keys masked only (ADMIN-09). Agent control semantics live in ADMIN-07, not here.
 ### LAW-BASEPROG-ADMIN-03 — احراز هویت پنل fail-closed است و پلن در آن نقشی ندارد
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -783,6 +786,7 @@
 - اشتباه نیازمند اصلاح: معنای probe فعلی (هر پاسخ یعنی بالا) برای عملیات قابل اتکا نیست؛ قرارداد سلامت باید اصلاح و تست شود.
 - کلیدواژه: کانفیگ ادمین، پنهان‌کردن راز | admin.config.get, redaction
 
+- اصلاحیه موج 1 پنل (Rule): A probe reply that is a business or transport error is not proof of health for display: the panel distinguishes up, degraded (reachable with an error reply) and down (no responder), never forwards a raw service reply body to the browser beyond the masked provider-health fields, and history is labelled in-memory and temporary in the page. Until a dedicated health endpoint per service exists this degraded meaning is the contract, not any-reply-means-up.
 ### LAW-BASEPROG-ADMIN-05 — تاریخچه وضعیت فقط در حافظه و سقف‌دار است
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -805,6 +809,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: فید رویداد، جریان زنده، پیش‌نمایش | event feed subject list
 
+- اصلاحیه موج 1 پنل (Rule): The feed preview is cut on a rune boundary and masked (no raw provider keys, tokens or full payloads), a slow client sees an explicit dropped-event marker instead of silent loss, SSE connections are capped, and chart.image.updated.v1 is in the fixed subject list with its publisher identity checked like every other subject.
 ### LAW-BASEPROG-ADMIN-07 — trigger و pause و resume انتشار آتش‌وفراموش‌اند، نه تأیید اجرا
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -849,6 +854,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: تنظیمات فقط خواندنی، عکس لحظه استارت | read-only settings snapshot
 
+- اصلاحیه موج 1 پنل (Rule): The service name is validated in the panel against the closed service list before any bus call; unknown names are rejected locally, config values stay masked including nested and non-string secrets, and cdn/chart/telegram/nil coverage gaps are explicit in the page rather than silently absent.
 ### LAW-BASEPROG-ADMIN-11 — کاتالوگ نماد currency از پنل زنده و بدون restart عوض می‌شود
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -860,6 +866,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کاتالوگ نماد، ویرایش زنده، خطای هدر | currency symbol catalog live edit
 
+- اصلاحیه موج 1 پنل (Rule): Symbol writes are validated on the panel server before the bus: symbol id shape, at least one source with source and key, at least one alias with language and labels, aggregate from the closed set, body size cap, unknown fields rejected, reason and explicit confirm required, and change_to is carried through, never dropped. Direct API calls cannot bypass page-only rules.
 ### LAW-BASEPROG-ADMIN-12 — دو شکل خطای NATS از هم جداست و قاطی نمی‌شود
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -904,6 +911,7 @@
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
 - کلیدواژه: فهرست سخت‌کد، پیش‌تنظیم، رانش | hardcoded preset lists
 
+- اصلاحیه موج 1 پنل (Rule): The page renders agents and providers from the server-returned registry lists, not from a second hard-coded page list; the free-form agent field is removed and agent control accepts only a registered service/agent pair, validated on the panel server. Full registry-driven discovery of new services remains wave 2 (F2-P1-07) and is not claimed closed here.
 ### LAW-BASEPROG-ADMIN-16 — استقرار پنل secret را هرگز جابه‌جا نمی‌کند
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -915,6 +923,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: استقرار، حذف secret، محیط سرور
 
+- اصلاحیه موج 1 پنل: متن قدیمی شبکه مشترک و چک فقط 2 کلید منسوخ است؛ قرارداد جاری در LAW-BASEPROG-ADMIN-20 است (شبکه اختصاصی باس، env اجباری کامل، استقرار اتمیک، سلامت و rollback و backup).
 ### LAW-BASEPROG-ADMIN-17 — صفحه پنل فارسی RTL و تک‌فایل embed شده است
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -926,6 +935,7 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: صفحه فارسی، راست‌چین، تک فایل | persian rtl embedded page
 
+- اصلاحیه موج 1 پنل: ذخیره کلید در sessionStorage و فونت بیرونی منسوخ است؛ نشست در ADMIN-19 است و صفحه هیچ درخواست بیرونی ندارد (فونت سیستم و CSP بدون unsafe-inline برای script با hash و بدون منبع بیرونی). تک‌فایل embed تا بازنویسی چرخه بعد (C3) فقط با این کنترل‌های جبرانی می‌ماند و استثنای دائمی نیست.
 ### LAW-BASEPROG-ADMIN-18 — قرارداد ریشه مخزن: دو ماژول، env جدا، secret بیرون از گیت
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -937,6 +947,7 @@
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
 - کلیدواژه: ریشه مخزن، دو ماژول، بیرون از گیت | repository root contract modules
 
+- اصلاحیه موج 1 پنل (Rule): Every module ignore file closes .env and .env.* except .env.example, keys, seeds, logs and bus-secrets, and never hides documentation (*.md is not ignored); the panel has its own .dockerignore so .env never enters the build context.
 ## بخش SAFEHTTP
 
 ### LAW-BASEPROG-SAFEHTTP-01 — تنها فچر مجاز URL کاربر، با سیاست ثابت
@@ -1095,6 +1106,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 1 پنل: متن ثبت‌کننده رفتار ناقص بالا (بدون checksum، تگ latest، شبکه مشترک، بدون health و rollback، ignore سند) منسوخ است و قرارداد هنجاری در LAW-BASEPROG-ADMIN-20 است.
 - کلیدواژه: ایمیج، کاربر غیرروت | Docker image, nonroot, multi-stage
 
 ### LAW-BASEPROG-DEPLOY-02 — همه پورت‌های compose فقط روی localhost و سقف منابع هر سرویس
@@ -1107,6 +1119,7 @@
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه موج 0 مرز باس (Rule): Mongo, Dragonfly, and Elasticsearch run only on the private internal infra network with required authentication secrets and no published host ports; NATS runs only on the bus network with TLS and generated per-identity ACL and publishes only on loopback locally; the app mounts only the app identity bundle read-only (LAW-BASEPROG-INTERNAL-12).
+- اصلاحیه موج 1 پنل: متن ثبت‌کننده رفتار ناقص بالا (بدون checksum، تگ latest، شبکه مشترک، بدون health و rollback، ignore سند) منسوخ است و قرارداد هنجاری در LAW-BASEPROG-ADMIN-20 است.
 - کلیدواژه: کامپوز، فقط لوکال‌هاست | compose, localhost bind, resource limit
 
 ### LAW-BASEPROG-DEPLOY-03 — روی سرور مشترک، NATS و elasticsearch خود پروژه بالا نمی‌آیند
@@ -1119,6 +1132,7 @@
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه موج 0 مرز باس (Rule): The production override never joins another project's shared network. The app joins only the dedicated external baseprog_bus network (TLS bus endpoint and named identities) and baseprog_edge (reverse proxy for CDN), plus private infra for Mongo/Dragonfly; Elasticsearch is not started. Creating the networks, credentials, certificates, and bus server on the real server is an explicit owner operation and publication stays closed until proven there.
+- اصلاحیه موج 1 پنل: متن ثبت‌کننده رفتار ناقص بالا (بدون checksum، تگ latest، شبکه مشترک، بدون health و rollback، ignore سند) منسوخ است و قرارداد هنجاری در LAW-BASEPROG-ADMIN-20 است.
 - کلیدواژه: سرور مشترک، ناتس مشترک | shared server, shared NATS
 
 ### LAW-BASEPROG-DEPLOY-04 — دیپلوی هرگز .env را sync نمی‌کند و تنظیم اجباری را پیش از build چک می‌کند | deploy never syncs env and validates required configuration before build
@@ -1131,6 +1145,7 @@
 - تست و مدرک: اعتبارسنج deploy با env جعلی نمونه و کوتاه و placeholder رد و با تنظیم کامل قوی قبول شد (موج 0).
 - اشتباه نیازمند اصلاح: health check و rollback بعد از up کار موج deploy جداست (F2-P1-02).
 - اصلاحیه موج 0 (Rule): Before packing, transferring, or building, each deploy validates the server's existing .env on the server without printing values: required credentials must be present, at least 32 characters, and not sample/placeholder values, and mandatory operation settings must be set (LAW-BASEPROG-AUTH-08); the bus URL must be tls:// without embedded credentials, the exact owned identity bundle must exist on the server with no unexpected seed and no group/world-accessible seed, and removed shared tokens and the plaintext override must be absent (LAW-BASEPROG-INTERNAL-12). A failed check aborts the deploy; the .env is still never synced or written by the script.
+- اصلاحیه موج 1 پنل: متن ثبت‌کننده رفتار ناقص بالا (بدون checksum، تگ latest، شبکه مشترک، بدون health و rollback، ignore سند) منسوخ است و قرارداد هنجاری در LAW-BASEPROG-ADMIN-20 است.
 - کلیدواژه: دیپلوی، دست‌نخوردن راز، تنظیم اجباری | deploy, never sync env, required configuration
 
 ### LAW-BASEPROG-DEPLOY-05 — secret از git و docker و tar بیرون است
@@ -1142,6 +1157,7 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
+- اصلاحیه موج 1 پنل: متن ثبت‌کننده رفتار ناقص بالا (بدون checksum، تگ latest، شبکه مشترک، بدون health و rollback، ignore سند) منسوخ است و قرارداد هنجاری در LAW-BASEPROG-ADMIN-20 است.
 - کلیدواژه: نادیده‌گرفتن راز | gitignore, dockerignore, secrets excluded
 
 ## بخش CURRENCY
@@ -3924,6 +3940,31 @@
 - اشتباه نیازمند اصلاح: فونت بیرونی و تک‌فایل بودن و بازنویسی پنل طبق C3 چرخه بعد است؛ نشست در موج 0 اصلاح شد.
 - اصلاحیه موج 0 (Rule): The operator key is presented once to the login endpoint and is never stored by the page, sent as a header on panel API calls, or placed in a URL query, including the SSE stream. The server issues an opaque session in an HttpOnly, Secure, SameSite=Strict cookie, keeps the session server-side with absolute and idle expiry and server-side logout, and requires a per-session CSRF token header on every state-changing request. Repeated failed logins are locked out with a delay. The session carries the operator identity and role from the operator credential (`key:operator` or `key:operator:readonly`); a readonly operator is rejected by the server for every mutation, and downstream admin audit keeps the operator identity. The panel listens on localhost by default; wider exposure requires a TLS reverse proxy.
 - کلیدواژه: نشست امن پنل، دامنه پنل عملیات، کوکی امن، قفل ورود | secure panel session, operations panel domain, secure cookie, login lockout, CSRF
+
+
+### LAW-BASEPROG-ADMIN-20 — استقرار اتمیک و سلامت و backup و دانلود checksumدار | atomic deploy, health, backup and checksummed downloads
+- وضعیت: approved — تاریخ: 2027-01-01؛ موج 1 پنل و استقرار و اسناد، نقص‌های F2-P1-01 و 02 و 03 و 04 و 05 و 19 و 20.
+- دامنه: compose و Dockerfile و اسکریپت استقرار و backup هر دو ماژول baseProg و baseprog-admin.
+- قانون (Rule): Deploy is atomic and honest. Required environment is a closed list per deployment; a missing, empty, sample, placeholder or weak required value, a non-TLS bus URL, a wrong identity bundle, or a removed shared token aborts before packing, transfer or build, and values are never printed. The .env.example of each module lists every environment name the code and compose actually read, with empty placeholders and explanations only, never a real or sample-usable secret. A release is extracted into a new versioned directory, checksummed (sha256 of the tarball verified on the server), and switched by an atomic symlink flip under a deploy lock; files deleted in the new release never survive, the temporary transfer path is unpredictable, remote paths are quoted and validated, and .env and secrets are never packed, extracted or overwritten while .env.example is shipped. Before switching, a bounded backup of the persistent volumes is taken; after switching, health is verified and a failed health check rolls back to the previous release and image automatically. Every compose service has a real healthcheck, depends_on uses health conditions where a dependency must be ready, restart policy is uniform (unless-stopped), containers run non-root where the image allows with cap_drop ALL, no-new-privileges, pids and memory and CPU limits and bounded rotating logs under LAW-BASEPROG-DISK-01, and only loopback host ports are published. Local and server compose are separate profiles: starting the server profile never starts local-only services (nats, elasticsearch) and an absent service is never referenced by a live URL. Every file downloaded during an image build is pinned by an exact version and verified by a fixed sha256 checksum in the Dockerfile; a checksum mismatch fails the build. Image tags are exact versions, never latest; digest pinning of base images is recorded as an open owner operation until registry access is approved and the digests are read from the registry, never guessed. The jokes corpus ships inside the app image at the default path. Persistent data (mongo, dragonfly, elasticsearch, nats jetstream, cdn) lives on named volumes with a documented backup and restore script pair; restore is tested with fake data locally and a real-server restore remains an owner operation. Backup size counts toward the 2 GB per-service disk cap and old backups are pruned to a bounded keep count.
+- توضیح (Explanation): A green deploy that cannot serve, a tar extracted over the old tree, and a floating download are the same defect: the operator cannot tell what is actually running. Atomic switch plus health plus rollback makes the running release knowable and reversible, and checksums make the build input knowable.
+- جای زندگی: `baseProg/docker-compose.yml`، `baseProg/docker-compose.server.yml`، `baseprog-admin/docker-compose.yml`، `baseprog-admin/docker-compose.server.yml`، هر دو Dockerfile، `scripts/deploy.sh` و `scripts/backup.sh` و `scripts/restore.sh` هر دو ماژول، هر دو `.env.example` و `.dockerignore`.
+- چرا و منبع: حکم دادگاه بررسی کل کد، موج 1 پنل و استقرار و اسناد؛ برگه F نقص‌های F2-P1-01 تا 05 و 19 و 20 و P2های 01 و 02 و 03 و 13.
+- استثنا: ندارد؛ digest ایمیج پایه تا خواندن از registry با تایید مالک باز صریح است و حدس زده نمی‌شود.
+- تست و مدرک: اعتبارسنجی YAML و مقابله ساختاری compose با اسکریپت تست، deploy خشک با env جعلی و هر env اجباری حذف‌شده، checksum خراب، فایل حذف‌شده در نسخه تازه، قفل هم‌زمانی، backup و restore با داده جعلی، و نبود .env در context ساخت.
+- اشتباه نیازمند اصلاح: استقرار روی سرور واقعی، ساخت شبکه و credential و backup واقعی و restore روی سرور عملیات مالک است و از این مخزن اثبات نمی‌شود.
+- کلیدواژه: استقرار اتمیک، سلامت سرویس، بازگشت خودکار، پشتیبان و بازیابی، checksum دانلود، env اجباری | atomic deploy, healthcheck, rollback, backup restore, download checksum, required env
+
+### LAW-BASEPROG-ADMIN-21 — اعتبارسنجی سرور پنل و خطای عمومی و روش صریح هر مسیر | panel server validation, generic errors and explicit methods
+- وضعیت: approved — تاریخ: 2027-01-01؛ موج 1 پنل و استقرار و اسناد، نقص‌های F2-P1-10 و 11 و 12 و 13 و 22 و 23.
+- دامنه: سرور HTTP پنل baseprog-admin و صفحه آن.
+- قانون (Rule): Every panel route has an explicit method set; a wrong method is 405. Every mutation is validated on the server before any bus call: closed plan and scope sets for customer keys, owner and symbol and agent shapes, body size caps, unknown JSON fields rejected, reason and explicit confirm for destructive and catalog writes, and a customer key is only ever server-generated and shown once, never typed, never listed in full, never logged. Internal bus errors never reach the browser raw: the operator gets a fixed generic message with a correlation id and the detail stays in the server log without secrets. The readonly role is rejected by the server for every mutation, config and event previews are masked and minimal, and finer operator roles beyond admin/readonly are an owner decision that is not guessed. The page has no external requests, no native prompt or confirm, password fields for every key input with autocomplete off, an in-page consequence confirmation naming the target and effect, labels on inputs, keyboard-focusable service cards, 44px touch targets, no horizontal table scroll on a 390px phone, and polling never closes an open editor or discards filter, draft or scroll. The HTTP server has header and body limits and timeouts with an SSE exception, listens on localhost by default, and sends a CSP with no external source and no unsafe-inline script.
+- توضیح (Explanation): Page-only validation and raw internal errors turn the operator browser into an unauthenticated API client and an information leak; the server is the only boundary that counts.
+- جای زندگی: `baseprog-admin/internal/admin/handlers.go`، `auth.go`، `keys.go`، `symbols.go`، `events.go`، `status.go`، `static/index.html`، `cmd/admin/main.go`.
+- چرا و منبع: حکم دادگاه بررسی کل کد، موج 1 پنل و استقرار و اسناد؛ برگه F نقص‌های F2-P1-10 و 11 و 12 و 13 و 22 و 23 و P2های 04 و 05 و 06 و 07.
+- استثنا: بازنویسی کامل پنل با کامپوننت واقعی و Motion و چندزبانه چرخه بعد است (C3 و F2-P1-15) و این قانون آن را بسته ادعا نمی‌کند.
+- تست و مدرک: تست منفی session و CSRF و readonly و lockout و XSS و نمایش کلید و روش اشتباه و بدنه بزرگ و plan و scope ناشناخته و خطای داخلی ساختگی، و سفر کامل موبایل و دسکتاپ با کلیک واقعی.
+- اشتباه نیازمند اصلاح: نقش‌های ریزتر اپراتور و اینکه چه کسی کلید مشتری می‌سازد تصمیم مالک 8 دادگاه است و تا آن تصمیم فقط admin و readonly هست.
+- کلیدواژه: اعتبارسنجی سرور پنل، خطای عمومی، روش صریح، تایید پیامد، نقش فقط خواندنی | panel server validation, generic error, explicit method, consequence confirm, readonly role
 
 ### LAW-BASEPROG-NEWS-22 — ماتریس اجرای مجوز بازنشر خبر
 - وضعیت: approved — تاریخ: 2026-12-31

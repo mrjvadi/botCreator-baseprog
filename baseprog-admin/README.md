@@ -48,7 +48,11 @@ All over NATS, nothing else:
 | Currency provider health detail | Same probe, `currency`'s reply is rich enough to show directly |
 | Live event feed | Subscribes to every `events.*`/`*.v1` subject services actually publish |
 | Run an agent now / pause / resume it | Publishes `{"service":..,"agent":..}` to `admin.trigger` / `admin.pause` / `admin.resume` |
-| List / create / revoke a customer API key | NATS request-reply on `admin.keys.list` / `admin.keys.create` / `admin.keys.revoke` |
+| List / create / revoke a customer API key | NATS request-reply on `admin.keys.list` / `admin.keys.create` / `admin.keys.revoke` (server-generated only, shown once, masked list) |
+| Currency symbol catalog CRUD | `svc.v1.currency.symbol-*` with server-side validation, reason and confirm |
+| Read-only service config | `admin.config.get`, masked, closed service list |
+| Status history | In-memory only (labelled in the page), resets on restart |
+| Nil general management | `svc.v1.nil.admin.*` with signed project/instance scope |
 
 The other side of all of this lives in baseProg's `cmd/server/main.go`
 (the `admin.*` subscriptions) and `internal/platform/apikeys` (the
@@ -92,3 +96,19 @@ baseProg's own deploy) and brings the `admin` service up via
 `docker-compose.yml` + `docker-compose.server.yml`. It requires a
 pre-seeded `.env` on the server (see `.env.example`) and never writes
 secrets itself, same convention as baseProg's own deploy script.
+
+## Deploy, health, backup
+
+`scripts/deploy.sh` is atomic (LAW-BASEPROG-ADMIN-20): required
+`.env` values are validated on the server without printing them,
+the tarball is checksummed, extracted into a new
+`releases/<id>` tree under a deploy lock, `current` flips by
+symlink, `/healthz` must answer (it is red when the bus is
+disconnected) or the previous release and image roll back
+automatically. `.env` is never packed or overwritten;
+`.env.example` ships. The panel itself has no persistent volume;
+`scripts/backup.sh`/`restore.sh` cover volume backups where a
+deployment adds one, bounded by the 2 GB per-service disk cap.
+Local compose: `docker compose up -d --build` (panel on
+127.0.0.1:8091). Server compose joins only the dedicated
+`baseprog_bus` network.

@@ -3560,6 +3560,26 @@
       "source": "LAWS.md"
     },
     {
+      "id": "LAW-BASEPROG-ADMIN-20",
+      "kind": "law",
+      "title": "استقرار اتمیک و سلامت و backup و دانلود checksumدار | atomic deploy, health, backup and checksummed downloads",
+      "title_fa": "استقرار اتمیک و سلامت و backup و دانلود checksumدار | atomic deploy, health, backup and checksummed downloads",
+      "title_en": "",
+      "keywords": "استقرار اتمیک، سلامت سرویس، بازگشت خودکار، پشتیبان و بازیابی، checksum دانلود، env اجباری | atomic deploy, healthcheck, rollback, backup restore, download checksum, required env",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
+      "id": "LAW-BASEPROG-ADMIN-21",
+      "kind": "law",
+      "title": "اعتبارسنجی سرور پنل و خطای عمومی و روش صریح هر مسیر | panel server validation, generic errors and explicit methods",
+      "title_fa": "اعتبارسنجی سرور پنل و خطای عمومی و روش صریح هر مسیر | panel server validation, generic errors and explicit methods",
+      "title_en": "",
+      "keywords": "اعتبارسنجی سرور پنل، خطای عمومی، روش صریح، تایید پیامد، نقش فقط خواندنی | panel server validation, generic error, explicit method, consequence confirm, readonly role",
+      "status": "approved",
+      "source": "LAWS.md"
+    },
+    {
       "id": "LAW-BASEPROG-NEWS-22",
       "kind": "law",
       "title": "ماتریس اجرای مجوز بازنشر خبر",
@@ -3980,6 +4000,16 @@
     },
     {
       "from": "LAW-BASEPROG-ADMIN-19",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-ADMIN-20",
+      "to": "registry",
+      "kind": "registered_in"
+    },
+    {
+      "from": "LAW-BASEPROG-ADMIN-21",
       "to": "registry",
       "kind": "registered_in"
     },
@@ -6120,6 +6150,11 @@
     },
     {
       "from": "usage-contract",
+      "to": "LAW-BASEPROG-ADMIN-20",
+      "kind": "governed_by"
+    },
+    {
+      "from": "usage-contract",
       "to": "LAW-BASEPROG-AGENT-01",
       "kind": "governed_by"
     },
@@ -7945,6 +7980,11 @@
     },
     {
       "from": "version-1",
+      "to": "LAW-BASEPROG-ADMIN-20",
+      "kind": "includes_law"
+    },
+    {
+      "from": "version-1",
       "to": "LAW-BASEPROG-AGENT-01",
       "kind": "includes_law"
     },
@@ -9675,9 +9715,9 @@
     }
   ],
   "counts": {
-    "nodes": 390,
-    "edges": 1157,
-    "laws": 376,
+    "nodes": 392,
+    "edges": 1161,
+    "laws": 378,
     "skills": 11
   }
 }

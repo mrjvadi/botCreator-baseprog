@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.seed
+id_rsa*
+*.session
+bus-secrets
+bin
+*.test
+*.log
+.claude

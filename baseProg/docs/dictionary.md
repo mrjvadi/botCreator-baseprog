@@ -30,7 +30,7 @@ nats request svc.v1.dictionary.lookup '{"word":"cat","language":"en"}' --server 
 
 `word`/`language` اجباری، `provider` اختیاری (`mediawiki` یا
 `dictionaryapi`؛ نبودش یعنی هر provider پیکربندی‌شده به ترتیب امتحان
-می‌شه). `word` حداکثر ۶۴ کاراکتر، با NFC یونیکد نرمال می‌شه. `language`
+می‌شه). `word` حداکثر 64 کاراکتر، با NFC یونیکد نرمال می‌شه. `language`
 باید یکی از کدهای `languages` باشه.
 
 ```json
@@ -62,7 +62,7 @@ related، لیست خالی می‌ده، نه خطا.
 ```
 
 روی action رسمی `list=search` خودِ MediaWiki (نه scraping)؛ `limit`
-سقفش ۵۰. فقط عنوان واژه‌ها، نه تعریف کامل.
+سقفش 50. فقط عنوان واژه‌ها، نه تعریف کامل.
 
 ```json
 // پاسخ

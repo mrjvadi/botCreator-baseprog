@@ -106,6 +106,14 @@ func LoadKeyStore() (KeyStore, error) {
 		if err := validateOperatorKey(key); err != nil {
 			return nil, err
 		}
+		if _, dup := store[key]; dup {
+			return nil, fmt.Errorf("ADMIN_API_KEYS has a duplicate operator key")
+		}
+		for _, existing := range store {
+			if existing.ID == op.ID {
+				return nil, fmt.Errorf("ADMIN_API_KEYS has a duplicate operator id %q", op.ID)
+			}
+		}
 		store[key] = op
 	}
 	if len(store) == 0 {

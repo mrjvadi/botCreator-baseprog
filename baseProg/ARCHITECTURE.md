@@ -18,7 +18,7 @@ Quality-checked Quote
         ↓  Store.UpsertAll — اسکریپتِ Lua اتمیک (store.go)
 Redis (تنها منبعِ «آخرین قیمت»)  +  Mongo (price_history، فقط رکوردهای واقعاً تغییرکرده)
         ↓
-API (HTTP + NATS request-reply)  +  events.currency.updated / currency.quote.updated.v1
+API (HTTP + NATS request-reply)  +  currency.symbol.price_changed.v1 (مصرف‌کننده) / internal.currency.raw.* (داخلی)
 ```
 
 هر ایجنت، همزمان با نوشتنِ Quote، یک رویدادِ موفقیت/شکست هم به
@@ -71,25 +71,25 @@ Asset+Instrument رو بازی می‌کنه، و بهتر از نمونه‌ی 
 
 `/latest`/`/item`/`/symbol` کاملاً به Redis به‌عنوانِ **تنها** منبعِ
 «آخرین قیمت» وابسته‌ان. یک TTL یک کلید رو به‌خاطرِ کندبودنِ یک منبع حذف
-می‌کرد، نه به‌خاطرِ غلط‌بودنِ داده — یعنی یک ۴۰۴ی نادرست به‌جایِ یک قیمتِ
+می‌کرد، نه به‌خاطرِ غلط‌بودنِ داده — یعنی یک 404ی نادرست به‌جایِ یک قیمتِ
 کمی قدیمی‌تر (که برای یک price feed مفیدتره). سیگنالِ درستِ «قدیمی شده»
 همون وضعیتِ سلامتِ `providers`ـه (`health.go`)، نه eviction. هیچ تغییری
 روی `HSET`های `store.go` داده نشد.
 
 ### ClickHouse
 
-اعدادِ واقعی: ~۹۷۰ کلیدِ خام، tgju هر دقیقه یک‌بار (فقط رکوردهای واقعاً
+اعدادِ واقعی: ~970 کلیدِ خام، tgju هر دقیقه یک‌بار (فقط رکوردهای واقعاً
 تغییرکرده به Mongo می‌رن)، Wallex/Tabdeal مجموعاً چند رویداد در ثانیه.
 این کاملاً داخلِ محدوده‌ی راحتِ MongoDB (با ایندکسِ موجودِ
 `{symbol, recorded_at}`) ـه، خیلی دور از نیاز به یک storeِ ستونی. سرورِ
-تولید ۳.۷GB رمِ دارد، مشترک با ~۲۴ کانتینرِ یک پروژه‌ی دیگه — همین سشن
+تولید 3.7GB رمِ دارد، مشترک با ~24 کانتینرِ یک پروژه‌ی دیگه — همین سشن
 قبلاً تصمیمِ مستندی گرفت که Elasticsearch (که کدِ واقعیِ سرویسِ jokes
 بهش وابسته‌ست) عمداً روی سرورِ تولید بالا نیاد، فقط به‌خاطرِ فشارِ حافظه.
 ClickHouse بدترم بود: **هیچ** کدی امروز بهش وابسته نیست. اضافه‌کردنش
-الان ۱۰۰٪ به‌خاطرِ سند بود، ۰٪ به‌خاطرِ بارِ واقعی — دقیقاً همون چیزی که
+الان 100٪ به‌خاطرِ سند بود، 0٪ به‌خاطرِ بارِ واقعی — دقیقاً همون چیزی که
 قاعده‌ی خودِ سند («بهینه برای تعدادِ بیشترِ تکنولوژی نه») منع می‌کنه.
 
-**نقطه‌ی بازبینی**: اگه نرخِ نوشتنِ `price_history` از حدودِ ۱ میلیون
+**نقطه‌ی بازبینی**: اگه نرخِ نوشتنِ `price_history` از حدودِ 1 میلیون
 رکورد در روز رد بشه، یا یک نیازِ واقعیِ کوئریِ ستونیِ بین‌نمادی (نه فقط
 بازه‌ی زمانیِ یک نماد، که ایندکسِ فعلی خوب جواب می‌ده) پیدا بشه.
 
@@ -105,7 +105,7 @@ Wallex، نه پیام‌های عمقِ Tabdeal) امروز جایی ذخیره
 | مورد | چرا |
 |---|---|
 | **مایگریشنِ Decimal/money** | `float64` توی کلِ ریپو استفاده می‌شه (نه فقط currency)، بدونِ هیچ باگِ دقتِ گزارش‌شده — تغییرِ نوعِ `Quote.Price` روی `tgju.go`/`wallex_ws.go`/`tabdeal_ws.go`/`store.go`/`convert.go`/`service.go` و همه‌ی تست‌ها موج می‌زد، برای مشکلی که فعلاً وجود نداره. |
-| **فریم‌ورکِ عمومیِ چند-دامنه‌ایِ Provider/Collector** | currency هنوز تنها دامنه‌ایه که این‌قدر عمیق provider-adapting می‌کنه (`dictionary`/`translation`/`news` هرکدوم شکلِ خودشونو دارن، نه یکسان). تعمیم‌دادن قبل از وجودِ یک دامنه‌ی واقعیِ دومِ Data-Hub-مانند دقیقاً همون فریم‌ورکِ زودرسیه که خودِ سند (بخشِ ۱۸/۲۰) ازش منع می‌کنه. کدِ `Provider`/health همچنان داخلِ `package currency`ست. |
+| **فریم‌ورکِ عمومیِ چند-دامنه‌ایِ Provider/Collector** | currency هنوز تنها دامنه‌ایه که این‌قدر عمیق provider-adapting می‌کنه (`dictionary`/`translation`/`news` هرکدوم شکلِ خودشونو دارن، نه یکسان). تعمیم‌دادن قبل از وجودِ یک دامنه‌ی واقعیِ دومِ Data-Hub-مانند دقیقاً همون فریم‌ورکِ زودرسیه که خودِ سند (بخشِ 18/20) ازش منع می‌کنه. کدِ `Provider`/health همچنان داخلِ `package currency`ست. |
 | **OpenTelemetry** | توی `go.mod` فقط به‌صورتِ یک dependency ترانزیتیوِ استفاده‌نشده هست (از طریقِ کتابخانه‌ی transportِ Elasticsearch) — هیچ importِ واقعی‌ای توی کدِ اپلیکیشن نداره. وصل‌کردنِ واقعیِ tracing/metrics یک ابتکارِ platform-wide ـه، نه یک تغییرِ محدود به currency. |
 | **TTLِ Redis** | بالا، بخشِ Storage. |
 
@@ -119,7 +119,7 @@ Wallex، نه پیام‌های عمقِ Tabdeal) امروز جایی ذخیره
 | `events.go` | envelope و publish‌کننده‌ی رویدادهای نسخه‌دارِ جدید |
 
 همه‌چیز اضافی بود — هیچ endpoint، رویداد، یا فیلدِ موجود شکل عوض نکرد
-یا حذف نشد. `events.currency.updated`، ۶ اندپوینتِ قبلی، و اسکریپتِ Lua
+یا حذف نشد. رویداد کهنه events.currency.updated حذف شده است؛ 6 اندپوینتِ قبلی، و اسکریپتِ Lua
 اتمیکِ `UpsertAll` دقیقاً همونیه که بود.
 
 ---
@@ -127,13 +127,13 @@ Wallex، نه پیام‌های عمقِ Tabdeal) امروز جایی ذخیره
 # معماری پیکربندیِ سراسری (Platform Configuration Architecture)
 
 این بخش، برخلافِ بالا، فقط currency نیست — یک بازنگریِ آگاهانه‌ی نحوه‌ی
-پیکربندیِ **هر ۱۰ سرویسِ** این ریپوـه، طبقِ یک سندِ جداگانه (`Data Hub —
+پیکربندیِ **هر 10 سرویسِ** این ریپوـه، طبقِ یک سندِ جداگانه (`Data Hub —
 Service Configuration Examples & Global Architecture.md`). این تغییر
 **عمداً و آگاهانه** تصمیمِ قبلاً مستندشده در `plans/README.md` («هر
 سرویس پیکربندیِ خودشو مستقیم از env می‌خونه، هیچ‌وقت از یک struct
 متمرکز») رو برعکس کرد — دلیلش رو `plans/README.md`'s خودش (یادداشتِ
 تاریخ‌دارِ SUPERSEDED) مستند می‌کنه؛ خلاصه: وقتی currency به‌تنهایی
-~۱۵ متغیرِ env داشت و ۸ از ۱۰ سرویس همون کدِ connect/ping/fatal-or-degrade
+~15 متغیرِ env داشت و 8 از 10 سرویس همون کدِ connect/ping/fatal-or-degrade
 رو برای Redis/Mongo مستقل از هم کپی‌پیست کرده بودن، هزینه‌ی تمرکز دیگه
 از فایده‌ش کمتر بود.
 
@@ -143,15 +143,15 @@ Service Configuration Examples & Global Architecture.md`). این تغییر
 internal/platform/config/
 ├── config.go       — Config{App, Server, Infrastructure, Services, Providers, Observability}
 ├── types.go        — ServiceConfig/ProviderConfig/RetryConfig/CacheConfig (composition، نه یک struct غول‌پیکر)
-├── services.go     — یک XConfig تایپ‌شده به‌ازای هر ۱۰ سرویسِ واقعی (نه بیشتر)
-├── defaults.go     — Defaults() — همون پیش‌فرض‌هایی که قبلاً هرکدوم از ۱۰ سرویس در New() خودش داشت
+├── services.go     — یک XConfig تایپ‌شده به‌ازای هر 10 سرویسِ واقعی (نه بیشتر)
+├── defaults.go     — Defaults() — همون پیش‌فرض‌هایی که قبلاً هرکدوم از 10 سرویس در New() خودش داشت
 ├── loader.go       — Load(): .env → YAML → env override، همون ترتیبِ قبلی، فقط متمرکز
 ├── validation.go   — چک‌های ساختاری مشترک (URL معتبره، ...)؛ قوانینِ خاصِ یک سرویس (مثلاً MUSIC_USER_AGENT الزامی) همچنان داخلِ New()ِ خودِ اون سرویس می‌مونه
 └── clients.go      — Redis/Mongo/Elasticsearch مشترک، یک‌بار در main.go ساخته می‌شن
 
 config/
 ├── application.yaml            — شکل/رفتار عمومی (بدون secret، بدون connection string واقعی)
-├── services/currency.yaml      — تنها نمونه‌ی واقعیِ ساخته‌شده (۹ سرویسِ دیگه هنوز فایل ندارن — نبودِ فایل یعنی همون Defaults())
+├── services/currency.yaml      — تنها نمونه‌ی واقعیِ ساخته‌شده (9 سرویسِ دیگه هنوز فایل ندارن — نبودِ فایل یعنی همون Defaults())
 ├── currency-symbols.yaml       — دست‌نخورده (کاتالوگ/registry، نه رفتار سرویس)
 ├── currency-providers.yaml     — دست‌نخورده
 └── news-feeds.json             — دست‌نخورده
@@ -171,7 +171,7 @@ config/
 `*mongo.Database`ی مشترک — همه‌ی سرویس‌ها از قبل هم یک `MONGO_URL` مشترک
 داشتن، پس یک نامِ دیتابیسِ مشترک هم داشتن، فقط collection هاشون فرق
 می‌کرد)، و یک `*elasticsearch.Client` می‌سازه و به هر سرویسی که لازم داره
-تزریق می‌کنه — به‌جای اینکه ۸ سرویس هرکدوم کدِ connect/ping/fatal-or-degrade
+تزریق می‌کنه — به‌جای اینکه 8 سرویس هرکدوم کدِ connect/ping/fatal-or-degrade
 خودشونو مستقل بسازن. **تصمیمِ fatal-یا-degrade همچنان کاملاً دستِ خودِ
 هر سرویسه**، دقیقاً مثلِ قبل: `currency.New()` اگه `cfg.Redis` نال باشه
 همچنان `log.Fatalf` می‌زنه (store بدونِ Redis معنی نداره)؛
@@ -183,15 +183,15 @@ weather/translation/movies/music/jokes/dictionary/fortune/news همچنان
 
 | مورد | چرا |
 |---|---|
-| **`config/services/*.yaml` برای ۹ سرویسِ دیگه** | `Defaults()` دقیقاً همون مقدارهاییه که قبلاً هرکدوم در env داشتن — نبودِ فایل یعنی رفتارِ قبلی، بدون نیاز به فایل. `currency.yaml` یک نمونه‌ی واقعیِ کاملـه که می‌شه برای بقیه کپی کرد وقتی واقعاً لازم شد. |
+| **`config/services/*.yaml` برای 9 سرویسِ دیگه** | `Defaults()` دقیقاً همون مقدارهاییه که قبلاً هرکدوم در env داشتن — نبودِ فایل یعنی رفتارِ قبلی، بدون نیاز به فایل. `currency.yaml` یک نمونه‌ی واقعیِ کاملـه که می‌شه برای بقیه کپی کرد وقتی واقعاً لازم شد. |
 | **`internal/platform/httpclient` (یکی‌کردنِ retry/backoff مشترکِ movies/music/weather/dictionary/translation)** | یک ساده‌سازیِ واقعی و justified‌ست، ولی جدا از اصلِ درخواست (تمرکزِ config) — به تعویق افتاد، نه رد شد. |
 | **رجیستریِ provider برای news/jokes/dictionary (`config/providers/*/providers.yaml`)** | این سه سرویس واقعاً چند provider دارن (کاندیدِ خوبی برای الگوی `currency/provider.go`)، ولی همین الان از طریقِ `NEWS_PROVIDERS`/`JOKES_PROVIDERS`/`DICTIONARY_PROVIDERS` (که حالا از `Config` میان، نه مستقیم از env) کاملاً کار می‌کنن — به تعویق افتاد. |
-| **`config/environments/{local,development,staging,production}.yaml`** | این ریپو دقیقاً ۲ هدفِ استقرارِ واقعی داره (dev محلی، سرورِ تولید)، هر دو از قبل با `.env` کاملاً متمایزن. یک لایه‌ی سومِ تمایز روی یک مکانیزمِ دوتاییِ همین الان کاملاً کارآمد، پیچیدگیه بدونِ مصرف‌کننده. |
+| **`config/environments/{local,development,staging,production}.yaml`** | این ریپو دقیقاً 2 هدفِ استقرارِ واقعی داره (dev محلی، سرورِ تولید)، هر دو از قبل با `.env` کاملاً متمایزن. یک لایه‌ی سومِ تمایز روی یک مکانیزمِ دوتاییِ همین الان کاملاً کارآمد، پیچیدگیه بدونِ مصرف‌کننده. |
 | **فیلدِ `Postgres` در `InfrastructureConfig`** | `plans/README.md` دوبار رد کرده («هیچی توی نقشه‌ی راهِ فعلی به تراکنش/رابطه‌ای نیاز نداره»). یک بلوکِ استفاده‌نشده فقط چون نمونه‌ی سند یکی داره، دقیقاً همون اشتباهیه که خودِ این سند برای ClickHouse/MinIO رد کرده بود. |
 
 ## مثالِ فرضی: اضافه‌کردنِ یک سرویسِ «Crypto» (پیاده‌سازی نشده)
 
-برای اثباتِ توسعه‌پذیری، طبقِ ۷ قدمِ خودِ سند، بدونِ ساختنِ هیچ فایلِ
+برای اثباتِ توسعه‌پذیری، طبقِ 7 قدمِ خودِ سند، بدونِ ساختنِ هیچ فایلِ
 واقعی:
 
 1. `CryptoConfig` در `internal/platform/config/services.go` (embed
@@ -200,13 +200,13 @@ weather/translation/movies/music/jokes/dictionary/fortune/news همچنان
 3. مقدارِ پیش‌فرض در `defaults.go`.
 4. `config/services/crypto.yaml` (اختیاری — نبودش یعنی همون پیش‌فرض).
 5. `reg.Register(crypto.New(crypto.Config{CryptoConfig: cfg.Services.Crypto, Redis: redisClient, ...}))`
-   در `main.go` — یک خط، مثلِ ۱۰ تای دیگه.
+   در `main.go` — یک خط، مثلِ 10 تای دیگه.
 6. اگه چند provider واقعی داره: `crypto/provider.go` رو از روی
    `currency/provider.go` کپی کن + `config/providers/crypto/providers.yaml`.
-7. تست‌ها — دقیقاً همون الگویی که هر ۱۰ سرویسِ دیگه دارن.
+7. تست‌ها — دقیقاً همون الگویی که هر 10 سرویسِ دیگه دارن.
 
 هیچ‌کدومِ این قدم‌ها به تغییرِ منطقِ config یا service ای دیگه نیاز نداره
-— دقیقاً همون چیزی که سند (بخشِ ۲۰) خواسته بود.
+— دقیقاً همون چیزی که سند (بخشِ 20) خواسته بود.
 
 # پنل مدیریتی — یک ریپوی کاملاً جدا (`baseprog-admin`)
 

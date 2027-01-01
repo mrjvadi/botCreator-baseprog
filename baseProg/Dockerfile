@@ -1,3 +1,5 @@
+# Downloads are checksum-pinned (ADMIN-20): a changed font or
+# resvg binary fails the build instead of silently shipping.
 # Multi-stage: build inside a golang image (no Go toolchain needed on the
 # host running `docker compose build`), ship only the static binary +
 # config/ in the final image.
@@ -8,10 +10,13 @@ WORKDIR /src
 # (each spawning several ~1GB `compile` workers) can exhaust a small
 # server's RAM+swap together, well past what any per-container runtime
 # mem_limit would have caught, since that only governs the run stage.
-ENV GOFLAGS="-p=2"
+ENV GOFLAGS="-p=1"
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
+COPY cmd ./cmd
+COPY internal ./internal
+COPY config ./config
+COPY data ./data
 RUN CGO_ENABLED=0 go build -o /out/server ./cmd/server
 
 FROM alpine:3.20
@@ -41,11 +46,14 @@ RUN apk add --no-cache --virtual .chart-build curl tar \
     && mkdir -p /usr/share/fonts/baseprog \
     && curl -fsSL -o /usr/share/fonts/baseprog/Vazirmatn.ttf \
          "https://github.com/google/fonts/raw/main/ofl/vazirmatn/Vazirmatn%5Bwght%5D.ttf" \
+    && echo "696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca  /usr/share/fonts/baseprog/Vazirmatn.ttf" | sha256sum -c - \
     && curl -fsSL -o /usr/share/fonts/baseprog/Inter.ttf \
          "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" \
+    && echo "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031  /usr/share/fonts/baseprog/Inter.ttf" | sha256sum -c - \
     && fc-cache -f \
     && curl -fsSL -o /tmp/resvg.tar.gz \
          "https://github.com/linebender/resvg/releases/download/v0.48.1/resvg-linux-x86_64.tar.gz" \
+    && echo "fa8c26495a187e592c501db15bf9e8a9fdc051d4b2b336b39703d5b59f912b9d  /tmp/resvg.tar.gz" | sha256sum -c - \
     && tar xzf /tmp/resvg.tar.gz -C /usr/local/bin \
     && chmod +x /usr/local/bin/resvg \
     && rm /tmp/resvg.tar.gz \
@@ -54,6 +62,8 @@ RUN apk add --no-cache --virtual .chart-build curl tar \
 WORKDIR /app
 COPY --from=build /out/server ./server
 COPY config ./config
+# Jokes corpus ships in the image at the default path (F2-P1-06).
+COPY data/jokes ./data/jokes
 EXPOSE 8090 8095
 RUN adduser -D -u 10001 app && mkdir -p /app/data/cdn && chown -R 10001:10001 /app
 USER 10001:10001

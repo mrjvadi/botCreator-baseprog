@@ -40,7 +40,7 @@ baseprog خانه مشترک سرویس‌های همه پروژه‌های ما
 
 ## قانون‌های حاکم
 
-- رجیستری کامل: laws/LAWS.md با 319 قانون خاص (282 approved و 37 draft) و 56 قانون عمومی حاکم RulesSkill نسخه 1.1.0 در rules-skill/laws/ (جمع 375 قانون حاکم).
+- رجیستری کامل: laws/LAWS.md با 322 قانون خاص (286 approved و 36 draft) و 56 قانون عمومی حاکم RulesSkill نسخه 1.1.0 در rules-skill/laws/ (جمع 378 قانون حاکم).
 - قرارداد استفاده و انتشار و نسخه: LAW-BASEPROG-USE-01 تا LAW-BASEPROG-USE-11.
 - اکانت و اجاره تلگرامی: LAW-BASEPROG-TELEGRAM-09 تا LAW-BASEPROG-TELEGRAM-16.
 - ترافیک: LAW-BASEPROG-TRAFFIC-01 تا LAW-BASEPROG-TRAFFIC-13؛ تبدیل صدا: LAW-BASEPROG-STT-01 تا LAW-BASEPROG-STT-12؛ ارتباط داخلی: LAW-BASEPROG-INTERNAL-01 تا LAW-BASEPROG-INTERNAL-12؛ APIهای تازه: LAW-BASEPROG-API-01 تا LAW-BASEPROG-API-16؛ نیل ایجنت: LAW-BASEPROG-NIL-01 تا LAW-BASEPROG-NIL-18.

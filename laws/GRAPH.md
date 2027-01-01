@@ -1,9 +1,9 @@
 # گراف پروژه
 
-- گره: 390
-- قانون: 376
+- گره: 392
+- قانون: 378
 - اسکیل: 11
-- یال: 1157
+- یال: 1161
 
 ## گره‌ها
 - `registry` (registry) — /home/hatch/workspace/baseprog-rules/repo/laws
@@ -362,6 +362,8 @@
 - `LAW-BASEPROG-INTERNAL-11` (law) — معادل اثبات‌شده جدایی مستاجر در دیتابیس غیر SQL
 - `LAW-BASEPROG-INTERNAL-12` (law) — هویت داخلی هر سرویس و پنل و ایجنت، ACL سمت سرور و زمینه واگذاری امضاشده | internal identity per service panel and agent, server-side ACL, signed delegation
 - `LAW-BASEPROG-ADMIN-19` (law) — نشست امن و دامنه پنل عملیات سطح بالاتر
+- `LAW-BASEPROG-ADMIN-20` (law) — استقرار اتمیک و سلامت و backup و دانلود checksumدار | atomic deploy, health, backup and checksummed downloads
+- `LAW-BASEPROG-ADMIN-21` (law) — اعتبارسنجی سرور پنل و خطای عمومی و روش صریح هر مسیر | panel server validation, generic errors and explicit methods
 - `LAW-BASEPROG-NEWS-22` (law) — ماتریس اجرای مجوز بازنشر خبر
 - `LAW-BASEPROG-CURRENCY-32` (law) — تازه‌سازی ظاهری گیت پول را دور نمی‌زند
 - `LAW-BASEPROG-NIL-01` (law) — نیل ایجنت سرویس مشترک چهاردهم baseprog است و مرز پلتفرم ربات جدا می‌ماند | nil agent is the fourteenth shared baseprog service and the bot-platform boundary stays separate

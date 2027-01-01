@@ -27,7 +27,7 @@ nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}' --server $NATS_URL
 {"name": "Tehran", "count": 10, "language": "en"}
 ```
 
-فقط `name` اجباریه؛ `count` سقفش ۵۰، `language` کد دو‌حرفی (پیش‌فرض
+فقط `name` اجباریه؛ `count` سقفش 50، `language` کد دو‌حرفی (پیش‌فرض
 `en`).
 
 ```json
@@ -64,7 +64,7 @@ nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}' --server $NATS_URL
 
 ### `svc.v1.weather.forecast`
 
-مثل `current` + `days` (پیش‌فرض ۷، سقف ۱۶) + `hourly`/`daily` (رشته‌ی
+مثل `current` + `days` (پیش‌فرض 7، سقف 16) + `hourly`/`daily` (رشته‌ی
 کاما-جدا از فیلدهای دلخواه، از یک allow-list ثابت — فیلد ناشناخته
 `400`).
 
@@ -86,9 +86,9 @@ nats request svc.v1.weather.current '{"lat":35.7,"lon":51.4}' --server $NATS_URL
 
 | Endpoint | TTL |
 |---|---|
-| `geocode` | ۲۴ ساعت |
-| `current` | ۵ دقیقه |
-| `forecast` | ۱۵ دقیقه |
+| `geocode` | 24 ساعت |
+| `current` | 5 دقیقه |
+| `forecast` | 15 دقیقه |
 
 اگه Redis در دسترس نباشه، fail-open — هر درخواست مستقیم و تازه از
 Open-Meteo جواب می‌گیره، فقط کندتر.

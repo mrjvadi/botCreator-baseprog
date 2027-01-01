@@ -4,9 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>پنل عملیات baseProg</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:,">
+<!-- No external requests (ADMIN-21): system font stack only. -->
 <style>
   :root {
     --bg: #090c10;
@@ -26,8 +25,8 @@
     --warn: #fbbf24;   --warn-soft: rgba(251, 191, 36, 0.12);
     --stale: #a78bfa;  --stale-soft: rgba(167, 139, 250, 0.12);
     --bad: #f87171;    --bad-soft: rgba(248, 113, 113, 0.12);
-    --mono: 'JetBrains Mono', monospace;
-    --sans: 'Vazirmatn', -apple-system, system-ui, sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --sans: -apple-system, system-ui, 'Segoe UI', Tahoma, sans-serif;
     --shadow: 0 16px 36px -12px rgba(0,0,0,.6);
     --shadow-sm: 0 4px 20px -4px rgba(0,0,0,.4);
     --r-panel: 16px;
@@ -161,7 +160,7 @@
   .main { min-width: 0; display: flex; flex-direction: column; }
   .topbar {
     display: flex; align-items: center; justify-content: space-between; padding: 16px 36px;
-    background: rgba(15, 20, 28, 0.7); backdrop-filter: blur(16px);
+    background: var(--surface); backdrop-filter: blur(16px);
     position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--border);
   }
   .topbar h1 { font-size: 18px; font-weight: 800; margin: 0; }
@@ -190,7 +189,10 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 4px 14px var(--accent-glow); }
   .btn.primary:hover { filter: brightness(1.08); color: var(--accent-ink); transform: translateY(-1px); }
   .btn.danger:hover { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
-  .btn.small { padding: 6px 12px; font-size: 11.5px; border-radius: 7px; }
+  .btn.small { padding: 6px 12px; font-size: 11.5px; border-radius: 7px; min-height: 44px; }
+  .btn, .svc-tab, .nav-item, .logout-btn { min-height: 44px; }
+  .field-label { display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin-bottom:6px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   .btn:disabled { opacity: .5; cursor: default; transform: none; box-shadow: none; }
 
   h2.section-title { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); margin: 0 0 14px; }
@@ -359,13 +361,13 @@
   .feed-row:last-child { border-bottom: none; }
   .feed-time { color: var(--ink-faint); flex: none; direction: ltr; font-size: 11.5px; }
   .feed-subject { color: var(--accent); flex: none; direction: ltr; font-weight: 600; }
-  .feed-preview { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; flex: 1; }
+  .feed-preview { color: var(--ink-soft); overflow-wrap: anywhere; white-space: pre-wrap; direction: ltr; text-align: left; flex: 1; min-width: 0; }
   .feed-empty, .keys-empty { padding: 36px; text-align: center; color: var(--ink-faint); font-size: 13.5px; background: var(--surface); border-radius: var(--r-panel); }
 
   footer.foot { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--border-light); font-size: 12px; color: var(--ink-faint); line-height: 1.6; }
 
   /* ---- Toasts ---- */
-  .toast-stack { position: fixed; left: 24px; bottom: 24px; z-index: 100; display: flex; flex-direction: column-reverse; gap: 10px; max-width: 360px; width: calc(100% - 48px); }
+  .toast-stack { position: fixed; left: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 100; display: flex; flex-direction: column-reverse; gap: 10px; max-width: 360px; width: calc(100% - 48px); }
   .toast-item {
     background: var(--surface); border: 1px solid var(--border); border-inline-start: 4px solid var(--ink-faint);
     border-radius: var(--r-control); padding: 12px 14px; font-size: 13px; box-shadow: var(--shadow);
@@ -388,9 +390,9 @@
     /* Off-canvas sidebar */
     .sidebar {
       position: fixed; top: 0; bottom: 0; right: 0; width: 280px; max-width: 80vw;
-      box-shadow: -10px 0 30px rgba(0,0,0,0.5); transform: translateX(100%);
+      box-shadow: -10px 0 30px rgba(0,0,0,0.5); transform: translateX(105%); visibility: hidden;
     }
-    .sidebar.open { transform: translateX(0); }
+    .sidebar.open { transform: translateX(0); visibility: visible; }
 
     .topbar { padding: 12px 18px; }
     .mobile-menu-btn { display: flex; align-items: center; justify-content: center; }
@@ -411,6 +413,14 @@
     .create-key input, .create-key select, .create-key button { width: 100%; }
 
     .feed-row { flex-direction: column; gap: 4px; }
+    table { min-width: 0; }
+    thead { display: none; }
+    tbody tr { display: block; padding: 10px 14px; border-bottom: 1px solid var(--border-light); }
+    tbody td { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: none; overflow-wrap: anywhere; }
+    .keys-wrap { overflow-x: visible; }
+    .grid { grid-template-columns: 1fr; }
+    .detail-head { flex-wrap: wrap; gap: 10px; }
+    .sym-filter { width: 100%; }
     .toast-stack { left: 14px; bottom: 14px; width: calc(100% - 28px); }
   }
 </style>
@@ -514,7 +524,7 @@
           <div class="sec-top">
             <h2 class="section-title">کاتالوگِ نمادها</h2>
             <div style="display:flex; gap:8px;">
-              <input id="symFilter" class="sym-filter" placeholder="جستجو (id، یا برچسب به هر زبانی)…">
+              <label class="field-label" for="symFilter">جستجوی نماد</label><input id="symFilter" class="sym-filter" placeholder="جستجو (id، یا برچسب به هر زبانی)…">
               <button class="btn primary small" id="symNewBtn">+ نمادِ جدید</button>
             </div>
           </div>
@@ -562,12 +572,7 @@
         <section class="block">
           <h2 class="section-title">کنترلِ Agentها</h2>
           <div id="detailAgents"></div>
-          <div class="custom-control">
-            <input id="customAgentName" placeholder="نامِ agent">
-            <button class="btn small" id="customTrigger">اجرا</button>
-            <button class="btn small" id="customPause">توقف</button>
-            <button class="btn small" id="customResume">ازسرگیری</button>
-          </div>
+          <p class="cfg-note">فقط agentهای ثبت‌شده بالا قابل کنترل‌اند؛ نام آزاد پذیرفته نمی‌شود.</p>
         </section>
 
         <section class="block">
@@ -589,8 +594,8 @@
         <div id="generatedKeyWrap"></div>
         <div class="keys-wrap" id="keysTableWrap"></div>
         <div class="create-key">
-          <input id="newKeyOwner" placeholder="مالک (owner)">
-          <input id="newKeyScopes" placeholder="scopeها با کاما: currency,news/latest">
+          <label class="field-label" for="newKeyOwner">مالک</label><input id="newKeyOwner" placeholder="مالک (owner)">
+          <label class="field-label" for="newKeyScopes">scopeها</label><input id="newKeyScopes" placeholder="scopeها با کاما: currency,news/latest">
           <select id="newKeyPlan">
             <option value="free">free (30/min)</option>
             <option value="pro">pro (600/min)</option>
@@ -598,7 +603,7 @@
           <button class="btn primary" id="createKey">ساختِ کلید</button>
         </div>
         <div class="create-key">
-          <input id="migLegacyKey" type="password" placeholder="کلیدِ قدیمی" autocomplete="off">
+          <label class="field-label" for="migLegacyKey">کلید قدیمی</label><input id="migLegacyKey" type="password" placeholder="کلیدِ قدیمی" autocomplete="off">
           <input id="migOwner" placeholder="مالک">
           <input id="migScopes" placeholder="scopeها با کاما">
           <select id="migPlan"><option value="free">free</option><option value="pro">pro</option></select>
@@ -619,7 +624,19 @@
   </div>
 </div>
 
-<div class="toast-stack" id="toastStack"></div>
+<div class="mobile-overlay" id="confirmOverlay" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="login-card" style="margin: 12vh auto; max-width: 440px;">
+    <h1 id="confirmTitle">تایید</h1>
+    <p id="confirmBody"></p>
+    <label class="field-label" for="confirmReason" id="confirmReasonLabel">دلیل (اجباری)</label>
+    <input id="confirmReason" autocomplete="off">
+    <div style="display:flex; gap:10px;">
+      <button class="btn primary" id="confirmYes" style="flex:1;">تایید و انجام</button>
+      <button class="btn" id="confirmNo" style="flex:1;">انصراف</button>
+    </div>
+  </div>
+</div>
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
 <script>
 (() => {
@@ -665,6 +682,28 @@
     toastStack.appendChild(el);
     setTimeout(remove, duration || 4500);
     return el;
+  }
+
+  // In-page consequence confirmation (ADMIN-21): no native
+  // confirm/prompt; destructive actions name the target and effect
+  // and require a reason that travels to the server.
+  function askConfirm(title, body, needReason) {
+    return new Promise((resolve) => {
+      const ov = $('confirmOverlay'), reason = $('confirmReason');
+      $('confirmTitle').textContent = title;
+      $('confirmBody').textContent = body;
+      reason.value = '';
+      reason.hidden = !needReason;
+      $('confirmReasonLabel').hidden = !needReason;
+      ov.classList.add('active');
+      reason.focus();
+      const done = (v) => { ov.classList.remove('active'); resolve(v); };
+      $('confirmYes').onclick = () => {
+        if (needReason && !reason.value.trim()) { showToast('دلیل اجباری است', 'error'); return; }
+        done(needReason ? reason.value.trim() : true);
+      };
+      $('confirmNo').onclick = () => done(null);
+    });
   }
 
   async function api(path, opts = {}) {
@@ -758,6 +797,15 @@
 
   function refreshCurrentPage(force) {
     if (!loggedIn) return;
+    // Polling never destroys a draft (F2-P1-14): an open editor, a
+    // focused input or a generated key on screen pauses the
+    // destructive re-render until the operator finishes.
+    if (!force) {
+      const ae = document.activeElement;
+      const editing = ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName);
+      if (editing) return;
+      if (!$('symEditor').hidden) return;
+    }
     if (currentPage === 'dashboard') loadDashboard();
     else if (currentPage === 'services') loadServiceDetail(force);
     else if (currentPage === 'keys') loadKeys();
@@ -783,7 +831,7 @@
   }
 
   // ================= dashboard page =================
-  function pill(up) { return `<span class="pill ${up ? 'up' : 'down'}">${up ? 'up' : 'down'}</span>`; }
+  function pill(up, state) { const st = state || (up ? 'up' : 'down'); return `<span class="pill ${st === 'up' ? 'up' : 'down'}">${escapeHtml(st)}</span>`; }
 
   function sparkline(samples) {
     if (!samples || samples.length < 2) return '';
@@ -805,16 +853,18 @@
       const data = await loadStatusAndHistory();
       const probed = new Set(data.services.map(s => s.service));
       svcEl.innerHTML = data.services.map(s => `
-        <div class="svc-card" data-jump="${escapeHtml(s.service)}">
-          <div class="svc-top"><span class="svc-name">${escapeHtml(s.service)}</span>${pill(s.up)}</div>
+        <div class="svc-card" tabindex="0" role="button" aria-label="${escapeHtml(s.service)}" data-jump="${escapeHtml(s.service)}">
+          <div class="svc-top"><span class="svc-name">${escapeHtml(s.service)}</span>${pill(s.up, s.state)}</div>
           <div class="svc-meta"><span>${escapeHtml(s.up ? s.latency_ms + ' ms' : (s.error || 'unreachable'))}</span>${sparkline(historyByService[s.service])}</div>
         </div>`).join('') + (data.all_services || []).filter(s => !probed.has(s)).map(s => `
-        <div class="svc-card" data-jump="${escapeHtml(s)}">
+        <div class="svc-card" tabindex="0" role="button" aria-label="${escapeHtml(s)}" data-jump="${escapeHtml(s)}">
           <div class="svc-top"><span class="svc-name">${escapeHtml(s)}</span></div>
           <div class="svc-meta"><span>بدونِ probe — تنظیمات در دسترسه</span></div>
         </div>`).join('');
       svcEl.querySelectorAll('.svc-card').forEach(card => {
-        card.onclick = () => { selectedService = card.dataset.jump; goToPage('services'); };
+        const jump = () => { selectedService = card.dataset.jump; goToPage('services'); };
+        card.onclick = jump;
+        card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump(); } };
       });
     } catch (e) {
       svcEl.innerHTML = `<div class="empty-note">خطا: ${escapeHtml(e.message)}</div>`;
@@ -823,11 +873,8 @@
 
   // ================= services page =================
   let selectedService = 'currency';
-  const knownAgentsByService = {
-    currency: ['tgju-fetcher', 'wallex-ws', 'tabdeal-ws'],
-    news: ['global-news-fetcher'], movies: ['tmdb-movies-fetcher'], music: ['musicbrainz-music-fetcher'],
-    jokes: ['jokes-fetcher'], fortune: ['ganjoor-hafez-sync'], dictionary: ['dictionary-sync'],
-  };
+  // Agents come from the server registry list in /api/status
+  // (triggerable_agents), never a second hard-coded page list.
 
   function renderTabs(allServices) {
     $('svcTabs').innerHTML = allServices.map(s =>
@@ -839,8 +886,13 @@
 
   const actionVerbs = { trigger: 'اجرا', pause: 'توقف', resume: 'ازسرگیری' };
   async function control(action, service, agent) {
+    let reason = '';
+    if (action === 'pause') {
+      reason = await askConfirm('توقف agent', `agent ${service}/${agent} متوقف می‌شود و تا ازسرگیری اجرا نمی‌شود.`, true);
+      if (!reason) return;
+    }
     try {
-      await api('/api/' + action, { method: 'POST', body: JSON.stringify({ service, agent }) });
+      await api('/api/' + action, { method: 'POST', body: JSON.stringify({ service, agent, reason, confirm: true }) });
       showToast(`${actionVerbs[action]} منتشر شد → ${service}/${agent}`, 'success');
     } catch (e) {
       showToast(`خطا: ${e.message}`, 'error');
@@ -848,13 +900,6 @@
   }
 
 
-  $('customTrigger').onclick = () => customControl('trigger');
-  $('customPause').onclick = () => customControl('pause');
-  $('customResume').onclick = () => customControl('resume');
-  function customControl(action) {
-    const a = $('customAgentName').value.trim();
-    if (a) control(action, selectedService, a);
-  }
 
   // ================= currency symbol catalog (full CRUD) =================
   let symbolsCache = [];   // last /api/currency/symbols summary list
@@ -992,7 +1037,7 @@
     if (rec.aliases.length === 0) { showToast('حداقل یک زبان/برچسب لازمه', 'error'); return; }
     const reason = $('symWriteReason').value.trim();
     if (!reason) { showToast('دلیل تغییر اجباری است', 'error'); return; }
-    if (!confirm(`نمادِ «${rec.symbol}» با این نگاشت ذخیره بشه؟`)) return;
+    if (!(await askConfirm('ذخیره نماد', `نماد ${rec.symbol} با این نگاشت همین لحظه فعال می‌شود.`, false))) return;
     rec.reason = reason;
     rec.confirm = true;
     try {
@@ -1024,9 +1069,9 @@
     if (!editingSymbol) return;
     const reason = $('symDeleteReason').value.trim();
     if (!reason) { showToast('دلیل حذف اجباری است', 'error'); return; }
-    if (!confirm(`نمادِ «${editingSymbol}» برای همیشه حذف بشه؟`)) return;
+    if (!(await askConfirm('حذف نماد', `نماد ${editingSymbol} برای همیشه از کاتالوگ حذف می‌شود.`, false))) return;
     try {
-      await api('/api/currency/symbol?symbol=' + encodeURIComponent(editingSymbol), { method: 'DELETE', body: JSON.stringify({ reason }) });
+      await api('/api/currency/symbol?symbol=' + encodeURIComponent(editingSymbol), { method: 'DELETE', body: JSON.stringify({ reason, confirm: true }) });
       showToast(`${editingSymbol} حذف شد`, 'success');
       editingSymbol = null;
       editingVersion = null;
@@ -1080,7 +1125,7 @@
       const svc = lastStatus.services.find(s => s.service === selectedService);
       $('detailName').textContent = selectedService;
       if (svc) {
-        $('detailPill').outerHTML = `<span class="pill ${svc.up ? 'up' : 'down'}" id="detailPill">${svc.up ? 'up' : 'down'}</span>`;
+        $('detailPill').outerHTML = `<span class="pill ${svc.up ? 'up' : 'down'}" id="detailPill">${escapeHtml(svc.state || (svc.up ? 'up' : 'down'))}</span>`;
         $('detailMeta').textContent = svc.up ? `latency ${svc.latency_ms}ms` : (svc.error || 'unreachable');
       } else {
         $('detailPill').outerHTML = `<span class="pill" id="detailPill"></span>`;
@@ -1105,12 +1150,11 @@
       const symBlock = $('detailSymbolsBlock');
       const isCurrency = selectedService === 'currency';
       symBlock.hidden = !isCurrency;
-      if (isCurrency) {
-        $('symEditor').hidden = true;
+      if (isCurrency && $('symEditor').hidden) {
         loadSymbolsTable();
       }
 
-      const agents = knownAgentsByService[selectedService] || [];
+      const agents = (lastStatus.triggerable_agents || []).filter(p => (p.Service || p.service) === selectedService).map(p => p.Agent || p.agent);
       $('detailAgents').innerHTML = agents.length ? agents.map(a => `
         <div class="agent-row">
           <span class="agent-name">${escapeHtml(a)}</span>
@@ -1121,7 +1165,7 @@
           </div>
         </div>`).join('') : `<div class="empty-note">این سرویس agentِ زمان‌بندی‌شده نداره.</div>`;
 
-      $('detailConfig').innerHTML = '<div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div>';
+      if (!$('detailConfig').children.length) $('detailConfig').innerHTML = '<div class="skel skel-row"></div>';
       try {
         const cfgRes = await api('/api/config?service=' + encodeURIComponent(selectedService));
         $('detailConfig').innerHTML = renderConfigTree(cfgRes.config);
@@ -1172,13 +1216,14 @@
     const rotateBtn = e.target.closest('[data-rotate-key]');
     try {
       if (revokeBtn) {
-        if (!confirm('این کلید همین لحظه در همه مسیرها لغو شود؟')) return;
-        const res = await api('/api/keys?key_id=' + encodeURIComponent(revokeBtn.dataset.revokeKey), { method: 'DELETE' });
+        const reason = await askConfirm('لغو کلید', 'این کلید همین لحظه در همه مسیرها لغو می‌شود و برنمی‌گردد.', true);
+        if (!reason) return;
+        const res = await api('/api/keys?key_id=' + encodeURIComponent(revokeBtn.dataset.revokeKey), { method: 'DELETE', body: JSON.stringify({ reason, confirm: true }) });
         showToast('لغو شد: ' + res.key.masked, 'success');
         loadKeys();
       } else if (rotateBtn) {
         // Server-generated only; no manual key prompt (AUTH-05).
-        if (!confirm('کلید تازه فقط سروری تولید می‌شود و کلید قبلی فوراً لغو می‌شود؛ ادامه؟')) return;
+        if (!(await askConfirm('چرخش کلید', 'کلید تازه فقط سروری تولید می‌شود، فقط یک بار نشان داده می‌شود و کلید قبلی فوراً لغو می‌شود.', false))) return;
         const res = await api('/api/keys/rotate', { method: 'POST', body: JSON.stringify({ key_id: rotateBtn.dataset.rotateKey }) });
         showToast('چرخید: ' + res.key.masked, 'success');
         showGeneratedKey(res); loadKeys();
@@ -1236,9 +1281,10 @@
     } catch (e) { showToast('خطا: ' + e.message, 'error'); }
   };
   $('closeLegacy').onclick = async () => {
-    if (!confirm('مسیر قدیمی بسته شود؟ همه کلیدهای قدیمی و ثابت از همین لحظه رد می‌شوند.')) return;
+    const reason = await askConfirm('بستن مسیر قدیمی', 'همه کلیدهای قدیمی و ثابت از همین لحظه در همه مسیرها رد می‌شوند.', true);
+    if (!reason) return;
     try {
-      const res = await api('/api/keys/close-legacy', { method: 'POST', body: '{}' });
+      const res = await api('/api/keys/close-legacy', { method: 'POST', body: JSON.stringify({ reason, confirm: true }) });
       showToast('مسیر قدیمی بسته شد؛ رکورد بسته‌شده: ' + res.closed_records, 'success');
       loadKeys();
     } catch (e) { showToast('خطا: ' + e.message, 'error'); }
@@ -1259,7 +1305,7 @@
       const row = document.createElement('div');
       row.className = 'feed-row';
       const t = new Date(ev.time).toLocaleTimeString('en-GB');
-      row.innerHTML = `<span class="feed-time">${escapeHtml(t)}</span><span class="feed-subject">${escapeHtml(ev.subject)}</span><span class="feed-preview">${escapeHtml(ev.preview)}</span>`;
+      row.innerHTML = `<span class="feed-time">${escapeHtml(t)}</span><span class="feed-subject">${escapeHtml(ev.subject)}</span><span class="feed-preview">${ev.dropped ? escapeHtml('[' + ev.dropped + ' رویداد از دست رفت] ') : ''}${escapeHtml(ev.preview)}</span>`;
       feedEl.prepend(row);
       while (feedEl.children.length > 150) feedEl.removeChild(feedEl.lastChild);
     };

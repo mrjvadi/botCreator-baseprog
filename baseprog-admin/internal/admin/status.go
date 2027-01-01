@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -68,8 +69,12 @@ var TriggerableAgents = []struct{ Service, Agent string }{
 
 // ServiceStatus is one probed service's result.
 type ServiceStatus struct {
-	Service   string `json:"service"`
-	Up        bool   `json:"up"`
+	Service string `json:"service"`
+	Up      bool   `json:"up"`
+	// State is up, degraded (reachable but the probe reply was an
+	// error) or down (no responder) — ADMIN-04 amendment: an error
+	// reply is never displayed as plain health.
+	State     string `json:"state"`
 	LatencyMS int64  `json:"latency_ms"`
 	Error     string `json:"error,omitempty"`
 	// Detail carries the raw reply for services rich enough to be worth
@@ -87,6 +92,12 @@ type ServiceStatus struct {
 type Client struct {
 	NC  *nats.Conn
 	Bus *BusIdentity
+
+	// Probe cache (F2-P2-05): dashboard polls and the history
+	// recorder share one probe round instead of multiplying load.
+	probeMu     sync.Mutex
+	probeCache  []ServiceStatus
+	probeCached time.Time
 }
 
 // requestAs signs and sends one request, then verifies the reply.
@@ -137,6 +148,13 @@ func (c *Client) requestScoped(subject string, payload []byte, operator, role, s
 // statuses in the same order — a slow/unreachable service never delays
 // the others.
 func (c *Client) Probe(timeout time.Duration) []ServiceStatus {
+	c.probeMu.Lock()
+	if c.probeCache != nil && time.Since(c.probeCached) < 10*time.Second {
+		cached := append([]ServiceStatus(nil), c.probeCache...)
+		c.probeMu.Unlock()
+		return cached
+	}
+	c.probeMu.Unlock()
 	out := make([]ServiceStatus, len(probes))
 	done := make(chan struct{}, len(probes))
 	for i, p := range probes {
@@ -148,7 +166,40 @@ func (c *Client) Probe(timeout time.Duration) []ServiceStatus {
 	for range probes {
 		<-done
 	}
+	c.probeMu.Lock()
+	c.probeCache = append([]ServiceStatus(nil), out...)
+	c.probeCached = time.Now()
+	c.probeMu.Unlock()
 	return out
+}
+
+// sanitizeProviderDetail keeps only id and status of each currency
+// provider for the browser; the raw reply never leaves the server.
+func sanitizeProviderDetail(raw []byte) json.RawMessage {
+	var in struct {
+		Providers []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"providers"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil
+	}
+	type provider struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	out := struct {
+		Providers []provider `json:"providers"`
+	}{Providers: []provider{}}
+	for _, pr := range in.Providers {
+		out.Providers = append(out.Providers, provider{ID: pr.ID, Status: pr.Status})
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
@@ -157,11 +208,14 @@ func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 	msg, err := c.requestAs(subject, []byte("{}"), "system:panel-probe", "readonly")
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return ServiceStatus{Service: p.Service, Up: false, LatencyMS: latency, Error: err.Error()}
+		return ServiceStatus{Service: p.Service, Up: false, State: "down", LatencyMS: latency, Error: "unreachable"}
 	}
-	status := ServiceStatus{Service: p.Service, Up: true, LatencyMS: latency}
+	if headerError(msg) != "" {
+		return ServiceStatus{Service: p.Service, Up: false, State: "degraded", LatencyMS: latency, Error: "probe reply was an error"}
+	}
+	status := ServiceStatus{Service: p.Service, Up: true, State: "up", LatencyMS: latency}
 	if p.Service == "currency" && p.Endpoint == "providers" {
-		status.Detail = json.RawMessage(msg.Data)
+		status.Detail = sanitizeProviderDetail(msg.Data)
 	}
 	return status
 }
@@ -188,6 +242,12 @@ func (c *Client) Resume(operator, role, service, agent string) error {
 }
 
 func (c *Client) publishControl(operator, role, subject, service, agent string) error {
+	if c == nil || c.Bus == nil || c.NC == nil {
+		return errors.New("bus not connected")
+	}
+	if !validAgentPair(service, agent) {
+		return errors.New("unknown agent pair")
+	}
 	payload, err := json.Marshal(map[string]string{"service": service, "agent": agent})
 	if err != nil {
 		return err

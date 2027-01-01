@@ -25,7 +25,7 @@ nats request svc.v1.movies.trending '{"region":"US","limit":10}' --server $NATS_
 ```
 
 فقط `latest` این‌ها رو هم می‌پذیره: `q`, `genre`, `person`, `year`.
-`limit` سقفش ۲۰۰. `upcoming`/`trending` پرچم local متناظر رو فیلتر
+`limit` سقفش 200. `upcoming`/`trending` پرچم local متناظر رو فیلتر
 می‌کنن.
 
 پاسخ: summary شامل شناسه‌ی TMDB، عنوان‌ها، تاریخ انتشار، امتیازها،

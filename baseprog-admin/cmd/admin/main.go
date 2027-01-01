@@ -9,7 +9,9 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,10 +25,41 @@ import (
 )
 
 func main() {
-	loadDotEnv(".env")
+	// Container healthcheck (distroless has no shell or wget):
+	// `admin -healthcheck` probes the local /healthz and exits
+	// 0 only when the bus is connected (ADMIN-20).
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		addr := getenv("ADMIN_ADDR", "127.0.0.1:8091")
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			os.Exit(1)
+		}
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
+		if err != nil {
+			os.Exit(1)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		return
+	}
+	if err := loadDotEnv(".env"); err != nil {
+		log.Fatalf("admin: %v", err)
+	}
 
-	natsURL := getenv("NATS_URL", nats.DefaultURL)
+	natsURL := os.Getenv("NATS_URL")
+	if natsURL == "" {
+		log.Fatalf("admin: NATS_URL is required (tls:// bus URL)")
+	}
 	addr := getenv("ADMIN_ADDR", "127.0.0.1:8091")
+	if err := validateListenAddr(addr, os.Getenv("ADMIN_ALLOW_NON_LOOPBACK") == "1"); err != nil {
+		log.Fatalf("admin: %v", err)
+	}
 
 	// LAW-BASEPROG-AUTH-08 + required configuration: a sample/weak/missing
 	// operator key aborts startup instead of serving a
@@ -95,31 +128,80 @@ func getenv(key, fallback string) string {
 	return fallback
 }
 
-// loadDotEnv is a small, deliberate duplicate of internal/platform/config's
-// loadDotEnv — this binary must not import that package (see the package
-// doc above), so it carries its own copy of the same simple KEY=VALUE
-// parser instead. Missing file is not an error; a variable already set in
-// the real environment is never overwritten.
-func loadDotEnv(path string) {
+// validateListenAddr keeps the panel on loopback by default
+// (ADMIN-19/21): an explicit non-loopback bind needs the explicit
+// ADMIN_ALLOW_NON_LOOPBACK=1 opt-in behind a TLS reverse proxy. A
+// bare :port (container) is allowed because compose publishes it
+// on loopback only.
+func validateListenAddr(addr string, allowNonLoopback bool) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return fmt.Errorf("ADMIN_ADDR %q is not host:port", addr)
+	}
+	if host == "" || host == "localhost" {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	if !allowNonLoopback {
+		return fmt.Errorf("ADMIN_ADDR %q is not loopback; set ADMIN_ALLOW_NON_LOOPBACK=1 only behind a TLS reverse proxy", addr)
+	}
+	return nil
+}
+
+// loadDotEnv is a strict KEY=VALUE parser (F2-P2-06): a malformed
+// line, export prefix, unmatched quote, duplicate key or overlong
+// line aborts startup naming the variable, never printing a value.
+// Missing file is not an error; a variable already set in the real
+// environment is never overwritten.
+func loadDotEnv(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
 	defer f.Close()
+	seen := map[string]bool{}
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	lineNo := 0
 	for scanner.Scan() {
+		lineNo++
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		if strings.HasPrefix(line, "export ") {
+			return fmt.Errorf(".env line %d: export prefix is not supported", lineNo)
+		}
 		k, v, ok := strings.Cut(line, "=")
 		if !ok {
-			continue
+			return fmt.Errorf(".env line %d: expected KEY=VALUE", lineNo)
 		}
 		k = strings.TrimSpace(k)
-		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if k == "" || strings.ContainsAny(k, " \t") {
+			return fmt.Errorf(".env line %d: invalid variable name", lineNo)
+		}
+		if seen[k] {
+			return fmt.Errorf(".env: duplicate variable %s", k)
+		}
+		seen[k] = true
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') {
+			if v[len(v)-1] != v[0] {
+				return fmt.Errorf(".env: unmatched quote for %s", k)
+			}
+			v = v[1 : len(v)-1]
+		} else if strings.ContainsAny(v, `"'`) {
+			return fmt.Errorf(".env: unmatched quote for %s", k)
+		}
 		if _, set := os.LookupEnv(k); !set {
 			os.Setenv(k, v)
 		}
 	}
+	return scanner.Err()
 }

@@ -82,3 +82,12 @@
 | Open-Meteo | weather؛ geocode و current و forecast و air-quality | base فقط https روی api.open-meteo.com و geocoding-api.open-meteo.com و air-quality-api.open-meteo.com (http فقط loopback fixture)؛ فقط lat و lon یا location_id | ندارد؛ استثنای امضا قالب دادگاه | بدنه حداکثر 2 MiB، retry محدود و Retry-After سقف‌دار، redirect فقط هم‌میزبان، reason خام به مشتری نمی‌رسد |
 | MongoDB و Redis و Elasticsearch و رویداد NATS | هر 5 سرویس؛ کاتالوگ و کش و search جوک و رویداد updated | شبکه خصوصی infra و باس با هویت جدا؛ کش weather مختصات جاری را echo می‌کند و کلید کش search جوک هش‌دار است | credential جدا هر سرویس؛ چرخش با bundle هویت؛ نقش جدا روی سرور واقعی باز صریح است | diskcap سقف 2000000000 بایت در هر نوشتن، TTL changes فیلم و موسیقی 90 روز، خطای Elasticsearch عمومی و سقف‌دار |
 | music به stt مرکزی (آینده) | music؛ جست‌وجوی صوتی | فقط یال svc.v1.stt.transcribe در نقشه ارتباط داخلی؛ stt هنوز ساخته نشده و هیچ اتصال فعلی وجود ندارد | credential جدا هر سرویس وقتی ساخته شود | همه‌به‌همه ممنوع؛ ساخت stt نوبت صف ساخت و تصمیم مالک است |
+
+## panel و deploy و build (موج 1 پنل و استقرار و اسناد)
+
+| اتصال | مالک و هدف | مقصد و داده | credential و چرخش | سقف و redirect |
+|---|---|---|---|---|
+| دانلود build فونت Vazirmatn و Inter و باینری resvg | chart داخل currency؛ رستر و فونت کارت | github.com/google/fonts و github.com/linebender/resvg فقط هنگام build؛ داده کاربر ندارد | ندارد؛ استثنای امضای قالب‌دار USE-13 با checksum ثابت sha256 در Dockerfile و شکست build در ناهمخوانی | نسخه دقیق resvg و checksum هر 3 فایل؛ به‌روزرسانی فقط با تغییر آگاهانه checksum و تست |
+| ایمیج‌های پایه compose و Dockerfile | عملیات؛ runtime و build | registry ایمیج هر سرویس؛ تگ نسخه دقیق و هرگز latest | credential registry عملیات مالک | digest ایمیج پایه تا خواندن از registry با تایید مالک باز صریح است و حدس زده نمی‌شود |
+| صفحه پنل | اپراتور مالک؛ عملیات | فقط همان origin پنل؛ هیچ درخواست بیرونی و فونت بیرونی ندارد | نشست سروری و CSRF در ADMIN-19 و ADMIN-21 | CSP بدون منبع بیرونی و بدون unsafe-inline برای script |
+| استقرار SSH و backup | عملیات مالک؛ انتشار نسخه و پشتیبان volume | سرور مالک با wrapper مصوب؛ tar بدون .env و secret و checksum sha256 روی سرور | کلید SSH عملیات مالک؛ secret هرگز در tar و لاگ نیست | قفل deploy، مسیر موقت تصادفی، backup سقف‌دار زیر سقف دیسک 2000000000 بایت هر سرویس و prune |
