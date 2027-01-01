@@ -38,6 +38,11 @@ type KeyRequest struct {
 	Plan        string   `json:"plan,omitempty"`
 	Scopes      []string `json:"scopes,omitempty"`
 	LegacyUntil int64    `json:"legacy_until,omitempty"`
+	// Reason/Confirm carry the operator consequence confirmation
+	// downstream into the audit record for revoke/close-legacy
+	// (round 2); they are never part of a create/rotate/migrate.
+	Reason  string `json:"reason,omitempty"`
+	Confirm bool   `json:"confirm,omitempty"`
 }
 
 const keysRequestTimeout = 4 * time.Second
@@ -110,8 +115,9 @@ func (c *Client) CreateKey(operator, role string, req KeyRequest) (KeyRecord, st
 	}
 	return c.keyOp(operator, role, "admin.keys.create", req)
 }
-func (c *Client) RevokeKey(operator, role, keyID string) (KeyRecord, error) {
-	rec, _, err := c.keyOp(operator, role, "admin.keys.revoke", KeyRequest{KeyID: keyID})
+func (c *Client) RevokeKey(operator, role, keyID, reason string) (KeyRecord, error) {
+	rec, _, err := c.keyOp(operator, role, "admin.keys.revoke",
+		KeyRequest{KeyID: keyID, Reason: reason, Confirm: true})
 	return rec, err
 }
 func (c *Client) RotateKey(operator, role string, req KeyRequest) (KeyRecord, string, error) {
@@ -126,8 +132,12 @@ func (c *Client) MigrateKey(operator, role string, req KeyRequest) (KeyRecord, s
 	}
 	return c.keyOp(operator, role, "admin.keys.migrate", req)
 }
-func (c *Client) CloseLegacy(operator, role string) (int, error) {
-	msg, err := c.requestAs("admin.keys.close-legacy", []byte("{}"), operator, role)
+func (c *Client) CloseLegacy(operator, role, reason string) (int, error) {
+	payload, err := json.Marshal(map[string]any{"reason": reason, "confirm": true})
+	if err != nil {
+		return 0, err
+	}
+	msg, err := c.requestAs("admin.keys.close-legacy", payload, operator, role)
 	if err != nil {
 		return 0, err
 	}

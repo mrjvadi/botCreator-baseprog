@@ -47,6 +47,9 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, capBytes int64, dst an
 }
 
 func validateKeyRequest(action string, req KeyRequest) error {
+	if req.Reason != "" || req.Confirm {
+		return errors.New("reason and confirm belong to revoke and close-legacy only")
+	}
 	if req.Key != "" || req.NewKey != "" {
 		return ErrManualKeyForbidden
 	}
@@ -103,6 +106,10 @@ func validateScopes(scopes []string) error {
 		if !scopePattern.MatchString(s) {
 			return fmt.Errorf("scope %q is not a valid service or service/endpoint scope", s)
 		}
+		service, _, _ := strings.Cut(s, "/")
+		if !registeredScopeServices[service] {
+			return fmt.Errorf("scope %q names an unregistered service", s)
+		}
 		if seen[s] {
 			return fmt.Errorf("scope %q is duplicated", s)
 		}
@@ -115,7 +122,7 @@ func validateSymbolRecord(rec SymbolRecord) error {
 	if !symbolPattern.MatchString(rec.Symbol) {
 		return errors.New("symbol id must be lowercase letters, digits, dot, dash or underscore")
 	}
-	if rec.Reason == "" || len(rec.Reason) > 500 || !rec.Confirm {
+	if !validReason(rec.Reason) || !rec.Confirm {
 		return errors.New("reason and explicit confirm are required")
 	}
 	if !validAggregates[rec.Aggregate] {
@@ -141,7 +148,7 @@ func validateSymbolRecord(rec SymbolRecord) error {
 			return errors.New("every alias needs a language and at least one label")
 		}
 		for _, l := range a.Labels {
-			if l == "" || len(l) > 128 {
+			if strings.TrimSpace(l) == "" || len(l) > 128 {
 				return errors.New("alias labels must be non-empty and capped")
 			}
 		}
@@ -173,37 +180,40 @@ func validServiceName(service string) bool {
 	return false
 }
 
-// safeOperatorError reports whether a downstream error is a fixed,
-// operator-actionable validation message that may be shown as-is.
-// Anything else (transport detail, internal text, possible secret
-// material) is replaced by a generic message with a correlation id.
-func safeOperatorError(err error) bool {
-	msg := err.Error()
-	for _, marker := range []string{
-		"manual customer key is forbidden",
-		"کلید فقط سروری تولید می‌شود",
-		"version conflict", "stale version", "already exists",
-		"not found", "unknown service", "unknown agent",
-		"reason", "confirm", "recoverable:",
-		"readonly operator", "plan must", "scope",
-	} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
+// validReason is the one reason rule (round 2): a required reason
+// must carry real text; whitespace-only is rejected by direct API
+// calls exactly as by the page.
+func validReason(s string) bool {
+	return strings.TrimSpace(s) != "" && len(s) <= 500
 }
 
+// registeredScopeServices is the closed set of services a customer
+// key scope may name (round 2): every registered API service plus
+// cdn. chart is an endpoint of currency, not a scope service, and
+// internal/admin scopes never exist for customer keys.
+var registeredScopeServices = map[string]bool{
+	"currency": true, "news": true, "movies": true, "music": true,
+	"weather": true, "jokes": true, "fortune": true,
+	"dictionary": true, "translation": true, "telegram": true,
+	"cdn": true,
+}
+
+// writeBusError never forwards a downstream error to the browser
+// (round 2, F2-P1-23): no substring matching, no raw text, no
+// marker word can carry internal detail or a secret across. The
+// browser gets only the fixed generic message with a correlation
+// id; the detail stays in the server log under that id. The one
+// exception is the panel's own fixed sentinel error, matched by
+// identity (errors.Is), never by text: a downstream copy of the
+// same words is still generic.
 func writeBusError(w http.ResponseWriter, err error) {
-	if safeOperatorError(err) {
-		writeJSONError(w, http.StatusBadGateway, err.Error())
+	if errors.Is(err, ErrManualKeyForbidden) {
+		writeJSONError(w, http.StatusBadGateway, ErrManualKeyForbidden.Error())
 		return
 	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	cid := hex.EncodeToString(b)
-	// Detail stays in the server log with the correlation id; the
-	// browser only ever sees the fixed generic message.
 	log.Printf("admin: bus request failed correlation_id=%s err=%v", cid, err)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusBadGateway)

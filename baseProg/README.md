@@ -122,7 +122,15 @@ plaintext override را روی سرور چک می‌کند. استقرار ات�
 برمی‌گردد. فایل حذف‌شده نسخه تازه روی سرور نمی‌ماند و
 `.env.example` همراه release می‌رود ولی `.env` هرگز نه.
 `scripts/backup.sh` و `scripts/restore.sh` پشتیبان و بازیابی
-volumeها را با checksum و prune سقف‌دار انجام می‌دهند.
+volumeها را با checksum و prune سقف‌دار انجام می‌دهند. backup
+ناموفق یا گمشده deploy را پیش از چرخش `current` می‌بندد و
+بلعیده نمی‌شود؛ `backup.sh` پیش از نوشتن اندازه volume و
+backupهای نگه‌داشته و برآورد archive تازه را با سقف
+2000000000 بایت هر سرویس چک می‌کند و نزدیک سقف (مثل mongo در
+97.8 درصد) fail-closed رد می‌کند و چیزی نمی‌نویسد؛ `restore.sh`
+بدون فایل sidecar checksum archive را رد می‌کند. `/readyz`
+فقط Redis را چک می‌کند و در پاسخ صریح می‌گوید Mongo و NATS
+چک نشده‌اند؛ سلامت کل پلتفرم از healthcheck هر سرویس است.
 
 ```sh
 DEPLOY_SSH_WRAPPER=~/.deploy/ssh_XXXXX.sh \

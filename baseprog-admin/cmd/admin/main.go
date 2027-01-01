@@ -105,7 +105,13 @@ func main() {
 	go history.Run(ctx, client, 30*time.Second)
 
 	mux := admin.NewMux(client, hub, history, admin.NewAuth(keys))
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
+	// Header, body-read and write time are all bounded (round 2);
+	// SSE is the one long-lived response and it ends with the
+	// request context, so WriteTimeout is not set globally: it
+	// would kill the event stream. Body reads are bounded by
+	// ReadTimeout plus the per-route MaxBytesReader caps.
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 20}
 
 	go func() {
 		log.Printf("admin: listening on %s", addr)
@@ -129,16 +135,17 @@ func getenv(key, fallback string) string {
 }
 
 // validateListenAddr keeps the panel on loopback by default
-// (ADMIN-19/21): an explicit non-loopback bind needs the explicit
-// ADMIN_ALLOW_NON_LOOPBACK=1 opt-in behind a TLS reverse proxy. A
-// bare :port (container) is allowed because compose publishes it
-// on loopback only.
+// (ADMIN-19/21, round 2): any non-loopback bind, including a bare
+// :port which binds every interface, needs the explicit
+// ADMIN_ALLOW_NON_LOOPBACK=1 opt-in (compose sets it explicitly
+// and publishes the host port on loopback only; a bare bind
+// behind a TLS reverse proxy is the other sanctioned shape).
 func validateListenAddr(addr string, allowNonLoopback bool) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {
 		return fmt.Errorf("ADMIN_ADDR %q is not host:port", addr)
 	}
-	if host == "" || host == "localhost" {
+	if host == "localhost" {
 		return nil
 	}
 	ip := net.ParseIP(host)

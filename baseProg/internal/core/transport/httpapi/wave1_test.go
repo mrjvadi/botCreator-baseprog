@@ -145,3 +145,21 @@ func TestClientDisconnectStillRecordsTraffic(t *testing.T) {
 		t.Fatalf("disconnect lost traffic record: reports=%v err=%v", reports, err)
 	}
 }
+
+// Round 2: /readyz names exactly what it checks (Redis) and what
+// it does not (Mongo, NATS); it never implies whole-platform
+// health it did not verify.
+func TestReadyzNamesItsChecks(t *testing.T) {
+	bare := New(":0", core.NewRegistry(), Deps{})
+	rec := httptest.NewRecorder()
+	bare.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("readyz without redis=%d, want 503", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"redis":false`, `"mongo"`, `"nats"`, "not_checked"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("readyz body missing %s: %s", want, body)
+		}
+	}
+}

@@ -224,7 +224,7 @@ func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 // listens on (if it's running with NATS available) to call
 // core.Scheduler.Trigger for the named agent — see internal/core/agent.go.
 func (c *Client) Trigger(operator, role, service, agent string) error {
-	return c.publishControl(operator, role, "admin.trigger", service, agent)
+	return c.publishControl(operator, role, "admin.trigger", service, agent, "")
 }
 
 // Pause/Resume are Trigger's siblings — same fire-and-forget shape,
@@ -234,21 +234,26 @@ func (c *Client) Trigger(operator, role, service, agent string) error {
 // 1:1 to one agent (tgju-fetcher/wallex-ws/tabdeal-ws — see
 // ProviderAgents below), so pausing that agent IS disabling the
 // provider, live, without inventing a second control mechanism.
-func (c *Client) Pause(operator, role, service, agent string) error {
-	return c.publishControl(operator, role, "admin.pause", service, agent)
+func (c *Client) Pause(operator, role, service, agent, reason string) error {
+	return c.publishControl(operator, role, "admin.pause", service, agent, reason)
 }
 func (c *Client) Resume(operator, role, service, agent string) error {
-	return c.publishControl(operator, role, "admin.resume", service, agent)
+	return c.publishControl(operator, role, "admin.resume", service, agent, "")
 }
 
-func (c *Client) publishControl(operator, role, subject, service, agent string) error {
+func (c *Client) publishControl(operator, role, subject, service, agent, reason string) error {
 	if c == nil || c.Bus == nil || c.NC == nil {
 		return errors.New("bus not connected")
 	}
 	if !validAgentPair(service, agent) {
 		return errors.New("unknown agent pair")
 	}
-	payload, err := json.Marshal(map[string]string{"service": service, "agent": agent})
+	// The pause reason travels downstream into the audit record
+	// (round 2); trigger/resume carry none.
+	payload, err := json.Marshal(map[string]any{
+		"service": service, "agent": agent,
+		"reason": reason, "confirm": reason != "",
+	})
 	if err != nil {
 		return err
 	}
@@ -279,6 +284,11 @@ var ProviderAgents = map[string]string{
 var AllServices = []string{
 	"currency", "news", "movies", "music", "weather",
 	"jokes", "fortune", "dictionary", "translation", "telegram",
+	// cdn and chart have downstream config snapshots and are in
+	// the panel list (round 2); nil has no config snapshot and
+	// the page states that gap explicitly. Full management
+	// coverage of cdn/chart/telegram/nil stays wave 2.
+	"cdn", "chart",
 }
 
 // GetConfig fetches one service's read-only settings snapshot from

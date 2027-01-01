@@ -52,18 +52,27 @@ func New(addr string, reg *core.Registry, deps Deps) *http.Server {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
+	// /readyz checks exactly one dependency: the shared Redis
+	// (round 2). It does not verify Mongo or NATS and must not be
+	// read as whole-platform health; deploy health uses each
+	// service's own healthcheck. The checked set is named in the
+	// response so the limit is explicit, never implied.
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if rdb == nil {
-			writeError(w, http.StatusServiceUnavailable, errors.New("not ready"))
-			return
+		ready := rdb != nil
+		if ready {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			ready = rdb.Ping(ctx).Err() == nil
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := rdb.Ping(ctx).Err(); err != nil {
-			writeError(w, http.StatusServiceUnavailable, errors.New("not ready"))
-			return
+		w.Header().Set("Content-Type", "application/json")
+		if !ready {
+			w.WriteHeader(http.StatusServiceUnavailable)
 		}
-		w.Write([]byte("ok"))
+		json.NewEncoder(w).Encode(map[string]any{
+			"ready":       ready,
+			"checks":      map[string]bool{"redis": ready},
+			"not_checked": []string{"mongo", "nats"},
+		})
 	})
 	// Own-usage read contract (LAW-BASEPROG-TRAFFIC-08/09/14): any valid
 	// key reads ONLY its credential owner's reports. A project/owner

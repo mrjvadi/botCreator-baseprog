@@ -1011,6 +1011,15 @@ func isHex(s string) bool {
 // The target is sanitized here again (see sanitizeAuditTarget), so
 // even a caller that passes a raw key cannot put it in the stream.
 func (s *Store) Audit(ctx context.Context, operator, action, target, result string) error {
+	return s.AuditWithReason(ctx, operator, action, target, result, "")
+}
+
+// AuditWithReason is Audit plus the operator's consequence reason
+// (round 2): revoke/pause/close-legacy reasons reach the durable
+// audit record as their own field, sanitized (trimmed, capped,
+// control characters stripped), never folded into the target where
+// the target sanitizer would hash it away.
+func (s *Store) AuditWithReason(ctx context.Context, operator, action, target, result, reason string) error {
 	if s.rdb == nil {
 		return ErrRedisUnavailable
 	}
@@ -1018,13 +1027,30 @@ func (s *Store) Audit(ctx context.Context, operator, action, target, result stri
 		return errors.New("apikeys: audit operator identity is required")
 	}
 	target = s.sanitizeAuditTarget(ctx, target)
+	values := map[string]any{
+		"ts": s.now().UTC().Unix(), "operator": operator,
+		"action": action, "target": target, "result": result,
+	}
+	if r := sanitizeAuditReason(reason); r != "" {
+		values["reason"] = r
+	}
 	return s.rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: auditStreamKey,
-		Values: map[string]any{
-			"ts": s.now().UTC().Unix(), "operator": operator,
-			"action": action, "target": target, "result": result,
-		},
+		Values: values,
 	}).Err()
+}
+
+func sanitizeAuditReason(reason string) string {
+	r := strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f {
+			return ' '
+		}
+		return c
+	}, strings.TrimSpace(reason))
+	if len(r) > 500 {
+		r = r[:500]
+	}
+	return strings.TrimSpace(r)
 }
 
 // AuditEntries reads recent audit entries for tests/inspection.

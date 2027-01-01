@@ -34,13 +34,21 @@ func TestLoadDotEnvStrict(t *testing.T) {
 }
 
 func TestValidateListenAddr(t *testing.T) {
-	for _, addr := range []string{"127.0.0.1:8091", ":8091", "localhost:8091"} {
+	for _, addr := range []string{"127.0.0.1:8091", "localhost:8091"} {
 		if err := validateListenAddr(addr, false); err != nil {
 			t.Fatalf("%s rejected: %v", addr, err)
 		}
 	}
 	if err := validateListenAddr("0.0.0.0:8091", false); err == nil {
 		t.Fatal("non-loopback bind accepted without opt-in")
+	}
+	// Round 2: a bare :port binds every interface and is refused
+	// without the explicit opt-in, accepted with it (compose).
+	if err := validateListenAddr(":8091", false); err == nil {
+		t.Fatal("bare :port bind accepted without opt-in")
+	}
+	if err := validateListenAddr(":8091", true); err != nil {
+		t.Fatalf("bare :port with opt-in rejected: %v", err)
 	}
 	if err := validateListenAddr("0.0.0.0:8091", true); err != nil {
 		t.Fatalf("explicit opt-in rejected: %v", err)

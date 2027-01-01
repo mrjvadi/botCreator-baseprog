@@ -14,6 +14,12 @@ import (
 //go:embed static/index.html
 var staticFS embed.FS
 
+// Uniform failure order (round 2, documented): no valid session
+// is 401 before anything else; a readonly operator or a bad CSRF
+// token on a mutation is 403; a wrong method for an authenticated
+// admin is 405 with an Allow header. Method guards therefore run
+// inside the session gate, never before it.
+//
 // NewMux builds the admin HTTP server's full route table. Every /api/
 // route requires a server-side session (LAW-BASEPROG-ADMIN-19): the
 // operator key is exchanged once at /api/login for an HttpOnly Secure
@@ -100,6 +106,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			}
 			writeJSON(w, map[string]any{"created": true, "symbol": rec.Symbol})
 		default:
+			w.Header().Set("Allow", "GET, POST")
 			writeJSONError(w, http.StatusMethodNotAllowed, "GET or POST only")
 		}
 	})))
@@ -157,7 +164,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				writeJSONError(w, http.StatusBadRequest, "delete reason and explicit confirm are required")
 				return
 			}
-			if delBody.Reason == "" || len(delBody.Reason) > 500 {
+			if !validReason(delBody.Reason) {
 				writeJSONError(w, http.StatusBadRequest, "delete reason is required")
 				return
 			}
@@ -167,6 +174,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			}
 			writeJSON(w, map[string]any{"deleted": true, "symbol": symbol})
 		default:
+			w.Header().Set("Allow", "GET, POST, PUT, DELETE")
 			writeJSONError(w, http.StatusMethodNotAllowed, "GET, POST, PUT, or DELETE only")
 		}
 	})))
@@ -198,11 +206,39 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 		}
 		var payload []byte
 		if r.Method == http.MethodPost {
-			var body json.RawMessage
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err == nil {
-				payload = body
+			// Strict body (round 2): malformed JSON, a non-object
+			// body, trailing data, or (for a write action) an
+			// unknown field or a missing/whitespace reason or
+			// missing confirm is rejected here; a broken body
+			// never executes with an empty payload.
+			var body map[string]json.RawMessage
+			if err := decodeStrict(w, r, 1<<20, &body); err != nil || body == nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid nil admin body")
+				return
 			}
+			if nilAdminWriteActions[action] {
+				var reason string
+				var confirm bool
+				for field, raw := range body {
+					switch field {
+					case "reason":
+						_ = json.Unmarshal(raw, &reason)
+					case "confirm":
+						_ = json.Unmarshal(raw, &confirm)
+					case "prompt", "input", "text", "message":
+					default:
+						writeJSONError(w, http.StatusBadRequest, "unknown field in nil admin write body")
+						return
+					}
+				}
+				if !validReason(reason) || !confirm {
+					writeJSONError(w, http.StatusBadRequest, "nil admin write reason and explicit confirm are required")
+					return
+				}
+			}
+			payload, _ = json.Marshal(body)
 		} else if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET, POST")
 			writeJSONError(w, http.StatusMethodNotAllowed, "GET or POST only")
 			return
 		}
@@ -216,9 +252,11 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			"action": action, "result": out})
 	})))
 
-	mux.Handle("/api/trigger", auth.RequireSession(agentControlHandler("triggered", client.Trigger)))
+	mux.Handle("/api/trigger", auth.RequireSession(agentControlHandler("triggered",
+		func(op, role, service, agent, _ string) error { return client.Trigger(op, role, service, agent) })))
 	mux.Handle("/api/pause", auth.RequireSession(agentControlHandler("paused", client.Pause)))
-	mux.Handle("/api/resume", auth.RequireSession(agentControlHandler("resumed", client.Resume)))
+	mux.Handle("/api/resume", auth.RequireSession(agentControlHandler("resumed",
+		func(op, role, service, agent, _ string) error { return client.Resume(op, role, service, agent) })))
 
 	keysHandler := func(action string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -274,11 +312,11 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 						Reason  string `json:"reason"`
 						Confirm bool   `json:"confirm"`
 					}
-					if err := decodeStrict(w, r, 1<<16, &delBody); err != nil || delBody.Reason == "" || !delBody.Confirm {
+					if err := decodeStrict(w, r, 1<<16, &delBody); err != nil || !validReason(delBody.Reason) || !delBody.Confirm {
 						writeJSONError(w, http.StatusBadRequest, "revoke reason and explicit confirm are required")
 						return
 					}
-					rec, err := client.RevokeKey(op, role, keyID)
+					rec, err := client.RevokeKey(op, role, keyID, delBody.Reason)
 					if err != nil {
 						writeBusError(w, err)
 						return
@@ -286,9 +324,11 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 					writeJSON(w, map[string]any{"revoked": true, "key": rec})
 					return
 				}
+				w.Header().Set("Allow", "GET, POST, DELETE")
 				writeJSONError(w, http.StatusMethodNotAllowed, "GET, POST, or DELETE only")
 			case "rotate", "migrate":
 				if r.Method != http.MethodPost {
+					w.Header().Set("Allow", "POST")
 					writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 					return
 				}
@@ -319,6 +359,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				writeJSON(w, out)
 			case "close-legacy":
 				if r.Method != http.MethodPost {
+					w.Header().Set("Allow", "POST")
 					writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 					return
 				}
@@ -326,11 +367,11 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 					Reason  string `json:"reason"`
 					Confirm bool   `json:"confirm"`
 				}
-				if err := decodeStrict(w, r, 1<<16, &closeBody); err != nil || closeBody.Reason == "" || !closeBody.Confirm {
+				if err := decodeStrict(w, r, 1<<16, &closeBody); err != nil || !validReason(closeBody.Reason) || !closeBody.Confirm {
 					writeJSONError(w, http.StatusBadRequest, "close-legacy reason and explicit confirm are required")
 					return
 				}
-				closed, err := client.CloseLegacy(op, role)
+				closed, err := client.CloseLegacy(op, role, closeBody.Reason)
 				if err != nil {
 					writeBusError(w, err)
 					return
@@ -413,9 +454,10 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 // fire-and-forget-publish shape behind /api/trigger, /api/pause, and
 // /api/resume — they differ only in which Client method they call and
 // what past-tense verb they report back.
-func agentControlHandler(verb string, apply func(operator, role, service, agent string) error) http.Handler {
+func agentControlHandler(verb string, apply func(operator, role, service, agent, reason string) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
 			writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 			return
 		}
@@ -429,11 +471,11 @@ func agentControlHandler(verb string, apply func(operator, role, service, agent 
 			writeJSONError(w, http.StatusBadRequest, "unknown service/agent pair")
 			return
 		}
-		if verb == "paused" && (body.Reason == "" || !body.Confirm) {
+		if verb == "paused" && (!validReason(body.Reason) || !body.Confirm) {
 			writeJSONError(w, http.StatusBadRequest, "pause reason and explicit confirm are required")
 			return
 		}
-		if err := apply(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent); err != nil {
+		if err := apply(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent, body.Reason); err != nil {
 			writeBusError(w, err)
 			return
 		}

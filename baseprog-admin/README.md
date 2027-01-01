@@ -105,10 +105,24 @@ the tarball is checksummed, extracted into a new
 `releases/<id>` tree under a deploy lock, `current` flips by
 symlink, `/healthz` must answer (it is red when the bus is
 disconnected) or the previous release and image roll back
-automatically. `.env` is never packed or overwritten;
-`.env.example` ships. The panel itself has no persistent volume;
-`scripts/backup.sh`/`restore.sh` cover volume backups where a
-deployment adds one, bounded by the 2 GB per-service disk cap.
+automatically. A failed or missing pre-switch backup aborts the
+deploy before `current` flips; it is never swallowed. `.env` is
+never packed or overwritten; `.env.example` ships. The panel
+itself has no persistent volume; `scripts/backup.sh`/`restore.sh`
+cover volume backups where a deployment adds one: backup is
+fail-closed before writing against the 2000000000 byte
+per-service disk cap (volume + kept backups + new archive), and
+restore requires the sha256 sidecar — an archive without it is
+rejected. A bare `:port` `ADMIN_ADDR` bind is refused without
+`ADMIN_ALLOW_NON_LOOPBACK=1` (compose sets it explicitly and
+publishes the host port on loopback only). API failure order is
+uniform: no valid session is 401, a readonly operator or bad
+CSRF token on a mutation is 403, and a wrong method for an
+authenticated admin is 405 with an `Allow` header. Downstream
+errors reach the browser only as a fixed generic message with a
+correlation id. Service config covers cdn and chart; nil has no
+config snapshot and the page says so (full cdn/chart/telegram/nil
+management coverage is wave 2).
 Local compose: `docker compose up -d --build` (panel on
 127.0.0.1:8091). Server compose joins only the dedicated
 `baseprog_bus` network.

@@ -523,9 +523,28 @@ func runAudited(store auditor, operator, action, target string, op func() (any, 
 	})
 }
 
+// reasonAuditor is the optional audit extension carrying the
+// operator reason into the durable record (round 2).
+type reasonAuditor interface {
+	AuditWithReason(ctx context.Context, operator, action, target, result, reason string) error
+}
+
+func auditWrite(ctx context.Context, store auditor, operator, action, target, result, reason string) error {
+	if ra, ok := store.(reasonAuditor); ok && strings.TrimSpace(reason) != "" {
+		return ra.AuditWithReason(ctx, operator, action, target, result, reason)
+	}
+	return store.Audit(ctx, operator, action, target, result)
+}
+
 // runAuditedOp is runAudited for operations that learn their real
 // target (the created key_id) only by running.
 func runAuditedOp(store auditor, operator, action, target string, op func() (any, string, error)) (any, error) {
+	return runAuditedOpReason(store, operator, action, target, "", op)
+}
+
+// runAuditedOpReason is runAuditedOp with the operator reason
+// carried into both audit entries (round 2).
+func runAuditedOpReason(store auditor, operator, action, target, reason string, op func() (any, string, error)) (any, error) {
 	if strings.TrimSpace(operator) == "" {
 		return nil, errors.New("operator identity required")
 	}
@@ -533,7 +552,7 @@ func runAuditedOp(store auditor, operator, action, target string, op func() (any
 	ctx, cancel := adminContext()
 	safeBefore := auditTarget(ctx, store, target)
 	before := safeBefore + " op=" + opID
-	err := store.Audit(ctx, operator, action, before, "requested")
+	err := auditWrite(ctx, store, operator, action, before, "requested", reason)
 	cancel()
 	if err != nil {
 		return nil, errAuditUnavailable
@@ -560,7 +579,7 @@ func runAuditedOp(store auditor, operator, action, target string, op func() (any
 		safeAfter = auditTarget(actx, store, afterTarget)
 	}
 	after := safeAfter + " op=" + opID
-	aerr := store.Audit(actx, operator, action, after, result)
+	aerr := auditWrite(actx, store, operator, action, after, result, reason)
 	acancel()
 	if aerr != nil {
 		log.Printf("%s: audit-after failed op=%s target=%s: %v", action, opID, safeAfter, aerr)
@@ -580,7 +599,12 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 			log.Printf("%s: payload too large rejected", subject)
 			return
 		}
-		var req struct{ Service, Agent string }
+		var req struct {
+			Service string `json:"service"`
+			Agent   string `json:"agent"`
+			Reason  string `json:"reason"`
+			Confirm bool   `json:"confirm"`
+		}
 		if err := json.Unmarshal(m.Data, &req); err != nil {
 			log.Printf("%s: bad payload: %v", subject, err)
 			return
@@ -590,12 +614,16 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 			log.Printf("%s: unknown agent %s rejected", subject, target)
 			return
 		}
-		_, err := runAudited(store, op, subject, target, func() (any, error) {
+		if subject == "admin.pause" && req.Reason != "" && strings.TrimSpace(req.Reason) == "" {
+			log.Printf("%s: whitespace-only pause reason rejected", subject)
+			return
+		}
+		_, err := runAuditedOpReason(store, op, subject, target, req.Reason, func() (any, string, error) {
 			if !apply(req.Service, req.Agent) {
 				log.Printf("%s: no such agent %s", subject, target)
-				return nil, errors.New("no_such_agent")
+				return nil, "", errors.New("no_such_agent")
 			}
-			return nil, nil
+			return nil, "", nil
 		})
 		if err != nil {
 			log.Printf("%s: not applied or audit failed: %v", subject, err)
@@ -620,6 +648,10 @@ type adminKeyReq struct {
 	LegacyUntil int64    `json:"legacy_until"`
 	Limit       int      `json:"limit"`
 	Offset      int      `json:"offset"`
+	// Reason/Confirm: operator consequence confirmation for
+	// revoke/close-legacy, carried into audit (round 2).
+	Reason  string `json:"reason"`
+	Confirm bool   `json:"confirm"`
 }
 
 // manualKeyFieldInBody reports whether the top-level JSON object
@@ -714,6 +746,10 @@ func executeAdminKeyOp(store *apikeys.Store, operator, action string, data []byt
 	if err != nil {
 		return nil, err
 	}
+	if (action == "admin.keys.revoke" || action == "admin.keys.close-legacy") &&
+		req.Reason != "" && strings.TrimSpace(req.Reason) == "" {
+		return nil, errors.New("reason must not be whitespace only")
+	}
 	// Belt and braces: whatever manual value survived decoding is
 	// handed to the store, which rejects it explicitly; in
 	// practice strict decode already rejected it above.
@@ -807,7 +843,7 @@ func executeAdminKeyOp(store *apikeys.Store, operator, action string, data []byt
 	default:
 		return nil, errors.New("unknown admin keys action")
 	}
-	return runAuditedOp(store, operator, action, target, func() (any, string, error) {
+	return runAuditedOpReason(store, operator, action, target, req.Reason, func() (any, string, error) {
 		ctx, cancel := adminContext()
 		defer cancel()
 		return op(ctx)

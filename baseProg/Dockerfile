@@ -3,7 +3,10 @@
 # Multi-stage: build inside a golang image (no Go toolchain needed on the
 # host running `docker compose build`), ship only the static binary +
 # config/ in the final image.
-FROM golang:1.25-alpine AS build
+# Patch-pinned to go.mod (round 2); base-image digest pinning
+# stays an explicit open owner operation until digests are read
+# from the registry with owner approval, never guessed.
+FROM golang:1.25.7-alpine AS build
 WORKDIR /src
 # Caps the compiler's own parallel worker count (default is GOMAXPROCS,
 # i.e. every core) — an incident showed a handful of overlapping builds
@@ -19,6 +22,8 @@ COPY config ./config
 COPY data ./data
 RUN CGO_ENABLED=0 go build -o /out/server ./cmd/server
 
+# Minor-pinned; apk package versions float inside the 3.20 repo
+# and digest pinning is the open owner operation above.
 FROM alpine:3.20
 
 # Base runtime, unchanged.

@@ -27,6 +27,9 @@ services:
       - .env
     environment:
       ADMIN_ADDR: ":8091"
+      # Bare :port bind is refused without this explicit opt-in
+      # (round 2); the host port below stays loopback-only.
+      ADMIN_ALLOW_NON_LOOPBACK: "1"
       BASEPROG_BUS_IDENTITY_DIR: "/run/bus-identities"
       BASEPROG_BUS_TLS_CA_FILE: "/run/bus-identities/ca.pem"
     ports:

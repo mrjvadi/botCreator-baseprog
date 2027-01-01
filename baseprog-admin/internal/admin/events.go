@@ -87,6 +87,7 @@ var eventPublishers = map[string]string{
 	"events.jokes.updated":                   "jokes",
 	"events.fortune.updated":                 "fortune",
 	"events.dictionary.updated":              "dictionary",
+	"chart.image.updated.v1":                 "chart",
 }
 
 // Subscribe registers nc's handlers for every known event subject and
@@ -95,21 +96,34 @@ func (h *Hub) Subscribe(nc *nats.Conn) error {
 	for _, subject := range eventSubjects {
 		subject := subject
 		if _, err := nc.Subscribe(subject, func(m *nats.Msg) {
-			sender, err := h.bus.verify(m, subject)
-			if err != nil || sender != eventPublishers[subject] {
-				return // forged or unsigned event: never displayed
-			}
-			h.broadcast(liveEvent{
-				Subject:   subject,
-				Time:      time.Now().UTC(),
-				SizeBytes: len(m.Data),
-				Preview:   preview(m.Data),
-			})
+			h.handleEvent(subject, m)
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// handleEvent verifies the publisher identity of one feed event
+// and broadcasts it only when the signed sender is the registered
+// publisher for that subject (round 2: chart included). A forged,
+// unsigned, or wrong-publisher event is dropped, never displayed.
+func (h *Hub) handleEvent(subject string, m *nats.Msg) bool {
+	publisher, registered := eventPublishers[subject]
+	if !registered || h.bus == nil {
+		return false
+	}
+	sender, err := h.bus.verify(m, subject)
+	if err != nil || sender != publisher {
+		return false
+	}
+	h.broadcast(liveEvent{
+		Subject:   subject,
+		Time:      time.Now().UTC(),
+		SizeBytes: len(m.Data),
+		Preview:   preview(m.Data),
+	})
+	return true
 }
 
 // preview masks sensitive values and cuts on a rune boundary so a
@@ -126,10 +140,36 @@ func preview(data []byte) string {
 	return s[:cut] + "…"
 }
 
+// sensitiveKey reports whether a preview key names credential
+// material in any common family (round 2): authorization,
+// credential, seed, cookie, session, private, token, secret,
+// password, api key, or a bare key. Matching is on the normalized
+// key (lowercase, separators removed) so api-key, apiKey and
+// API_KEY are the same family.
+func sensitiveKey(k string) bool {
+	lk := strings.ToLower(k)
+	norm := strings.NewReplacer("-", "", "_", "", ".", "").Replace(lk)
+	if norm == "key" {
+		return true
+	}
+	for _, family := range []string{
+		"authorization", "credential", "seed", "cookie", "session",
+		"private", "token", "secret", "password", "passwd",
+		"apikey", "accesskey", "signingkey", "bearer",
+	} {
+		if strings.Contains(norm, family) {
+			return true
+		}
+	}
+	return false
+}
+
 func maskPreview(data []byte) string {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
-		return string(data)
+		// A non-JSON payload is never shown raw (round 2): only a
+		// fixed marker with its size reaches the browser.
+		return "[non-JSON payload masked]"
 	}
 	var mask func(any) any
 	mask = func(x any) any {
@@ -137,10 +177,7 @@ func maskPreview(data []byte) string {
 		case map[string]any:
 			out := make(map[string]any, len(t))
 			for k, val := range t {
-				lk := strings.ToLower(k)
-				if strings.Contains(lk, "token") || strings.Contains(lk, "secret") ||
-					strings.Contains(lk, "password") || strings.Contains(lk, "api_key") ||
-					strings.Contains(lk, "apikey") || lk == "key" {
+				if sensitiveKey(k) {
 					out[k] = "[masked]"
 				} else {
 					out[k] = mask(val)
@@ -159,7 +196,7 @@ func maskPreview(data []byte) string {
 	}
 	b, err := json.Marshal(mask(v))
 	if err != nil {
-		return string(data)
+		return "[payload masked]"
 	}
 	return string(b)
 }

@@ -326,10 +326,17 @@ mkdir -p "\$RELEASE_DIR"
 tar xzf "\$REMOTE_TAR" -C "\$RELEASE_DIR" --exclude='.env' --exclude='.env.local'
 ln -sfn "\$REMOTE_DIR/.env" "\$RELEASE_DIR/.env"
 PREVIOUS="\$(readlink "\$REMOTE_DIR/current" || true)"
-# Bounded backup of persistent volumes before switching.
-if [ -x "\$RELEASE_DIR/scripts/backup.sh" ]; then
-	BACKUP_DIR="\$REMOTE_DIR/backups" COMPOSE_PROJECT="\$PROJECT" \
-		bash "\$RELEASE_DIR/scripts/backup.sh" || echo "!! backup failed; continuing only if no volumes exist yet"
+# Bounded backup of persistent volumes before switching. A failed
+# or missing backup aborts BEFORE the current symlink flips and
+# before build/start (round 2): backup failure is never swallowed.
+if [ ! -x "\$RELEASE_DIR/scripts/backup.sh" ]; then
+	echo "!! backup script missing; aborting before switch, current unchanged"
+	exit 1
+fi
+if ! BACKUP_DIR="\$REMOTE_DIR/backups" COMPOSE_PROJECT="\$PROJECT" \
+	bash "\$RELEASE_DIR/scripts/backup.sh"; then
+	echo "!! backup failed; aborting before switch, current unchanged"
+	exit 1
 fi
 if docker image inspect "\$IMAGE" >/dev/null 2>&1; then
 	docker image tag "\$IMAGE" "\${IMAGE%:*}:previous"
