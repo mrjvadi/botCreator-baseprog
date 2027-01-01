@@ -3765,7 +3765,7 @@
       "title": "سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes",
       "title_fa": "سقف دیسک هر سرویس 2 GB، اندازه‌گیری و هشدار و نوشتن fail-closed | per-service 2 GB disk cap with measurement warning and fail-closed writes",
       "title_en": "",
-      "keywords": "سقف دیسک، حد دیسک هر سرویس، مصرف دیسک، هشدار دیسک، نوشتن fail-closed | disk cap, per-service disk limit, disk usage, disk warning, fail-closed write, 2 GB limit",
+      "keywords": "سقف دیسک، حد دیسک هر سرویس، مصرف دیسک، هشدار دیسک، نوشتن fail-closed، رزرو sidecar، پروب مرزی سقف | disk cap, per-service disk limit, disk usage, disk warning, fail-closed write, 2 GB limit, sidecar reservation, exact-to-cap boundary",
       "status": "approved",
       "source": "LAWS.md"
     },
