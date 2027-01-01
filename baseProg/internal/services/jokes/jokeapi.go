@@ -115,11 +115,11 @@ func (p *jokeAPIProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 			default:
 				continue
 			}
-			out[id] = Joke{
+			putJoke(out, Joke{
 				ID: id, Text: text, Setup: setup, Delivery: delivery,
 				Language: lang, Category: jokeCategory(entry.Category),
 				Safe: entry.Safe, Source: "jokeapi", License: jokeAPILicense, UpdatedAt: now,
-			}
+			})
 		}
 	}
 	return out, nil

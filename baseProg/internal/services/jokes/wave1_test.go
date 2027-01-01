@@ -62,16 +62,19 @@ func TestWave1MergeMostRestrictiveAndCorpusReconcile(t *testing.T) {
 		},
 		store: store, allowUnsafe: false, timeout: time.Minute,
 	}
-	// All accepted jokes are unsafe and removed, so cycle reports failure
-	// rather than success, and nothing unsafe stays stored.
+	// All fetched jokes are unsafe, so the cycle reports failure rather
+	// than success. Round 2 (checkpoint 84): a failed cycle applies no
+	// deletion and the previous corpus stays intact; read paths still
+	// filter the unsafe joke, and the next successful cycle removes it
+	// (see TestRound2FailedCycleNoDeletionThenSuccessDeletes).
 	if err := agent.Run(ctx); err == nil {
 		t.Fatal("all-unsafe cycle reported success")
 	}
-	if _, ok, _ := store.Get(ctx, corpusID); ok {
-		t.Fatal("unsafe merged joke stayed stored")
+	if _, ok, _ := store.Get(ctx, corpusID); !ok {
+		t.Fatal("failed cycle deleted the unsafe-marked joke")
 	}
-	if _, ok, _ := store.Get(ctx, "removed"); ok {
-		t.Fatal("corpus-removed joke stayed stored")
+	if _, ok, _ := store.Get(ctx, "removed"); !ok {
+		t.Fatal("failed cycle deleted the corpus-removed joke")
 	}
 }
 

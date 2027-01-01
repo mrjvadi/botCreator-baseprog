@@ -82,6 +82,12 @@ type Config struct {
 // feel within the TTL window.
 const cacheTTL = 10 * time.Second
 
+// searchCacheVersionKey versions every cached search response: the sync
+// agent bumps it whenever a cycle removes or changes jokes, orphaning
+// stale entries so a deleted/unsafe joke is never served from cache
+// until TTL expiry (E2-P1-03). Pre-version keys are never read.
+const searchCacheVersionKey = "jokes:search:version"
+
 type Service struct {
 	store           *Store
 	agent           *syncAgent
@@ -158,6 +164,7 @@ func New(cfg Config) *Service {
 			providers:   providers,
 			store:       store,
 			es:          cfg.Elasticsearch,
+			cache:       cfg.Redis,
 			allowUnsafe: allowUnsafe,
 			interval:    cfg.FetchInterval,
 			timeout:     cfg.CycleTimeout,
@@ -214,7 +221,7 @@ func (s *Service) resolveSafe(requested *bool) *bool {
 	return nil
 }
 
-func jokeCacheKey(endpoint string, f Filter, count int) string {
+func jokeCacheKey(endpoint, version string, f Filter, count int) string {
 	v := urlpkg.Values{}
 	v.Set("q", f.Query)
 	v.Set("language", f.Language)
@@ -230,7 +237,7 @@ func jokeCacheKey(endpoint string, f Filter, count int) string {
 		v.Set("count", strconv.Itoa(count))
 	}
 	sum := sha256.Sum256([]byte(v.Encode()))
-	return "jokes:" + endpoint + ":" + hex.EncodeToString(sum[:])
+	return "jokes:" + endpoint + ":v" + version + ":" + hex.EncodeToString(sum[:])
 }
 
 type randomRequest struct {
@@ -366,7 +373,11 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 		Category: strings.ToLower(strings.TrimSpace(body.Category)), Safe: s.resolveSafe(boolPtr(body.Safe)),
 		Limit: limit, Skip: int(body.Skip),
 	}
-	key := jokeCacheKey("search", f, 0)
+	version := ""
+	if s.cache != nil {
+		version, _ = s.cache.Get(ctx, searchCacheVersionKey).Result()
+	}
+	key := jokeCacheKey("search", version, f, 0)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
 			return cached, nil

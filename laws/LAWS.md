@@ -2438,6 +2438,7 @@
 - کلیدواژه: فیلم، ترند، اکران | movie, trending, TMDB snapshot
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): چرخه ناقص (شکست detail یا سقف صفحه changes) cursor را جلو نمی‌برد و داده کامل قبلی با نسخه لیستی بازنویسی نمی‌شود؛ شمارش ردشده‌ها لاگ می‌شود و هویت detail با id درخواستی مقابله می‌شود.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push، دقیق‌سازی متن بالا): شکست detail در snapshot داده کامل قبلی را نگه می‌دارد و فقط پرچم‌های لیست به‌روز می‌شود و cursor با همین snapshot جلو می‌رود و snapshot چرخه بعد detail را دوباره می‌گیرد و داده‌ای گم نمی‌شود؛ فقط شکست changes (از جمله شکست detail یا سقف صفحه در changes) cursor را جلو نمی‌برد تا همان بازه در چرخه بعد دوباره گرفته شود. شمارش ردشده‌ها لاگ و هویت detail با id درخواستی مقابله می‌شود.
 
 ### LAW-BASEPROG-MOVIES-02 — کلید TMDB و نبودنش
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2699,6 +2700,7 @@
 - کلیدواژه: جوک فارسی، فایل محلی، مجوز | local corpus, fa.json, license
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): corpus سقف اندازه فایل دارد و attribution و license و language نرمال ذخیره و عرضه می‌شود و شکل دوگانه text با setup/delivery نرمال می‌شود؛ حذف یا ناامن‌شدن در corpus در همان چرخه از Mongo و Elasticsearch حذف می‌شود.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): متن تکراری داخل خود فایل corpus با merge محدودکننده یکی می‌شود و safe:false در هر جای فایل بر safe:true همان متن برنده است؛ corpus با 0 جوک sync ناقص است و reconciliation حذف از روی آن اجرا نمی‌شود و corpus قبلی سالم می‌ماند.
 
 ### LAW-BASEPROG-JOKES-03 — JokeAPI
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2734,6 +2736,7 @@
 - تست و مدرک: `TestCorpusProviderStableContentIDsAcrossRuns`, `TestUpsertAllDedupesAndDetectsChanges`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: شناسه، تکراری، هش | content id, SHA-256, dedup
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): در dedup داخل هر provider و بین providerها در هر ترتیبی محدودکننده‌ترین safe برنده است و provider آخر دیگر safe را بازنویسی نمی‌کند؛ شناسه‌ای که هر منبعی ناامن علامت زده در all نمی‌ماند و upsert و index نمی‌شود.
 
 ### LAW-BASEPROG-JOKES-06 — دروازه ایمنی و پذیرش
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2747,6 +2750,7 @@
 - کلیدواژه: امن، ناامن، سانسور، محتوا | safe, unsafe, moderation, allow unsafe، ایمنی جوک، حذف جوک ناامن | jokes safety gate, unsafe joke deletion
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): در merge محدودکننده‌ترین safe برنده است و hydrate دوباره safe و language و category را چک می‌کند؛ item جوک unsafe فقط با allowUnsafe و safe:false صریح برمی‌گردد و در غیر این صورت 404 است.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): نسخه امن بعدی در هیچ ترتیبی جوک ناامن را زنده نمی‌کند: داخل فایل corpus، داخل هر provider و بین providerها (امن اول و ناامن بعد یا برعکس) محدودکننده‌ترین safe برنده است و در چرخه موفق جوک ناامن از Mongo و Elasticsearch حذف و در hydrate و کش search عرضه نمی‌شود.
 
 ### LAW-BASEPROG-JOKES-07 — endpointها و شکل پاسخ
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2783,9 +2787,10 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: برای خود syncAgent هیچ تستی نیست
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: همگام‌سازی، رویداد، حذف | sync, event, updated, deletion
+- کلیدواژه: همگام‌سازی، رویداد، حذف، چرخه شکست‌خورده | sync, event, updated, deletion, failed cycle no deletion
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): شکست همه providerها یا صفر جوک پذیرفته خطای چرخه است نه موفق؛ شمارش موفق و ردشده هر provider لاگ می‌شود و reconciliation corpus حذف را اعمال می‌کند.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): چرخه شکست‌خورده هیچ حذفی اعمال نمی‌کند و corpus قبلی سالم می‌ماند؛ حذف corpus و ناامن فقط بعد از موفقیت چرخه و بعد از upsert اعمال می‌شود و شناسه حاضر در all حذف نمی‌شود. corpus خالی sync ناقص است و حذف از روی آن اجرا نمی‌شود.
 
 ### LAW-BASEPROG-JOKES-10 — کش random/search
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2799,6 +2804,7 @@
 - کلیدواژه: کش، تصادفی تکراری | cache, random, TTL
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): random کش نمی‌شود تا جوک تکراری پنجره کش برنگردد؛ کلید کش search هش‌دار و بدون q متن ساده است و خطای Set لاگ می‌شود.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): کلید کش search نسخه‌دار است و چرخه‌ای که حذف یا تغییر اعمال می‌کند نسخه کش را بالا می‌برد تا جوک حذف‌شده یا ناامن از کش search تا پایان TTL عرضه نشود؛ کلیدهای بی‌نسخه قبلی خوانده نمی‌شوند.
 
 ## بخش FORTUNE
 
@@ -2825,6 +2831,7 @@
 - کلیدواژه: تفسیر، تعبیر، متن اصیل | interpretation, public domain, verses
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): source_url فقط https روی ganjoor.net با path معتبر ساخته می‌شود و fullUrl بیگانه مثل @host یا //host رد و خالی می‌ماند؛ غزل با عنوان خالی یا همه بیت‌های خالی ذخیره نمی‌شود.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): source_url ذخیره‌شده در هر خواندن دوباره اعتبارسنجی می‌شود: daily و hafez و item و کش corpus و کش item و snapshot روزانه، و نشانی بیگانه سند قدیمی یا مسموم خالی عرضه می‌شود.
 
 ### LAW-BASEPROG-FORTUNE-03 — disclaimer اجباری
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2894,9 +2901,10 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestCanonicalHashStable`, `TestCanonicalHashChangesWithContent`, `TestCanonicalHashPreservesPersianText`, `TestUpsertAllReportsNewAndUnchangedByContentHash`, `TestAgentPublishesOnlyOnChangeAndInvalidatesCache`, `TestGetAllAndCountPreserveOrderAndPersianText`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: کش، رویداد، هش محتوا | cache invalidation, event, content hash
+- کلیدواژه: کش، رویداد، هش محتوا، حذف غزل و باطل‌سازی کش | cache invalidation, event, content hash, fortune deletion cache
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): تشخیص تغییر شامل order و source_url و license و provenance است و کش corpus و itemهای تغییریافته هر دو باطل می‌شود؛ نوشتن زیر نگهبان diskcap سقف 2000000000 بایت است.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): حذف غزل هم تغییر شمرده می‌شود؛ حذف‌تنها کش corpus و کش item غزل حذف‌شده را باطل و نسخه کش corpus را بالا می‌برد و رویداد منتشر می‌کند تا غزل حذف‌شده تا پایان TTL عرضه نشود. نقشه رویداد فقط غزل‌های تازه و تغییریافته است و غزل حذف‌شده در آن نیست تا مصرف‌کننده آن را زنده نکند؛ در حذف‌تنها نقشه خالی نشانه تغییر corpus است.
 
 ### LAW-BASEPROG-FORTUNE-09 — یکتایی order و poem_id
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2907,9 +2915,10 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestGetAllAndCountPreserveOrderAndPersianText`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: ترتیب دیوان، یکتا | order, unique index, divan
+- کلیدواژه: ترتیب دیوان، یکتا، حذف و جابه‌جایی order | order, unique index, divan, fortune order shift deletion
 
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): جابه‌جایی order با order موقت منفی و بعد order نهایی انجام می‌شود تا ایندکس یکتا sync را قفل نکند و هویت poem با id درخواستی مقابله می‌شود.
+- اصلاحیه دور 2 موج 1 در 2027-01-01 (فقط commit محلی و بدون push): در حذف و جابه‌جایی هم‌زمان همه رکوردهای موجود شامل غزل حذف‌شده اول به order موقت منفی یکتا می‌روند، بعد غزل‌های تازه order نهایی می‌گیرند و بعد stale حذف می‌شود؛ حذف 1 غزل و بالا آمدن همه بعدی‌ها و تکرار همان چرخه بدون قفل ایندکس یکتا کار می‌کند و داده سالم می‌ماند. order نهایی تکراری پیش از هر نوشتن رد می‌شود.
 
 ## بخش WEATHER
 

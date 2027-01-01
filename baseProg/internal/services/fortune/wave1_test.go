@@ -17,11 +17,11 @@ func TestWave1OrderSwapDoesNotLock(t *testing.T) {
 	ctx := context.Background()
 	a := fixtureFortune(1, "1", []string{"a"})
 	b := fixtureFortune(2, "2", []string{"b"})
-	if _, err := store.UpsertAll(ctx, map[string]Fortune{a.ID: a, b.ID: b}); err != nil {
+	if _, _, err := store.UpsertAll(ctx, map[string]Fortune{a.ID: a, b.ID: b}); err != nil {
 		t.Fatal(err)
 	}
 	a.Order, b.Order = 2, 1
-	changed, err := store.UpsertAll(ctx, map[string]Fortune{a.ID: a, b.ID: b})
+	changed, _, err := store.UpsertAll(ctx, map[string]Fortune{a.ID: a, b.ID: b})
 	if err != nil {
 		t.Fatalf("order swap locked sync: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestWave1DailySnapshotStableMidDay(t *testing.T) {
 		f := fixtureFortune(i, fmt.Sprint(i), []string{fmt.Sprintf("verse %d", i)})
 		items[f.ID] = f
 	}
-	if _, err := store.UpsertAll(ctx, items); err != nil {
+	if _, _, err := store.UpsertAll(ctx, items); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -54,7 +54,7 @@ func TestWave1DailySnapshotStableMidDay(t *testing.T) {
 	// Corpus changes mid-day: daily must not move.
 	extra := fixtureFortune(6, "6", []string{"new"})
 	items[extra.ID] = extra
-	if _, err := store.UpsertAll(ctx, items); err != nil {
+	if _, _, err := store.UpsertAll(ctx, items); err != nil {
 		t.Fatal(err)
 	}
 	second, err := s.daily(ctx, []byte(`{"seed":"x"}`))

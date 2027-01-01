@@ -21,7 +21,7 @@ func newTestService(t *testing.T) *Service {
 		items[f.ID] = f
 	}
 	ctx := context.Background()
-	if _, err := store.UpsertAll(ctx, items); err != nil {
+	if _, _, err := store.UpsertAll(ctx, items); err != nil {
 		t.Fatalf("seed UpsertAll: %v", err)
 	}
 	return &Service{

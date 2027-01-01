@@ -50,3 +50,20 @@ type Filter struct {
 	Safe                      *bool
 	Limit, Skip               int
 }
+
+// mergeJoke merges two copies of the same content ID with the most
+// restrictive safety winning (E2-P1-03): a safe copy never overrides an
+// unsafe mark, in any order, inside one provider or across providers.
+func mergeJoke(prev, next Joke) Joke {
+	next.Safe = prev.Safe && next.Safe
+	return next
+}
+
+// putJoke inserts j into out, merging restrictively with any existing
+// copy of the same ID instead of overwriting its safety mark.
+func putJoke(out map[string]Joke, j Joke) {
+	if prev, ok := out[j.ID]; ok {
+		j = mergeJoke(prev, j)
+	}
+	out[j.ID] = j
+}

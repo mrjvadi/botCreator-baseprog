@@ -78,7 +78,7 @@ func TestUpsertAllReportsNewAndUnchangedByContentHash(t *testing.T) {
 	s := newTestStore(t)
 
 	f := fixtureFortune(1, "1", []string{"بیت اول", "بیت دوم"})
-	changed, err := s.UpsertAll(ctx, map[string]Fortune{f.ID: f})
+	changed, _, err := s.UpsertAll(ctx, map[string]Fortune{f.ID: f})
 	if err != nil {
 		t.Fatalf("UpsertAll (new): %v", err)
 	}
@@ -89,7 +89,7 @@ func TestUpsertAllReportsNewAndUnchangedByContentHash(t *testing.T) {
 	// Re-upserting the exact same content must not be reported as changed
 	// — this is the ContentHash comparison plans/010 step 1 calls for,
 	// since Verses is a slice and can't be compared with Go's `!=`.
-	changed, err = s.UpsertAll(ctx, map[string]Fortune{f.ID: f})
+	changed, _, err = s.UpsertAll(ctx, map[string]Fortune{f.ID: f})
 	if err != nil {
 		t.Fatalf("UpsertAll (unchanged): %v", err)
 	}
@@ -101,7 +101,7 @@ func TestUpsertAllReportsNewAndUnchangedByContentHash(t *testing.T) {
 	f2 := f
 	f2.Verses = []string{"بیت اول (ویرایش‌شده)", "بیت دوم"}
 	f2.ContentHash = canonicalHash(f2.Title, f2.Verses)
-	changed, err = s.UpsertAll(ctx, map[string]Fortune{f2.ID: f2})
+	changed, _, err = s.UpsertAll(ctx, map[string]Fortune{f2.ID: f2})
 	if err != nil {
 		t.Fatalf("UpsertAll (changed): %v", err)
 	}
@@ -124,7 +124,7 @@ func TestGetAllAndCountPreserveOrderAndPersianText(t *testing.T) {
 		second.ID: second,
 		first.ID:  first,
 	}
-	if _, err := s.UpsertAll(ctx, items); err != nil {
+	if _, _, err := s.UpsertAll(ctx, items); err != nil {
 		t.Fatalf("UpsertAll: %v", err)
 	}
 
@@ -162,7 +162,7 @@ func TestGetOmitsMissingInterpretation(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	f := fixtureFortune(1, "1", []string{"بیت اول"})
-	if _, err := s.UpsertAll(ctx, map[string]Fortune{f.ID: f}); err != nil {
+	if _, _, err := s.UpsertAll(ctx, map[string]Fortune{f.ID: f}); err != nil {
 		t.Fatalf("UpsertAll: %v", err)
 	}
 	got, ok, err := s.Get(ctx, f.ID)

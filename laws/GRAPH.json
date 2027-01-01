@@ -2585,7 +2585,7 @@
       "title": "چرخه sync و رویداد",
       "title_fa": "چرخه sync و رویداد",
       "title_en": "",
-      "keywords": "همگام‌سازی، رویداد، حذف | sync, event, updated, deletion",
+      "keywords": "همگام‌سازی، رویداد، حذف، چرخه شکست‌خورده | sync, event, updated, deletion, failed cycle no deletion",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2675,7 +2675,7 @@
       "title": "تشخیص تغییر، کش و رویداد",
       "title_fa": "تشخیص تغییر، کش و رویداد",
       "title_en": "",
-      "keywords": "کش، رویداد، هش محتوا | cache invalidation, event, content hash",
+      "keywords": "کش، رویداد، هش محتوا، حذف غزل و باطل‌سازی کش | cache invalidation, event, content hash, fortune deletion cache",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2685,7 +2685,7 @@
       "title": "یکتایی order و poem_id",
       "title_fa": "یکتایی order و poem_id",
       "title_en": "",
-      "keywords": "ترتیب دیوان، یکتا | order, unique index, divan",
+      "keywords": "ترتیب دیوان، یکتا، حذف و جابه‌جایی order | order, unique index, divan, fortune order shift deletion",
       "status": "approved",
       "source": "LAWS.md"
     },

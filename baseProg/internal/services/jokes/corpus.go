@@ -90,11 +90,11 @@ func (p *corpusProvider) FetchAll(ctx context.Context) (map[string]Joke, error) 
 		default:
 			continue // empty record — silently skipped, not stored
 		}
-		out[id] = Joke{
+		putJoke(out, Joke{
 			ID: id, Text: text, Setup: setup, Delivery: delivery,
 			Language: strings.ToLower(strings.TrimSpace(file.Language)), Category: category, Safe: safe,
 			Source: "corpus", License: strings.TrimSpace(file.License), Attribution: strings.TrimSpace(file.Attribution), UpdatedAt: now,
-		}
+		})
 	}
 	return out, nil
 }

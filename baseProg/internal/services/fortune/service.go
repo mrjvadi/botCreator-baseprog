@@ -110,6 +110,20 @@ func (s *Service) Endpoints() []core.Endpoint {
 	}
 }
 
+// sanitizeSourceURLs re-validates the stored source_url of every ghazal
+// on read (FORTUNE-02): normalize-on-write stops new foreign URLs, but a
+// legacy or poisoned document in Mongo, the corpus cache, an item cache
+// entry or a daily snapshot must never be served with a foreign
+// source_url. Returns a copy so shared snapshots are never mutated.
+func sanitizeSourceURLs(items []Fortune) []Fortune {
+	out := make([]Fortune, len(items))
+	for i, f := range items {
+		f.SourceURL = providerhttp.ValidURL(f.SourceURL, "ganjoor.net")
+		out[i] = f
+	}
+	return out
+}
+
 // corpus returns the full ordered ghazal list, from Redis when warm
 // (see corpusCacheKey) and from Mongo otherwise, re-priming the cache on
 // a miss. A nil cache just means every call falls through to Mongo.
@@ -118,7 +132,7 @@ func (s *Service) corpus(ctx context.Context) ([]Fortune, error) {
 		if cached, err := s.cache.Get(ctx, corpusCacheKey).Bytes(); err == nil {
 			var items []Fortune
 			if json.Unmarshal(cached, &items) == nil && len(items) > 0 {
-				return items, nil
+				return sanitizeSourceURLs(items), nil
 			}
 		}
 	}
@@ -141,7 +155,7 @@ func (s *Service) corpus(ctx context.Context) ([]Fortune, error) {
 			}
 		}
 	}
-	return items, nil
+	return sanitizeSourceURLs(items), nil
 }
 
 // hafez returns one Hafez ghazal chosen uniformly at random, via
@@ -236,7 +250,16 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 	cacheKey := "fortune:item:" + id
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, cacheKey).Bytes(); err == nil {
-			return cached, nil
+			// Re-validate source_url on the cached entry too: a poisoned
+			// or legacy cache value must not serve a foreign URL. An
+			// unparseable entry falls through to the store.
+			var f Fortune
+			if json.Unmarshal(cached, &f) == nil && f.ID == id {
+				f.SourceURL = providerhttp.ValidURL(f.SourceURL, "ganjoor.net")
+				if out, err := json.Marshal(f); err == nil {
+					return out, nil
+				}
+			}
 		}
 	}
 
@@ -309,7 +332,7 @@ func (s *Service) dailyCorpus(ctx context.Context, date string) ([]Fortune, erro
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
 			var items []Fortune
 			if json.Unmarshal(cached, &items) == nil && len(items) > 0 {
-				return items, nil
+				return sanitizeSourceURLs(items), nil
 			}
 		}
 	} else {
@@ -317,7 +340,7 @@ func (s *Service) dailyCorpus(ctx context.Context, date string) ([]Fortune, erro
 		items, ok := s.dailySnap[date]
 		s.mu.Unlock()
 		if ok && len(items) > 0 {
-			return items, nil
+			return sanitizeSourceURLs(items), nil
 		}
 	}
 	items, err := s.corpus(ctx)
@@ -332,7 +355,7 @@ func (s *Service) dailyCorpus(ctx context.Context, date string) ([]Fortune, erro
 			} else if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
 				var frozen []Fortune
 				if json.Unmarshal(cached, &frozen) == nil && len(frozen) > 0 {
-					return frozen, nil
+					return sanitizeSourceURLs(frozen), nil
 				}
 			}
 		}
@@ -341,5 +364,5 @@ func (s *Service) dailyCorpus(ctx context.Context, date string) ([]Fortune, erro
 		s.dailySnap = map[string][]Fortune{date: items}
 		s.mu.Unlock()
 	}
-	return items, nil
+	return sanitizeSourceURLs(items), nil
 }

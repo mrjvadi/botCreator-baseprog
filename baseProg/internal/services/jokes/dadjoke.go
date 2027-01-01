@@ -68,7 +68,7 @@ func (p *dadJokeProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 				continue
 			}
 			id := contentID("en", text)
-			out[id] = Joke{ID: id, Text: text, Language: "en", Category: "dad-joke", Safe: true, Source: "icanhazdadjoke", License: dadJokeLicense, UpdatedAt: now}
+			putJoke(out, Joke{ID: id, Text: text, Language: "en", Category: "dad-joke", Safe: true, Source: "icanhazdadjoke", License: dadJokeLicense, UpdatedAt: now})
 		}
 		if resp.TotalPages > 0 && page >= resp.TotalPages {
 			break

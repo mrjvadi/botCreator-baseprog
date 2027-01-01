@@ -58,17 +58,23 @@ func (a *syncAgent) Run(ctx context.Context) error {
 
 	storeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	changed, err := a.store.UpsertAll(storeCtx, items)
+	changed, deleted, err := a.store.UpsertAll(storeCtx, items)
 	if err != nil {
 		return err
 	}
-	log.Printf("fortune: ganjoor sync fetched %d ghazals (%d changed)", len(items), len(changed))
-	if len(changed) == 0 {
+	log.Printf("fortune: ganjoor sync fetched %d ghazals (%d changed, %d deleted)", len(items), len(changed), len(deleted))
+	// A deletion-only sync is still a corpus change (E2-P1-04): without
+	// invalidation the deleted ghazal would be served from the corpus
+	// cache (10m) and its item cache (1h) until TTL expiry.
+	if len(changed) == 0 && len(deleted) == 0 {
 		return nil
 	}
 	if a.cache != nil {
 		keys := []string{corpusCacheKey}
 		for id := range changed {
+			keys = append(keys, "fortune:item:"+id)
+		}
+		for _, id := range deleted {
 			keys = append(keys, "fortune:item:"+id)
 		}
 		if err := a.cache.Del(context.Background(), keys...).Err(); err != nil {
@@ -79,6 +85,9 @@ func (a *syncAgent) Run(ctx context.Context) error {
 		}
 	}
 	if a.publish != nil {
+		// The payload is the new/changed map; a deletion-only sync
+		// publishes an empty map as the corpus-changed signal and never
+		// includes the deleted ghazal, so consumers cannot resurrect it.
 		if data, err := json.Marshal(changed); err == nil {
 			a.publish("events.fortune.updated", data)
 		}
