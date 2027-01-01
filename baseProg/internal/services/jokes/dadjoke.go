@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"baseprog/internal/platform/providerhttp"
 )
 
 // dadJokeLicense documents this provider's actual terms rather than
@@ -49,6 +51,9 @@ func (p *dadJokeProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 	if pages <= 0 {
 		pages = 5
 	}
+	if pages > 20 {
+		pages = 20
+	}
 	out := make(map[string]Joke)
 	now := time.Now().UTC()
 	for page := 1; page <= pages; page++ {
@@ -76,28 +81,52 @@ func (p *dadJokeProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 }
 
 func (p *dadJokeProvider) getJSON(ctx context.Context, rawURL string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return err
+	if !providerhttp.ValidBase(p.baseURL, "icanhazdadjoke.com") {
+		return fmt.Errorf("icanhazdadjoke: base URL is not https on a known host")
 	}
-	req.Header.Set("Accept", "application/json")
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Accept", "application/json")
+		if p.userAgent != "" {
+			req.Header.Set("User-Agent", p.userAgent)
+		}
+		resp, err := providerhttp.Client(p.http).Do(req)
+		if err != nil {
+			last = fmt.Errorf("icanhazdadjoke request failed")
+		} else {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
+			resp.Body.Close()
+			if readErr != nil {
+				return readErr
+			}
+			if len(body) > 2<<20 {
+				return fmt.Errorf("icanhazdadjoke response too large")
+			}
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				if err := json.Unmarshal(body, out); err != nil {
+					return fmt.Errorf("icanhazdadjoke decode: %w", err)
+				}
+				return nil
+			}
+			last = fmt.Errorf("icanhazdadjoke unexpected status %d", resp.StatusCode)
+			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+				return last
+			}
+			if attempt < 2 {
+				if err := providerhttp.Wait(ctx, providerhttp.RetryAfter(resp.Header)); err != nil {
+					return err
+				}
+			}
+		}
+		if attempt < 2 {
+			if err := providerhttp.Wait(ctx, 200*time.Millisecond*time.Duration(1<<attempt)); err != nil {
+				return err
+			}
+		}
 	}
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("decode: %w", err)
-	}
-	return nil
+	return last
 }

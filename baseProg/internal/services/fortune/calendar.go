@@ -1,6 +1,10 @@
 package fortune
 
-import "time"
+import (
+	"log"
+	"strings"
+	"time"
+)
 
 // loadTehranLocation resolves FORTUNE_TIMEZONE (default "Asia/Tehran").
 // If the system has no tzdata for it (a minimal container image, say),
@@ -8,9 +12,21 @@ import "time"
 // since 2022, so a fixed offset is a safe approximation, just one that
 // won't self-correct if that ever changes again.
 func loadTehranLocation(name string) *time.Location {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		log.Printf("fortune: timezone is empty; daily uses Asia/Tehran fallback")
+		name = "Asia/Tehran"
+	}
 	if loc, err := time.LoadLocation(name); err == nil {
 		return loc
 	}
+	if name != "Asia/Tehran" {
+		log.Printf("fortune: invalid timezone %q; daily uses Asia/Tehran fallback", name)
+		if loc, err := time.LoadLocation("Asia/Tehran"); err == nil {
+			return loc
+		}
+	}
+	// Only missing tzdata for Asia/Tehran gets the fixed offset.
 	return time.FixedZone("+0330", int((3*time.Hour + 30*time.Minute).Seconds()))
 }
 

@@ -25,6 +25,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/providerhttp"
 )
 
 // Publisher mirrors currency/news/movies's Publisher shape. Nothing in
@@ -68,13 +69,22 @@ func New(cfg Config) *Service {
 		forecastURL:   cfg.OpenMeteoBaseURL,
 		geocodeURL:    cfg.GeocodingURL,
 		airQualityURL: cfg.AirQualityURL,
-		http:          &http.Client{Timeout: cfg.Timeout},
+		http:          providerhttp.Client(&http.Client{Timeout: cfg.Timeout}),
 		retryBase:     200 * time.Millisecond,
 	}
 	return &Service{
 		provider:          client,
 		cache:             cfg.Redis,
 		airQualityEnabled: cfg.AirQualityEnabled,
+	}
+}
+
+func (s *Service) cacheSet(ctx context.Context, key string, out []byte, ttl time.Duration) {
+	if s.cache == nil {
+		return
+	}
+	if err := s.cache.Set(ctx, key, out, ttl).Err(); err != nil {
+		log.Printf("weather: cache set failed: %v", err)
 	}
 }
 
@@ -109,6 +119,10 @@ func (s *Service) Endpoints() []core.Endpoint {
 type flexInt int
 
 func (n *flexInt) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = 0
+		return nil
+	}
 	s := strings.Trim(string(b), `"`)
 	if s == "" {
 		*n = 0
@@ -125,6 +139,10 @@ func (n *flexInt) UnmarshalJSON(b []byte) error {
 type flexInt64 int64
 
 func (n *flexInt64) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = 0
+		return nil
+	}
 	s := strings.Trim(string(b), `"`)
 	if s == "" {
 		*n = 0
@@ -146,8 +164,8 @@ func (n *flexFloat) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("flexFloat: empty value")
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return fmt.Errorf("flexFloat: %q is not a number: %w", s, err)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("flexFloat: %q is not a finite number", s)
 	}
 	*n = flexFloat(v)
 	return nil
@@ -160,12 +178,29 @@ func (n *flexFloat) UnmarshalJSON(b []byte) error {
 // a core.ErrBadRequest; anything else (network failure, malformed decode,
 // exhausted retries against a 5xx) is left as-is and becomes a 500 in the
 // transport layer.
+// mapProviderError maps by provider status (E2-P1-01): 4xx input (except
+// 404 place and 429) is a 400, 404 is not-found, and 429/5xx/network is
+// an internal unavailable error. The raw provider reason only ever goes
+// to the internal log, truncated, never to the customer.
 func (s *Service) mapProviderError(err error) error {
 	var pe *providerError
 	if errors.As(err, &pe) {
-		return fmt.Errorf("%w: %s", core.ErrBadRequest, pe.Reason)
+		reason := pe.Reason
+		if len(reason) > 200 {
+			reason = reason[:200]
+		}
+		log.Printf("weather: provider status %d: %s", pe.Status, reason)
+		switch {
+		case pe.Status == http.StatusNotFound:
+			return fmt.Errorf("%w: location not found", core.ErrNotFound)
+		case pe.Status >= 400 && pe.Status < 500 && pe.Status != http.StatusTooManyRequests:
+			return fmt.Errorf("%w: invalid weather request", core.ErrBadRequest)
+		default:
+			return errors.New("weather provider unavailable")
+		}
 	}
-	return err
+	log.Printf("weather: provider unavailable: %v", err)
+	return errors.New("weather provider unavailable")
 }
 
 // --- shared request pieces --------------------------------------------------
@@ -186,6 +221,9 @@ func (s *Service) resolveLocation(ctx context.Context, r locationRequest) (lat, 
 			return 0, 0, fmt.Errorf("%w: \"lat\" and \"lon\" must be given together", core.ErrBadRequest)
 		}
 		lat, lon = float64(*r.Lat), float64(*r.Lon)
+		if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lon) || math.IsInf(lon, 0) {
+			return 0, 0, fmt.Errorf("%w: \"lat\" and \"lon\" must be finite numbers", core.ErrBadRequest)
+		}
 		if lat < -90 || lat > 90 {
 			return 0, 0, fmt.Errorf("%w: \"lat\" must be between -90 and 90", core.ErrBadRequest)
 		}
@@ -222,7 +260,7 @@ func (s *Service) locationByID(ctx context.Context, id int64) (Location, error) 
 		return Location{}, s.mapProviderError(err)
 	}
 	if out, err := json.Marshal(loc); err == nil && s.cache != nil {
-		s.cache.Set(ctx, key, out, geocodeCacheTTL)
+		s.cacheSet(ctx, key, out, geocodeCacheTTL)
 	}
 	return loc, nil
 }
@@ -287,6 +325,21 @@ func normalizeTimezone(raw string) (string, error) {
 // language tag) to a conservative character set before it goes into a
 // provider query string — not because url.Values would mishandle anything
 // else, but to fail closed on garbage input rather than forward it.
+func isValidLanguage(s string) bool {
+	if s == "" || len(s) > 35 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '-' || r == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func isValidToken(s string, maxLen int) bool {
 	if s == "" || len(s) > maxLen {
 		return false
@@ -435,6 +488,9 @@ func (s *Service) geocode(ctx context.Context, req []byte) ([]byte, error) {
 		}
 	}
 	name := strings.TrimSpace(body.Name)
+	if len(name) > 100 {
+		return nil, fmt.Errorf("%w: \"name\" is too long", core.ErrBadRequest)
+	}
 	if name == "" {
 		return nil, fmt.Errorf("%w: missing \"name\"", core.ErrBadRequest)
 	}
@@ -449,7 +505,7 @@ func (s *Service) geocode(ctx context.Context, req []byte) ([]byte, error) {
 	if language == "" {
 		language = "en"
 	}
-	if !isValidToken(language, 35) {
+	if !isValidLanguage(language) {
 		return nil, fmt.Errorf("%w: invalid \"language\"", core.ErrBadRequest)
 	}
 
@@ -463,12 +519,15 @@ func (s *Service) geocode(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, s.mapProviderError(err)
 	}
+	if locations == nil {
+		locations = []Location{}
+	}
 	out, err := json.Marshal(map[string]any{"count": len(locations), "locations": locations})
 	if err != nil {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.Set(ctx, key, out, geocodeCacheTTL)
+		s.cacheSet(ctx, key, out, geocodeCacheTTL)
 	}
 	return out, nil
 }
@@ -498,7 +557,7 @@ func (s *Service) current(ctx context.Context, req []byte) ([]byte, error) {
 	key := currentCacheKey(lat, lon, units)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
-			return cached, nil
+			return echoCoords(cached, lat, lon), nil
 		}
 	}
 	conditions, timezone, offset, err := s.provider.Current(ctx, lat, lon, units)
@@ -517,7 +576,7 @@ func (s *Service) current(ctx context.Context, req []byte) ([]byte, error) {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.Set(ctx, key, out, currentCacheTTL)
+		s.cacheSet(ctx, key, out, currentCacheTTL)
 	}
 	return out, nil
 }
@@ -569,7 +628,7 @@ func (s *Service) forecast(ctx context.Context, req []byte) ([]byte, error) {
 	key := forecastCacheKey(lat, lon, units, days, hourly, daily)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
-			return cached, nil
+			return echoCoords(cached, lat, lon), nil
 		}
 	}
 	hf, df, timezone, offset, err := s.provider.Forecast(ctx, lat, lon, units, days, hourly, daily)
@@ -589,7 +648,7 @@ func (s *Service) forecast(ctx context.Context, req []byte) ([]byte, error) {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.Set(ctx, key, out, forecastCacheTTL)
+		s.cacheSet(ctx, key, out, forecastCacheTTL)
 	}
 	return out, nil
 }
@@ -625,7 +684,7 @@ func (s *Service) airQuality(ctx context.Context, req []byte) ([]byte, error) {
 	key := airQualityCacheKey(lat, lon, timezone, fields)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
-			return cached, nil
+			return echoCoords(cached, lat, lon), nil
 		}
 	}
 	aq, resolvedTimezone, offset, err := s.provider.AirQuality(ctx, lat, lon, timezone, fields)
@@ -642,7 +701,27 @@ func (s *Service) airQuality(ctx context.Context, req []byte) ([]byte, error) {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.Set(ctx, key, out, airQualityCacheTTL)
+		s.cacheSet(ctx, key, out, airQualityCacheTTL)
 	}
 	return out, nil
+}
+
+// echoCoords rewrites a cached response's latitude/longitude to the
+// current caller's exact coordinates: the cache key rounds to 4
+// decimals, so without this the second caller would receive the first
+// caller's coordinates (E2-P2-18).
+func echoCoords(cached []byte, lat, lon float64) []byte {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(cached, &m); err != nil {
+		return cached
+	}
+	latJSON, _ := json.Marshal(lat)
+	lonJSON, _ := json.Marshal(lon)
+	m["latitude"] = latJSON
+	m["longitude"] = lonJSON
+	out, err := json.Marshal(m)
+	if err != nil {
+		return cached
+	}
+	return out
 }

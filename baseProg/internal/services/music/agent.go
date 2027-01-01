@@ -67,7 +67,7 @@ func (a *musicAgent) Run(ctx context.Context) error {
 		return err
 	}
 
-	changedReleases, err := a.store.UpsertReleases(ctx, batch.Releases)
+	changedReleases, createdReleases, err := a.store.UpsertReleases(ctx, batch.Releases)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (a *musicAgent) Run(ctx context.Context) error {
 	if err := a.store.UpsertArtists(ctx, batch.Artists); err != nil {
 		return err
 	}
-	if err := a.store.RecordChanges(ctx, changedReleases); err != nil {
+	if err := a.store.RecordChanges(ctx, changedReleases, createdReleases); err != nil {
 		return err
 	}
 	if err := a.store.SetCursor(ctx, cycleEnd); err != nil {

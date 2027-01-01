@@ -35,9 +35,23 @@ func (a *tmdbAgent) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	movies, err := a.provider.Snapshot(ctx)
+	movies, failedDetails, err := a.provider.Snapshot(ctx)
 	if err != nil {
 		return err
+	}
+	for _, id := range failedDetails {
+		// Detail failed: keep the previous complete record and update
+		// only its list flags; never overwrite it with the list version
+		// (E2-P1-06). A brand-new movie keeps its list version.
+		if prev, ok, err := a.store.Get(ctx, id); err == nil && ok {
+			list := movies[id]
+			prev.Trending, prev.Upcoming, prev.NowPlaying = list.Trending, list.Upcoming, list.NowPlaying
+			prev.UpdatedAt = cycleEnd
+			movies[id] = prev
+		}
+	}
+	if len(failedDetails) > 0 {
+		log.Printf("movies: %d detail fetches failed; previous complete records kept", len(failedDetails))
 	}
 	resets, err := a.store.ModeResets(ctx, movies)
 	if err != nil {
@@ -62,11 +76,11 @@ func (a *tmdbAgent) Run(ctx context.Context) error {
 			movies[id] = movie
 		}
 	}
-	changed, err := a.store.UpsertAll(ctx, movies)
+	changed, created, err := a.store.UpsertAll(ctx, movies)
 	if err != nil {
 		return err
 	}
-	if err := a.store.RecordChanges(ctx, changed); err != nil {
+	if err := a.store.RecordChanges(ctx, changed, created); err != nil {
 		return err
 	}
 	if err := a.store.SetCursor(ctx, cycleEnd); err != nil {

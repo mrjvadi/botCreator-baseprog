@@ -12,11 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"baseprog/internal/platform/providerhttp"
 )
 
 type movieProvider interface {
 	Name() string
-	Snapshot(context.Context) (map[int64]Movie, error)
+	Snapshot(context.Context) (map[int64]Movie, []int64, error)
 	Changed(context.Context, time.Time, time.Time) (map[int64]Movie, error)
 }
 
@@ -48,13 +50,13 @@ type tmdbPage struct {
 	Results    []tmdbListMovie `json:"results"`
 }
 
-func (c *tmdbClient) Snapshot(ctx context.Context) (map[int64]Movie, error) {
+func (c *tmdbClient) Snapshot(ctx context.Context) (map[int64]Movie, []int64, error) {
 	out := make(map[int64]Movie)
 	for _, source := range []struct{ path, mode string }{{"/trending/movie/day", "trending"}, {"/movie/now_playing", "now_playing"}, {"/movie/upcoming", "upcoming"}} {
 		for page := 1; page <= c.pages(); page++ {
 			var response tmdbPage
 			if err := c.getJSON(ctx, source.path, url.Values{"page": {strconv.Itoa(page)}, "region": {c.region}, "language": {c.language}}, &response); err != nil {
-				return nil, fmt.Errorf("tmdb %s page %d: %w", source.mode, page, err)
+				return nil, nil, fmt.Errorf("tmdb %s page %d: %w", source.mode, page, err)
 			}
 			for _, raw := range response.Results {
 				if raw.ID <= 0 || strings.TrimSpace(raw.Title) == "" {
@@ -71,7 +73,8 @@ func (c *tmdbClient) Snapshot(ctx context.Context) (map[int64]Movie, error) {
 			}
 		}
 	}
-	return c.enrich(ctx, out), nil
+	enriched, failed := c.enrich(ctx, out)
+	return enriched, failed, nil
 }
 
 func (c *tmdbClient) Changed(ctx context.Context, from, to time.Time) (map[int64]Movie, error) {
@@ -96,6 +99,9 @@ func (c *tmdbClient) Changed(ctx context.Context, from, to time.Time) (map[int64
 		if response.TotalPages > 0 && page >= response.TotalPages {
 			break
 		}
+		if page == c.pages() && response.TotalPages > page {
+			return nil, fmt.Errorf("tmdb changes incomplete: %d pages over limit %d", response.TotalPages, c.pages())
+		}
 	}
 	out := make(map[int64]Movie, len(ids))
 	for id := range ids {
@@ -108,16 +114,19 @@ func (c *tmdbClient) Changed(ctx context.Context, from, to time.Time) (map[int64
 	return out, nil
 }
 
-func (c *tmdbClient) enrich(ctx context.Context, movies map[int64]Movie) map[int64]Movie {
+func (c *tmdbClient) enrich(ctx context.Context, movies map[int64]Movie) (map[int64]Movie, []int64) {
+	var failed []int64
 	for id, base := range movies {
 		detailed, err := c.fetchMovie(ctx, id)
 		if err != nil {
+			failed = append(failed, id)
 			continue
 		}
 		mergeFlags(&detailed, base)
 		movies[id] = detailed
 	}
-	return movies
+	sort.Slice(failed, func(i, j int) bool { return failed[i] < failed[j] })
+	return movies, failed
 }
 
 type tmdbPerson struct {
@@ -148,7 +157,7 @@ func (c *tmdbClient) fetchMovie(ctx context.Context, id int64) (Movie, error) {
 	if err := c.getJSON(ctx, fmt.Sprintf("/movie/%d", id), url.Values{"append_to_response": {"credits"}, "language": {c.language}}, &detail); err != nil {
 		return Movie{}, err
 	}
-	if detail.ID <= 0 || strings.TrimSpace(detail.Title) == "" {
+	if detail.ID != id || strings.TrimSpace(detail.Title) == "" {
 		return Movie{}, errors.New("malformed movie detail")
 	}
 	movie := normalizeListMovie(detail.tmdbListMovie, c.region, c.language)
@@ -175,12 +184,24 @@ func normalizeListMovie(raw tmdbListMovie, region, language string) Movie {
 	now := time.Now().UTC()
 	const imageBase = "https://image.tmdb.org/t/p/original"
 	const attribution = "This product uses the TMDB API but is not endorsed or certified by TMDB."
-	movie := Movie{ID: raw.ID, Title: strings.TrimSpace(raw.Title), OriginalTitle: strings.TrimSpace(raw.OriginalTitle), Overview: strings.TrimSpace(raw.Overview), ReleaseDate: normalizeDate(raw.ReleaseDate), Language: language, OriginalLanguage: raw.OriginalLanguage, Region: region, Popularity: raw.Popularity, VoteAverage: raw.VoteAverage, VoteCount: raw.VoteCount, PosterPath: raw.PosterPath, BackdropPath: raw.BackdropPath, Attribution: attribution, Source: "tmdb", SourceFetchedAt: now, UpdatedAt: now}
-	if raw.PosterPath != "" {
-		movie.PosterURL = imageBase + raw.PosterPath
+	poster := validImagePath(raw.PosterPath)
+	backdrop := validImagePath(raw.BackdropPath)
+	popularity, voteAverage, voteCount := raw.Popularity, raw.VoteAverage, raw.VoteCount
+	if popularity < 0 {
+		popularity = 0
 	}
-	if raw.BackdropPath != "" {
-		movie.BackdropURL = imageBase + raw.BackdropPath
+	if voteAverage < 0 {
+		voteAverage = 0
+	}
+	if voteCount < 0 {
+		voteCount = 0
+	}
+	movie := Movie{ID: raw.ID, Title: strings.TrimSpace(raw.Title), OriginalTitle: strings.TrimSpace(raw.OriginalTitle), Overview: strings.TrimSpace(raw.Overview), ReleaseDate: normalizeDate(raw.ReleaseDate), Language: language, OriginalLanguage: raw.OriginalLanguage, Region: region, Popularity: popularity, VoteAverage: voteAverage, VoteCount: voteCount, PosterPath: poster, BackdropPath: backdrop, Attribution: attribution, Source: "tmdb", SourceFetchedAt: now, UpdatedAt: now}
+	if poster != "" {
+		movie.PosterURL = imageBase + poster
+	}
+	if backdrop != "" {
+		movie.BackdropURL = imageBase + backdrop
 	}
 	return movie
 }
@@ -231,12 +252,18 @@ func (c *tmdbClient) pages() int {
 	if c.pageLimit <= 0 {
 		return 3
 	}
+	if c.pageLimit > 20 {
+		return 20
+	}
 	return c.pageLimit
 }
 
 func (c *tmdbClient) getJSON(ctx context.Context, path string, q url.Values, out any) error {
 	if c.token == "" {
 		return errors.New("TMDB access token is not configured")
+	}
+	if !providerhttp.ValidBase(c.baseURL, "api.themoviedb.org") {
+		return errors.New("tmdb base URL is not https on a known host")
 	}
 	base, err := url.Parse(c.baseURL)
 	if err != nil {
@@ -252,7 +279,7 @@ func (c *tmdbClient) getJSON(ctx context.Context, path string, q url.Values, out
 		}
 		req.Header.Set("Authorization", "Bearer "+c.token)
 		req.Header.Set("Accept", "application/json")
-		resp, err := c.http.Do(req)
+		resp, err := providerhttp.Client(c.http).Do(req)
 		if err != nil {
 			var ue *url.Error
 			if errors.As(err, &ue) {
@@ -278,12 +305,9 @@ func (c *tmdbClient) getJSON(ctx context.Context, path string, q url.Values, out
 			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
 				return last
 			}
-			if retry := resp.Header.Get("Retry-After"); retry != "" {
-				if seconds, parseErr := strconv.Atoi(retry); parseErr == nil {
-					if err := waitContext(ctx, time.Duration(seconds)*time.Second); err != nil {
-						return err
-					}
-					continue
+			if attempt < 3 {
+				if err := providerhttp.Wait(ctx, providerhttp.RetryAfter(resp.Header)); err != nil {
+					return err
 				}
 			}
 		}
@@ -308,5 +332,32 @@ func waitContext(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	case <-timer.C:
 		return nil
+	}
+}
+
+// validImagePath accepts only a plain TMDB image path: one leading
+// slash, no scheme, host, traversal or whitespace (E2-P2-02).
+func validImagePath(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
+		strings.Contains(raw, "..") || strings.ContainsAny(raw, " \t\r\n<>\"'@\\") {
+		return ""
+	}
+	return raw
+}
+
+func fillImageURLs(m *Movie) {
+	const imageBase = "https://image.tmdb.org/t/p/original"
+	if p := validImagePath(m.PosterPath); p != "" {
+		m.PosterPath = p
+		m.PosterURL = imageBase + p
+	} else {
+		m.PosterPath, m.PosterURL = "", ""
+	}
+	if p := validImagePath(m.BackdropPath); p != "" {
+		m.BackdropPath = p
+		m.BackdropURL = imageBase + p
+	} else {
+		m.BackdropPath, m.BackdropURL = "", ""
 	}
 }

@@ -2437,6 +2437,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: فیلم، ترند، اکران | movie, trending, TMDB snapshot
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): چرخه ناقص (شکست detail یا سقف صفحه changes) cursor را جلو نمی‌برد و داده کامل قبلی با نسخه لیستی بازنویسی نمی‌شود؛ شمارش ردشده‌ها لاگ می‌شود و هویت detail با id درخواستی مقابله می‌شود.
+
 ### LAW-BASEPROG-MOVIES-02 — کلید TMDB و نبودنش
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2469,6 +2471,8 @@
 - تست و مدرک: `TestHandlersReturnSummariesAndFullItem`, `TestItemNotFound`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: لیست، جزئیات، خلاصه | endpoint, summary, item
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): latest فقط فیلم با release_date امروز یا گذشته است و search بدون این قید است؛ پاسخ لیستی خالی [] است نه null و skip و طول فیلدها سقف دارد.
 
 ### LAW-BASEPROG-MOVIES-05 — فیلتر و صفحه‌بندی list
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2514,6 +2518,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: رویداد، تغییر، خلاصه | event, updated, summary
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): changes نگهداری سقف‌دار 90 روز با TTL روی created_at دارد و kind بین created و updated درست است؛ نوشتن زیر نگهبان diskcap سقف 2000000000 بایت است و مدت نگهداری برای تایید مالک باز صریح است.
+
 ### LAW-BASEPROG-MOVIES-09 — نرمال‌سازی و attribution
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2525,6 +2531,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: پوستر، منبع، انتساب | poster, attribution, normalize
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): poster و backdrop فقط path معتبر ذخیره می‌شود و URL از https روی image.tmdb.org هنگام خواندن ساخته می‌شود و در BSON تکرار نمی‌شود؛ path بیگانه یا scheme خطرناک خالی می‌ماند و اندازه رکورد پرحجم قبل و بعد با تست عددی سنجیده می‌شود.
+
 ### LAW-BASEPROG-MOVIES-10 — retry و سقف پاسخ TMDB
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2534,7 +2542,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestTMDBRetries429AndDecodes`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: تلاش مجدد، محدودیت نرخ | retry, rate limit, 429
+- کلیدواژه: تلاش مجدد، محدودیت نرخ | retry, rate limit, 429، میزبان شناخته‌شده فیلم، توکن فیلم | known movies host, TMDB token host
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): base فقط https روی api.themoviedb.org است (http فقط loopback fixture) و redirect فقط هم‌میزبان است و توکن به میزبان ناشناخته نمی‌رود و در خطا و لاگ نمی‌آید؛ Retry-After سقف‌دار و در تلاش آخر صبر نمی‌شود و timeout صفر یا بزرگ سقف‌دار است.
 
 ## بخش MUSIC
 
@@ -2547,7 +2557,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestFetchWindowPaginatesAndNormalizes`, `TestFetchWindowSkipsMalformedRelease`, `TestFetchWindowSkipsReleaseWithFailedDetailFetch`, `TestFetchWindowAppliesReleaseScope`, `TestFetchWindowStopsWhenPageEmpty`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: آلبوم، انتشار، موزیک‌برینز | release, MusicBrainz, window
+- کلیدواژه: آلبوم، انتشار، موزیک‌برینز | release, MusicBrainz, window، زنجیره موسیقی به stt، جست‌وجوی صوتی | music to stt chain, voice search stt
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): چرخه ناقص (سقف صفحه، شکست detail یا کاور غیر 404، MBID نامعتبر یا هویت ناهمخوان) خطای صریح است و cursor جلو نمی‌رود تا release و کاور در چرخه بعد دوباره گرفته شود؛ شمارش ردشده‌ها لاگ می‌شود. یال آینده music به stt مرکزی روی svc.v1.stt.transcribe است و stt هنوز ساخته نشده و موجود فرض نمی‌شود و ارتباط همه‌به‌همه ممنوع است.
 
 ### LAW-BASEPROG-MUSIC-02 — فعال‌سازی و User-Agent الزامی
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2559,6 +2571,8 @@
 - تست و مدرک: `TestGetJSONRequiresUserAgent`, `TestGetJSONSendsUserAgentAndThrottles`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: یوزر ایجنت، نرخ، فعال‌سازی | user agent, throttle, provider
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): نبود User-Agent یا Mongo کل پروسه را نمی‌خواباند: ingestion با لاگ بلند خاموش و خواندن محلی یا خطای unavailable صریح می‌ماند و ساخت ایندکس timeout محدود دارد.
 
 ### LAW-BASEPROG-MUSIC-03 — cursor و overlap
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2582,6 +2596,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: آلبوم، ترک، هنرمند | release, recording, artist, endpoint
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): latest فقط release با date امروز یا گذشته است و search بدون این قید است؛ پاسخ لیستی خالی [] است نه null و skip و طول فیلدها سقف دارد.
+
 ### LAW-BASEPROG-MUSIC-05 — شناسه MBID
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2602,7 +2618,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestListValidatesPaginationCountryAndDate`, `TestListCapsLimitAt200`, `TestQueryReleasesFiltersByArtistCountryLanguageDate`, `TestQueryReleasesByISRCUsesRecordingIndex`, `TestQueryReleasesCapsLimit`, `TestNormalizeDate`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: فیلتر، آی‌اس‌آرسی، کشور، زبان | filter, ISRC, country, language, date range
+- کلیدواژه: فیلتر، آی‌اس‌آرسی، کشور، زبان | filter, ISRC, country, language, date range، regex موسیقی، فیلتر هنرمند | music regex filter, artist filter injection
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): فیلتر artist و label با regexp.QuoteMeta لفظی است و isrc تطابق دقیق روی مقدار نرمال‌شده بدون خط تیره و حروف بزرگ است؛ ورودی a|b و ^ و {1,} معنای regex ندارد.
 
 ### LAW-BASEPROG-MUSIC-07 — کاور فقط URL
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2615,6 +2633,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کاور، جلد آلبوم، عکس | cover art, thumbnail, URL only
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): cover_art_url فقط https روی coverartarchive.org یا *.archive.org ذخیره و عرضه می‌شود و بقیه خالی می‌ماند؛ شکست کاور غیر 404 چرخه را ناقص می‌کند و throttle کاور جدا اعمال می‌شود.
+
 ### LAW-BASEPROG-MUSIC-08 — کش و رویداد
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2625,6 +2645,8 @@
 - تست و مدرک: `TestListCacheKeyIncludesAllFilters`, `TestListUsesOnlyLocalCache`, `TestAgentOnlyPublishesChangedReleases`, `TestUpsertReleasesDetectsNewUnchangedAndChanged`, `TestUpsertReleasesDeduplicatesByMBID`, `TestRecordChangesAndChangesPagination`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش، رویداد، تغییر | cache, event, updated
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): changes نگهداری سقف‌دار 90 روز با TTL و ایندکس created_at دارد و kind بین created و updated درست است؛ نوشتن زیر نگهبان diskcap سقف 2000000000 بایت است و مدت نگهداری برای تایید مالک باز صریح است.
 
 ### LAW-BASEPROG-MUSIC-09 — نرمال‌سازی رکوردها
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2637,6 +2659,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: ترک، ترتیب، نرمال | normalize, track order, metadata
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): ترتیب ترک بر اساس media و position و ترتیب credit و join phrase حفظ می‌شود؛ recording همه releaseهایش را دارد و ترک و نام هنرمند تکراری dedup می‌شود و duration منفی پذیرفته نمی‌شود.
+
 ### LAW-BASEPROG-MUSIC-10 — retry و سقف پاسخ MusicBrainz
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2647,6 +2671,8 @@
 - تست و مدرک: `TestGetJSONRetries429AndRetryAfter`, `TestGetJSONRetries5xxThenSucceeds`, `TestGetJSONRejects4xxWithoutRetry`, `TestGetJSONRejectsMalformedJSON`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: تلاش مجدد، خطای منبع | retry, 429, 5xx
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): base فقط https روی musicbrainz.org و کاور فقط https روی coverartarchive.org است (http فقط loopback fixture) و redirect فقط هم‌میزبان است؛ Retry-After سقف‌دار، waitRate نوبت را زیر قفل رزرو می‌کند و timeout و maxPages سقف‌دار است.
 
 ## بخش JOKES
 
@@ -2672,6 +2698,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: جوک فارسی، فایل محلی، مجوز | local corpus, fa.json, license
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): corpus سقف اندازه فایل دارد و attribution و license و language نرمال ذخیره و عرضه می‌شود و شکل دوگانه text با setup/delivery نرمال می‌شود؛ حذف یا ناامن‌شدن در corpus در همان چرخه از Mongo و Elasticsearch حذف می‌شود.
+
 ### LAW-BASEPROG-JOKES-03 — JokeAPI
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2682,6 +2710,8 @@
 - تست و مدرک: `TestJokeAPIParsesWrappedShapeAndFieldsAllProvenance`, `TestJokeAPIRequestsSafeModeWhenConfigured`, `TestJokeAPIOmitsSafeModeWhenUnsafeAllowedAndPreservesUnsafeFlag`, `TestJokeAPISkipsUnsupportedLanguagesWithoutCallingRemote`, `TestJokeAPITreatsApplicationErrorAsEmptyNotFailure`, `TestJokeAPIRejectsMalformedJSON`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: جوک انگلیسی، حالت امن | JokeAPI, safe-mode, language
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): وضعیت HTTP JokeAPI چک می‌شود: 429 و 5xx با retry محدود خطاست و 400 با error:true یعنی جوکی نیست؛ زبان برگشتی با زبان درخواستی مقابله و سقف بدنه صریح است و base فقط https روی v2.jokeapi.dev و dadjoke فقط https روی icanhazdadjoke.com است (http فقط loopback fixture) و redirect فقط هم‌میزبان است.
 
 ### LAW-BASEPROG-JOKES-04 — icanhazdadjoke
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2714,7 +2744,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: فقط غیرمستقیم (`TestCategoriesSafeOnlyExcludesUnsafeOnlyCategories`, `TestRandomRespectsFilterAndCap`, `TestStoreSearchFiltersByLanguageCategoryAndSafetyViaElasticsearch`)؛ برای خود handlerها و resolveSafe و acceptable هیچ تستی نیست
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: امن، ناامن، سانسور، محتوا | safe, unsafe, moderation, allow unsafe
+- کلیدواژه: امن، ناامن، سانسور، محتوا | safe, unsafe, moderation, allow unsafe، ایمنی جوک، حذف جوک ناامن | jokes safety gate, unsafe joke deletion
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): در merge محدودکننده‌ترین safe برنده است و hydrate دوباره safe و language و category را چک می‌کند؛ item جوک unsafe فقط با allowUnsafe و safe:false صریح برمی‌گردد و در غیر این صورت 404 است.
 
 ### LAW-BASEPROG-JOKES-07 — endpointها و شکل پاسخ
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2727,6 +2759,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: تصادفی، دسته‌بندی، جوک | random, categories, endpoint
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): پاسخ لیستی خالی [] است نه null؛ skip و طول q و language و category و id سقف دارد و language و category در ورودی و ذخیره lower و trim می‌شود.
+
 ### LAW-BASEPROG-JOKES-08 — search روی Elasticsearch، بقیه روی Mongo
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2737,6 +2771,8 @@
 - تست و مدرک: `TestEnsureJokesIndexCreatesWithPersianMappingWhenMissing`, `TestEnsureJokesIndexSkipsCreateWhenAlreadyExists`, `TestEnsureJokesIndexTreatsConcurrentCreateRaceAsSuccess`, `TestEnsureJokesIndexReturnsErrorOnOtherFailures`, `TestIndexJokesSendsBulkNDJSONWithActionAndDocPerJoke`, `TestIndexJokesNoopsOnNilClientOrEmptyMap`, `TestIndexJokesLogsAndDoesNotPanicOnServerError`, `TestIndexJokesLogsPerItemFailuresWithoutFailingTheCycle`, `TestEsQueryBodyBuildsMultiMatchAndFilters`, `TestEsQueryBodyMatchesAllWhenQueryEmpty`, `TestStoreSearchMatchesFreeTextQueryAndHydratesFullRecordFromMongo`, `TestStoreSearchDropsIDsElasticsearchHasThatMongoDoesnt`, `TestStoreSearchReturnsClearErrorWhenElasticsearchNotConfigured`, `TestStoreSearchReturnsErrorOnElasticsearchFailureResponse`, `TestElasticsearchIntegration_EnsureIndexBulkIndexAndSearchRoundTrip` (integration، بدون ES واقعی skip)
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: جست‌وجو، الاستیک، فارسی | Elasticsearch, search, persian analyzer
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): خطای Elasticsearch با بدنه خام به مشتری و لاگ نمی‌رسد؛ خواندن بدنه سقف‌دار و خطای عمومی ثابت و لاگ فقط وضعیت است.
 
 ### LAW-BASEPROG-JOKES-09 — چرخه sync و رویداد
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2749,6 +2785,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: همگام‌سازی، رویداد، حذف | sync, event, updated, deletion
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): شکست همه providerها یا صفر جوک پذیرفته خطای چرخه است نه موفق؛ شمارش موفق و ردشده هر provider لاگ می‌شود و reconciliation corpus حذف را اعمال می‌کند.
+
 ### LAW-BASEPROG-JOKES-10 — کش random/search
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2759,6 +2797,8 @@
 - تست و مدرک: ندارد
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش، تصادفی تکراری | cache, random, TTL
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): random کش نمی‌شود تا جوک تکراری پنجره کش برنگردد؛ کلید کش search هش‌دار و بدون q متن ساده است و خطای Set لاگ می‌شود.
 
 ## بخش FORTUNE
 
@@ -2783,6 +2823,8 @@
 - تست و مدرک: `TestFetchAllOrdersAndNormalizesVerses`, `TestGetOmitsMissingInterpretation`, `TestItemReturnsDisclaimerAndCachesResponse`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: تفسیر، تعبیر، متن اصیل | interpretation, public domain, verses
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): source_url فقط https روی ganjoor.net با path معتبر ساخته می‌شود و fullUrl بیگانه مثل @host یا //host رد و خالی می‌ماند؛ غزل با عنوان خالی یا همه بیت‌های خالی ذخیره نمی‌شود.
 
 ### LAW-BASEPROG-FORTUNE-03 — disclaimer اجباری
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2826,7 +2868,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestDailyIndexBoundsAndDeterminism`, `TestDailyIndexRollsOverAcrossDates`, `TestDailyIndexVariesBySeed`, `TestValidateSeed`, `TestTehranDateRollover`, `TestLoadTehranLocationFallback`, `TestTehranDateFixedZoneFallback`, `TestDailyRejectsOverlongSeed`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: فال روزانه، تهران، بذر | daily, Tehran, seed, deterministic
+- کلیدواژه: فال روزانه، تهران، بذر | daily, Tehran, seed, deterministic، فال روزانه پایدار، snapshot روزانه | stable daily fortune, daily snapshot
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): daily بر اساس snapshot پایدار همان روز تهران است و sync ناقص یا کامل در میانه روز غزل روزانه را عوض نمی‌کند؛ timezone نامعتبر یا خالی خطای بلند است و فقط نبود tzdata برای Asia/Tehran fallback ثابت دارد.
 
 ### LAW-BASEPROG-FORTUNE-07 — چرخه sync و بودجه زمانی جدا
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2839,6 +2883,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: همگام‌سازی، شکست جزئی | sync, partial failure, timeout
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): sync ناقص خطای صریح با شمارش موفق و ردشده است و corpus ناقص جای corpus کامل نمی‌نشیند؛ base فقط https روی api.ganjoor.net است (http فقط loopback fixture) و redirect فقط هم‌میزبان و retry و throttle و concurrency سقف‌دار است.
+
 ### LAW-BASEPROG-FORTUNE-08 — تشخیص تغییر، کش و رویداد
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2850,6 +2896,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش، رویداد، هش محتوا | cache invalidation, event, content hash
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): تشخیص تغییر شامل order و source_url و license و provenance است و کش corpus و itemهای تغییریافته هر دو باطل می‌شود؛ نوشتن زیر نگهبان diskcap سقف 2000000000 بایت است.
+
 ### LAW-BASEPROG-FORTUNE-09 — یکتایی order و poem_id
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2860,6 +2908,8 @@
 - تست و مدرک: `TestGetAllAndCountPreserveOrderAndPersianText`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: ترتیب دیوان، یکتا | order, unique index, divan
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): جابه‌جایی order با order موقت منفی و بعد order نهایی انجام می‌شود تا ایندکس یکتا sync را قفل نکند و هویت poem با id درخواستی مقابله می‌شود.
 
 ## بخش WEATHER
 
@@ -2918,6 +2968,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: عرض جغرافیایی، شناسه مکان | latitude, longitude, location_id
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): NaN و Inf در lat و lon به صورت رشته و عدد رد می‌شود و طول name و language سقف دارد و language توکن محدود است.
+
 ### LAW-BASEPROG-WEATHER-06 — واحدها و timezone صریح
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2939,6 +2991,8 @@
 - تست و مدرک: `TestForecastAndCurrentCarryDisclaimer`, `TestWeatherTextNeverDropsUnknownCode`, `TestForecastPopulatesOnlyRequestedFields`, `TestAirQualityParsesFields`, `TestCurrentRejectsMalformedResponse`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: پیش‌بینی، دما، کد هوا، هشدار | forecast, current, weather code, disclaimer
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): پاسخ provider اعتبارسنجی می‌شود: طول آرایه‌های موازی با time برابر و null در عددها رد و timezone غیرخالی و utc_offset_seconds در بازه معتبر و تاریخ daily معتبر است و هویت GetByID مقابله می‌شود.
 
 ### LAW-BASEPROG-WEATHER-08 — سقف forecast و allow-list فیلدها
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -2962,6 +3016,8 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - کلیدواژه: کش، تی‌تی‌ال، ردیس | cache, TTL, fail open
 
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): پاسخ کش‌شده مختصات درخواست جاری را echo می‌کند و مختصات نفر اول به نفر دوم نمی‌رسد؛ خطای Set کش لاگ می‌شود.
+
 ### LAW-BASEPROG-WEATHER-10 — retry و نگاشت خطای provider
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
@@ -2971,7 +3027,9 @@
 - استثنا: استثنای صریحی در حکم ثبت نشده است؛ سکوت یعنی استثنا نیست.
 - تست و مدرک: `TestGetJSONRetries429ThenSucceeds`, `TestGetJSONDoesNotRetry400`, `TestGetJSONRejectsMalformedJSON`, `TestGetByIDReturnsProviderErrorOnUnknownID`, `TestProviderErrorMapsToBadRequest`, `TestProviderNetworkErrorIsNotBadRequest`
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
-- کلیدواژه: خطای منبع، تلاش مجدد | provider error, retry, bad request
+- کلیدواژه: خطای منبع، تلاش مجدد | provider error, retry, bad request، خطای هواشناسی، قطعی منبع هوا | weather provider error mapping, provider outage
+
+- اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): نگاشت خطا بر اساس وضعیت است: 4xx ورودی به جز 404 مکان و 429 برابر 400 و 404 مکان برابر not found و 429 و 5xx و شبکه برابر unavailable داخلی است و reason خام provider فقط لاگ داخلی بریده‌شده است و به مشتری نمی‌رسد؛ baseها فقط https روی api.open-meteo.com و geocoding-api.open-meteo.com و air-quality-api.open-meteo.com هستند (http فقط loopback fixture) و redirect فقط هم‌میزبان و Retry-After سقف‌دار است.
 
 ## بخش USE
 

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"baseprog/internal/platform/providerhttp"
 )
 
 // weatherProvider is the seam the plan reserves for a future licensed
@@ -53,7 +55,12 @@ func (c *openMeteoClient) Name() string { return "open-meteo" }
 // backoff (like movies/tmdb.go's getJSON); a 4xx response is a client-side
 // problem (bad coordinates, unknown timezone, ...) and is returned
 // immediately as a *providerError without retrying.
+var weatherHosts = []string{"api.open-meteo.com", "geocoding-api.open-meteo.com", "air-quality-api.open-meteo.com"}
+
 func (c *openMeteoClient) getJSON(ctx context.Context, baseURL, path string, q url.Values, out any) error {
+	if !providerhttp.ValidBase(baseURL, weatherHosts...) {
+		return errors.New("open-meteo: base URL is not https on a known host")
+	}
 	u, err := url.Parse(strings.TrimRight(baseURL, "/") + path)
 	if err != nil {
 		return fmt.Errorf("invalid open-meteo base URL: %w", err)
@@ -67,7 +74,7 @@ func (c *openMeteoClient) getJSON(ctx context.Context, baseURL, path string, q u
 			return err
 		}
 		req.Header.Set("Accept", "application/json")
-		resp, err := c.http.Do(req)
+		resp, err := providerhttp.Client(c.http).Do(req)
 		if err != nil {
 			var ue *url.Error
 			if errors.As(err, &ue) {
@@ -101,6 +108,11 @@ func (c *openMeteoClient) getJSON(ctx context.Context, baseURL, path string, q u
 			last = &providerError{Status: resp.StatusCode, Reason: reason}
 			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
 				return last
+			}
+			if attempt < 3 {
+				if err := providerhttp.Wait(ctx, providerhttp.RetryAfter(resp.Header)); err != nil {
+					return err
+				}
 			}
 		}
 		if attempt < 3 {
@@ -162,7 +174,7 @@ func (c *openMeteoClient) Search(ctx context.Context, name string, count int, la
 	for _, r := range envelope.Results {
 		// Fail closed on malformed provider data rather than surfacing a
 		// half-populated location (plan step 4).
-		if r.ID <= 0 || strings.TrimSpace(r.Name) == "" || r.Latitude < -90 || r.Latitude > 90 || r.Longitude < -180 || r.Longitude > 180 {
+		if r.ID <= 0 || strings.TrimSpace(r.Name) == "" || !(r.Latitude >= -90 && r.Latitude <= 90) || !(r.Longitude >= -180 && r.Longitude <= 180) {
 			continue
 		}
 		out = append(out, r.toLocation())
@@ -180,7 +192,7 @@ func (c *openMeteoClient) GetByID(ctx context.Context, id int64) (Location, erro
 	if err := c.getJSON(ctx, c.geocodeURL, "/get", q, &r); err != nil {
 		return Location{}, err
 	}
-	if r.ID <= 0 || strings.TrimSpace(r.Name) == "" || r.Latitude < -90 || r.Latitude > 90 || r.Longitude < -180 || r.Longitude > 180 {
+	if r.ID != id || strings.TrimSpace(r.Name) == "" || !(r.Latitude >= -90 && r.Latitude <= 90) || !(r.Longitude >= -180 && r.Longitude <= 180) {
 		return Location{}, errors.New("open-meteo: malformed geocode result")
 	}
 	return r.toLocation(), nil
@@ -226,7 +238,7 @@ func (c *openMeteoClient) Current(ctx context.Context, lat, lon float64, u Units
 		return CurrentConditions{}, "", 0, err
 	}
 	cur := envelope.Current
-	if cur.Temperature2m == nil || cur.WeatherCode == nil || cur.Time == "" {
+	if !validEnvelope(envelope.Timezone, envelope.UTCOffsetSeconds) || cur.Temperature2m == nil || cur.WeatherCode == nil || cur.Time == "" {
 		return CurrentConditions{}, "", 0, errors.New("open-meteo: malformed current-conditions response")
 	}
 	t, err := parseLocalTime(cur.Time, envelope.UTCOffsetSeconds)
@@ -252,22 +264,22 @@ type forecastEnvelope struct {
 	Timezone         string `json:"timezone"`
 	UTCOffsetSeconds int    `json:"utc_offset_seconds"`
 	Hourly           struct {
-		Time                     []string  `json:"time"`
-		Temperature2m            []float64 `json:"temperature_2m"`
-		PrecipitationProbability []float64 `json:"precipitation_probability"`
-		Precipitation            []float64 `json:"precipitation"`
-		WeatherCode              []int     `json:"weather_code"`
-		RelativeHumidity2m       []float64 `json:"relative_humidity_2m"`
-		WindSpeed10m             []float64 `json:"wind_speed_10m"`
+		Time                     []string   `json:"time"`
+		Temperature2m            []*float64 `json:"temperature_2m"`
+		PrecipitationProbability []*float64 `json:"precipitation_probability"`
+		Precipitation            []*float64 `json:"precipitation"`
+		WeatherCode              []*int     `json:"weather_code"`
+		RelativeHumidity2m       []*float64 `json:"relative_humidity_2m"`
+		WindSpeed10m             []*float64 `json:"wind_speed_10m"`
 	} `json:"hourly"`
 	Daily struct {
-		Time             []string  `json:"time"`
-		WeatherCode      []int     `json:"weather_code"`
-		Temperature2mMax []float64 `json:"temperature_2m_max"`
-		Temperature2mMin []float64 `json:"temperature_2m_min"`
-		Sunrise          []string  `json:"sunrise"`
-		Sunset           []string  `json:"sunset"`
-		PrecipitationSum []float64 `json:"precipitation_sum"`
+		Time             []string   `json:"time"`
+		WeatherCode      []*int     `json:"weather_code"`
+		Temperature2mMax []*float64 `json:"temperature_2m_max"`
+		Temperature2mMin []*float64 `json:"temperature_2m_min"`
+		Sunrise          []string   `json:"sunrise"`
+		Sunset           []string   `json:"sunset"`
+		PrecipitationSum []*float64 `json:"precipitation_sum"`
 	} `json:"daily"`
 }
 
@@ -294,6 +306,58 @@ func (c *openMeteoClient) Forecast(ctx context.Context, lat, lon float64, u Unit
 		return HourlyForecast{}, DailyForecast{}, "", 0, err
 	}
 
+	if !validEnvelope(envelope.Timezone, envelope.UTCOffsetSeconds) {
+		return HourlyForecast{}, DailyForecast{}, "", 0, errors.New("open-meteo: malformed forecast timezone")
+	}
+	// Parallel arrays must match time exactly and carry no nulls: a null
+	// weather_code is not "clear sky" and a null temperature is not 0
+	// (E2-P2-10).
+	for _, f := range hourly {
+		var bad bool
+		switch f {
+		case "temperature_2m":
+			_, bad = floatSeries(envelope.Hourly.Temperature2m, len(envelope.Hourly.Time))
+		case "precipitation_probability":
+			_, bad = floatSeries(envelope.Hourly.PrecipitationProbability, len(envelope.Hourly.Time))
+		case "precipitation":
+			_, bad = floatSeries(envelope.Hourly.Precipitation, len(envelope.Hourly.Time))
+		case "weather_code":
+			_, bad = intSeries(envelope.Hourly.WeatherCode, len(envelope.Hourly.Time))
+		case "relative_humidity_2m":
+			_, bad = floatSeries(envelope.Hourly.RelativeHumidity2m, len(envelope.Hourly.Time))
+		case "wind_speed_10m":
+			_, bad = floatSeries(envelope.Hourly.WindSpeed10m, len(envelope.Hourly.Time))
+		}
+		if bad {
+			return HourlyForecast{}, DailyForecast{}, "", 0, errors.New("open-meteo: malformed hourly series")
+		}
+	}
+	for _, d := range envelope.Daily.Time {
+		if _, err := time.Parse("2006-01-02", d); err != nil {
+			return HourlyForecast{}, DailyForecast{}, "", 0, errors.New("open-meteo: malformed daily date")
+		}
+	}
+	for _, f := range daily {
+		var bad bool
+		switch f {
+		case "weather_code":
+			_, bad = intSeries(envelope.Daily.WeatherCode, len(envelope.Daily.Time))
+		case "temperature_2m_max":
+			_, bad = floatSeries(envelope.Daily.Temperature2mMax, len(envelope.Daily.Time))
+		case "temperature_2m_min":
+			_, bad = floatSeries(envelope.Daily.Temperature2mMin, len(envelope.Daily.Time))
+		case "precipitation_sum":
+			_, bad = floatSeries(envelope.Daily.PrecipitationSum, len(envelope.Daily.Time))
+		case "sunrise":
+			bad = len(envelope.Daily.Sunrise) != len(envelope.Daily.Time)
+		case "sunset":
+			bad = len(envelope.Daily.Sunset) != len(envelope.Daily.Time)
+		}
+		if bad {
+			return HourlyForecast{}, DailyForecast{}, "", 0, errors.New("open-meteo: malformed daily series")
+		}
+	}
+
 	var hf HourlyForecast
 	if len(hourly) > 0 {
 		times, err := parseLocalTimes(envelope.Hourly.Time, envelope.UTCOffsetSeconds)
@@ -304,18 +368,18 @@ func (c *openMeteoClient) Forecast(ctx context.Context, lat, lon float64, u Unit
 		for _, f := range hourly {
 			switch f {
 			case "temperature_2m":
-				hf.Temperature = envelope.Hourly.Temperature2m
+				hf.Temperature, _ = floatSeries(envelope.Hourly.Temperature2m, len(envelope.Hourly.Time))
 			case "precipitation_probability":
-				hf.PrecipitationProbability = envelope.Hourly.PrecipitationProbability
+				hf.PrecipitationProbability, _ = floatSeries(envelope.Hourly.PrecipitationProbability, len(envelope.Hourly.Time))
 			case "precipitation":
-				hf.Precipitation = envelope.Hourly.Precipitation
+				hf.Precipitation, _ = floatSeries(envelope.Hourly.Precipitation, len(envelope.Hourly.Time))
 			case "weather_code":
-				hf.WeatherCode = envelope.Hourly.WeatherCode
-				hf.WeatherText = weatherTexts(envelope.Hourly.WeatherCode)
+				hf.WeatherCode, _ = intSeries(envelope.Hourly.WeatherCode, len(envelope.Hourly.Time))
+				hf.WeatherText = weatherTexts(hf.WeatherCode)
 			case "relative_humidity_2m":
-				hf.RelativeHumidity = envelope.Hourly.RelativeHumidity2m
+				hf.RelativeHumidity, _ = floatSeries(envelope.Hourly.RelativeHumidity2m, len(envelope.Hourly.Time))
 			case "wind_speed_10m":
-				hf.WindSpeed = envelope.Hourly.WindSpeed10m
+				hf.WindSpeed, _ = floatSeries(envelope.Hourly.WindSpeed10m, len(envelope.Hourly.Time))
 			}
 		}
 	}
@@ -326,12 +390,12 @@ func (c *openMeteoClient) Forecast(ctx context.Context, lat, lon float64, u Unit
 		for _, f := range daily {
 			switch f {
 			case "weather_code":
-				df.WeatherCode = envelope.Daily.WeatherCode
-				df.WeatherText = weatherTexts(envelope.Daily.WeatherCode)
+				df.WeatherCode, _ = intSeries(envelope.Daily.WeatherCode, len(envelope.Daily.Time))
+				df.WeatherText = weatherTexts(df.WeatherCode)
 			case "temperature_2m_max":
-				df.TemperatureMax = envelope.Daily.Temperature2mMax
+				df.TemperatureMax, _ = floatSeries(envelope.Daily.Temperature2mMax, len(envelope.Daily.Time))
 			case "temperature_2m_min":
-				df.TemperatureMin = envelope.Daily.Temperature2mMin
+				df.TemperatureMin, _ = floatSeries(envelope.Daily.Temperature2mMin, len(envelope.Daily.Time))
 			case "sunrise":
 				sr, err := parseLocalTimes(envelope.Daily.Sunrise, envelope.UTCOffsetSeconds)
 				if err != nil {
@@ -345,7 +409,7 @@ func (c *openMeteoClient) Forecast(ctx context.Context, lat, lon float64, u Unit
 				}
 				df.Sunset = ss
 			case "precipitation_sum":
-				df.PrecipitationSum = envelope.Daily.PrecipitationSum
+				df.PrecipitationSum, _ = floatSeries(envelope.Daily.PrecipitationSum, len(envelope.Daily.Time))
 			}
 		}
 	}
@@ -380,7 +444,7 @@ func (c *openMeteoClient) AirQuality(ctx context.Context, lat, lon float64, time
 	if err := c.getJSON(ctx, c.airQualityURL, "/air-quality", q, &envelope); err != nil {
 		return AirQuality{}, "", 0, err
 	}
-	if envelope.Current.Time == "" {
+	if !validEnvelope(envelope.Timezone, envelope.UTCOffsetSeconds) || envelope.Current.Time == "" {
 		return AirQuality{}, "", 0, errors.New("open-meteo: malformed air-quality response")
 	}
 	t, err := parseLocalTime(envelope.Current.Time, envelope.UTCOffsetSeconds)
@@ -399,6 +463,10 @@ func (c *openMeteoClient) AirQuality(ctx context.Context, lat, lon float64, time
 		SulphurDioxide:  deref(envelope.Current.SulphurDioxide),
 	}
 	return out, envelope.Timezone, envelope.UTCOffsetSeconds, nil
+}
+
+func validEnvelope(timezone string, offset int) bool {
+	return strings.TrimSpace(timezone) != "" && offset >= -43200 && offset <= 50400
 }
 
 func deref(f *float64) float64 {
@@ -441,4 +509,32 @@ func parseLocalTimes(values []string, offsetSeconds int) ([]time.Time, error) {
 		out[i] = t
 	}
 	return out, nil
+}
+
+func floatSeries(in []*float64, want int) ([]float64, bool) {
+	if len(in) != want {
+		return nil, true
+	}
+	out := make([]float64, len(in))
+	for i, v := range in {
+		if v == nil {
+			return nil, true
+		}
+		out[i] = *v
+	}
+	return out, false
+}
+
+func intSeries(in []*int, want int) ([]int, bool) {
+	if len(in) != want {
+		return nil, true
+	}
+	out := make([]int, len(in))
+	for i, v := range in {
+		if v == nil {
+			return nil, true
+		}
+		out[i] = *v
+	}
+	return out, false
 }

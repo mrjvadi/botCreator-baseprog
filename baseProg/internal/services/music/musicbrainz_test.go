@@ -184,7 +184,7 @@ func TestFetchWindowStopsWhenPageEmpty(t *testing.T) {
 	}
 }
 
-func TestFetchWindowSkipsMalformedRelease(t *testing.T) {
+func TestFetchWindowMalformedReleaseIsIncomplete(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/release":
@@ -194,16 +194,12 @@ func TestFetchWindowSkipsMalformedRelease(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	batch, err := testMB(server).FetchWindow(context.Background(), time.Now(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(batch.Releases) != 0 {
-		t.Fatalf("expected malformed MBID to be skipped, got %+v", batch.Releases)
+	if _, err := testMB(server).FetchWindow(context.Background(), time.Now(), time.Now()); err == nil {
+		t.Fatal("expected malformed MBID to fail the incomplete window")
 	}
 }
 
-func TestFetchWindowSkipsReleaseWithFailedDetailFetch(t *testing.T) {
+func TestFetchWindowFailedDetailFetchIsIncomplete(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/release":
@@ -213,12 +209,8 @@ func TestFetchWindowSkipsReleaseWithFailedDetailFetch(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	batch, err := testMB(server).FetchWindow(context.Background(), time.Now(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(batch.Releases) != 0 {
-		t.Fatalf("expected release with failed detail fetch to be skipped, got %+v", batch.Releases)
+	if _, err := testMB(server).FetchWindow(context.Background(), time.Now(), time.Now()); err == nil {
+		t.Fatal("expected failed detail fetch to fail the incomplete window")
 	}
 }
 

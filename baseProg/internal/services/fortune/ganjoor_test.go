@@ -99,7 +99,7 @@ func TestFetchAllOrdersAndNormalizesVerses(t *testing.T) {
 	}
 }
 
-func TestFetchAllPartialFailureStillReturnsSuccessfulPoems(t *testing.T) {
+func TestFetchAllPartialFailureIsIncomplete(t *testing.T) {
 	catPoems := []ganjoorCatPoem{
 		{ID: 2130, Title: "غزل شمارهٔ ۱"},
 		{ID: 9999, Title: "missing poem"}, // no fixture registered -> 404
@@ -110,12 +110,8 @@ func TestFetchAllPartialFailureStillReturnsSuccessfulPoems(t *testing.T) {
 	srv := fixtureServer(t, catPoems, poems)
 	client := &ganjoorClient{baseURL: srv.URL, http: srv.Client(), concurrency: 4}
 
-	got, err := client.FetchAll(context.Background())
-	if err != nil {
-		t.Fatalf("FetchAll: %v", err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("expected 1 successful fortune despite one failure, got %d", len(got))
+	if _, err := client.FetchAll(context.Background()); err == nil {
+		t.Fatal("expected partial failure to fail the incomplete sync")
 	}
 }
 

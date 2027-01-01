@@ -14,9 +14,9 @@ type fakeProvider struct {
 }
 
 func (f *fakeProvider) Name() string { return "fake" }
-func (f *fakeProvider) Snapshot(context.Context) (map[int64]Movie, error) {
+func (f *fakeProvider) Snapshot(context.Context) (map[int64]Movie, []int64, error) {
 	f.snapshotCalls++
-	return f.snapshot, nil
+	return f.snapshot, nil, nil
 }
 func (f *fakeProvider) Changed(_ context.Context, from, to time.Time) (map[int64]Movie, error) {
 	f.changeCalls++

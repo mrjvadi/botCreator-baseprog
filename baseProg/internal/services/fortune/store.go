@@ -43,6 +43,27 @@ func (s *Store) UpsertAll(ctx context.Context, items map[string]Fortune) (map[st
 		return nil, err
 	}
 	changed := make(map[string]Fortune, len(items))
+	beforeOrders := map[string]int{}
+	if cur, err := s.coll.Find(ctx, bson.M{}, options.Find().SetProjection(bson.M{"_id": 1, "order": 1})); err == nil {
+		for cur.Next(ctx) {
+			var doc struct {
+				ID    string `bson:"_id"`
+				Order int    `bson:"order"`
+			}
+			if cur.Decode(&doc) == nil {
+				beforeOrders[doc.ID] = doc.Order
+			}
+		}
+		cur.Close(ctx)
+	}
+	// Two-phase order: move every existing record to a temporary
+	// negative order first, so a divan reorder cannot hit the unique
+	// order index mid-sync (E2-P1-04).
+	for id, f := range items {
+		if _, err := s.coll.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": bson.M{"order": -f.Order}}); err != nil {
+			return changed, fmt.Errorf("fortune store: temp order %q: %w", id, err)
+		}
+	}
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, f := range items {
 		var before Fortune
@@ -51,10 +72,20 @@ func (s *Store) UpsertAll(ctx context.Context, items map[string]Fortune) (map[st
 		case errors.Is(err, mongo.ErrNoDocuments):
 			changed[id] = f
 		case err != nil:
-			return nil, fmt.Errorf("fortune store: upsert %q: %w", id, err)
-		case before.ContentHash != f.ContentHash:
+			return changed, fmt.Errorf("fortune store: upsert %q: %w", id, err)
+		case before.ContentHash != f.ContentHash || beforeOrders[id] != f.Order ||
+			before.SourceURL != f.SourceURL || before.License != f.License || before.Source != f.Source:
 			changed[id] = f
 		}
+	}
+	// Complete-corpus reconciliation: ghazals removed upstream do not
+	// stay in the catalog forever.
+	ids := make([]string, 0, len(items))
+	for id := range items {
+		ids = append(ids, id)
+	}
+	if _, err := s.coll.DeleteMany(ctx, bson.M{"_id": bson.M{"$nin": ids}}); err != nil {
+		return changed, fmt.Errorf("fortune store: delete stale: %w", err)
 	}
 	return changed, nil
 }

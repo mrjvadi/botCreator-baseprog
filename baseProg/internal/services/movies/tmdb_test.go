@@ -27,7 +27,7 @@ func TestTMDBSnapshotAuthFlagsAndDetails(t *testing.T) {
 		w.Write([]byte(`{"page":1,"total_pages":1,"results":[{"id":42,"title":"Fixture Movie","release_date":"2026-08-05","original_language":"en"}]}`))
 	}))
 	defer server.Close()
-	movies, err := testTMDB(server).Snapshot(context.Background())
+	movies, _, err := testTMDB(server).Snapshot(context.Background())
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

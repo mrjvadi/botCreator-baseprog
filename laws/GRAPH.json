@@ -2395,7 +2395,7 @@
       "title": "retry و سقف پاسخ TMDB",
       "title_fa": "retry و سقف پاسخ TMDB",
       "title_en": "",
-      "keywords": "تلاش مجدد، محدودیت نرخ | retry, rate limit, 429",
+      "keywords": "تلاش مجدد، محدودیت نرخ | retry, rate limit, 429، میزبان شناخته‌شده فیلم، توکن فیلم | known movies host, TMDB token host",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2405,7 +2405,7 @@
       "title": "منبع و پنجره افزایشی",
       "title_fa": "منبع و پنجره افزایشی",
       "title_en": "",
-      "keywords": "آلبوم، انتشار، موزیک‌برینز | release, MusicBrainz, window",
+      "keywords": "آلبوم، انتشار، موزیک‌برینز | release, MusicBrainz, window، زنجیره موسیقی به stt، جست‌وجوی صوتی | music to stt chain, voice search stt",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2455,7 +2455,7 @@
       "title": "فیلتر list",
       "title_fa": "فیلتر list",
       "title_en": "",
-      "keywords": "فیلتر، آی‌اس‌آرسی، کشور، زبان | filter, ISRC, country, language, date range",
+      "keywords": "فیلتر، آی‌اس‌آرسی، کشور، زبان | filter, ISRC, country, language, date range، regex موسیقی، فیلتر هنرمند | music regex filter, artist filter injection",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2555,7 +2555,7 @@
       "title": "دروازه ایمنی و پذیرش",
       "title_fa": "دروازه ایمنی و پذیرش",
       "title_en": "",
-      "keywords": "امن، ناامن، سانسور، محتوا | safe, unsafe, moderation, allow unsafe",
+      "keywords": "امن، ناامن، سانسور، محتوا | safe, unsafe, moderation, allow unsafe، ایمنی جوک، حذف جوک ناامن | jokes safety gate, unsafe joke deletion",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2655,7 +2655,7 @@
       "title": "انتخاب روزانه دترمینیستیک تهران",
       "title_fa": "انتخاب روزانه دترمینیستیک تهران",
       "title_en": "",
-      "keywords": "فال روزانه، تهران، بذر | daily, Tehran, seed, deterministic",
+      "keywords": "فال روزانه، تهران، بذر | daily, Tehran, seed, deterministic، فال روزانه پایدار، snapshot روزانه | stable daily fortune, daily snapshot",
       "status": "approved",
       "source": "LAWS.md"
     },
@@ -2785,7 +2785,7 @@
       "title": "retry و نگاشت خطای provider",
       "title_fa": "retry و نگاشت خطای provider",
       "title_en": "",
-      "keywords": "خطای منبع، تلاش مجدد | provider error, retry, bad request",
+      "keywords": "خطای منبع، تلاش مجدد | provider error, retry, bad request، خطای هواشناسی، قطعی منبع هوا | weather provider error mapping, provider outage",
       "status": "approved",
       "source": "LAWS.md"
     },

@@ -17,6 +17,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/providerhttp"
 )
 
 type Config struct {
@@ -36,6 +37,10 @@ const cacheTTL = 10 * time.Second
 type flexInt int
 
 func (n *flexInt) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = 0
+		return nil
+	}
 	s := strings.Trim(string(b), `"`)
 	if s == "" {
 		*n = 0
@@ -52,7 +57,15 @@ func (n *flexInt) UnmarshalJSON(b []byte) error {
 type flexInt64 int64
 
 func (n *flexInt64) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = 0
+		return nil
+	}
 	s := strings.Trim(string(b), `"`)
+	if s == "" {
+		*n = 0
+		return nil
+	}
 	v, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		return err
@@ -63,12 +76,15 @@ func (n *flexInt64) UnmarshalJSON(b []byte) error {
 
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
-		log.Fatalf("movies: mongo unavailable — the store depends on it, cannot start")
+		log.Printf("movies: mongo unavailable; endpoints return unavailable and ingestion is disabled")
+		return &Service{}
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	store, err := NewStore(ctx, cfg.Mongo)
 	if err != nil {
-		log.Fatalf("movies: store init: %v", err)
+		log.Printf("movies: store init failed (%v); endpoints return unavailable and ingestion is disabled", err)
+		return &Service{}
 	}
 	service := &Service{store: store, cache: cfg.Redis}
 	token := envLookup(cfg.TMDBTokenEnv)
@@ -76,7 +92,7 @@ func New(cfg Config) *Service {
 		log.Printf("movies: TMDB ingestion disabled; local read/search endpoints remain available")
 		return service
 	}
-	provider := &tmdbClient{baseURL: cfg.TMDB.BaseURL, token: token, region: cfg.Region, language: cfg.Language, http: &http.Client{Timeout: cfg.Timeout}, pageLimit: cfg.PageLimit, retryBase: cfg.Retry.BaseDelay}
+	provider := &tmdbClient{baseURL: cfg.TMDB.BaseURL, token: token, region: cfg.Region, language: cfg.Language, http: providerhttp.Client(&http.Client{Timeout: cfg.Timeout}), pageLimit: cfg.PageLimit, retryBase: cfg.Retry.BaseDelay}
 	service.agent = &tmdbAgent{provider: provider, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, overlap: cfg.ChangeOverlap, publish: cfg.Publish}
 	return service
 }
@@ -130,14 +146,19 @@ func parseList(req []byte) (listRequest, error) {
 			return body, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.Limit < 0 || body.Skip < 0 {
-		return body, fmt.Errorf("%w: limit and skip must not be negative", core.ErrBadRequest)
+	if body.Limit < 0 || body.Skip < 0 || body.Skip > 10000 {
+		return body, fmt.Errorf("%w: limit and skip out of range", core.ErrBadRequest)
+	}
+	for _, v := range []string{body.Query, body.Language, body.Region, body.Genre, body.Person} {
+		if len(v) > 200 {
+			return body, fmt.Errorf("%w: filter too long", core.ErrBadRequest)
+		}
 	}
 	if body.Limit > 200 {
 		body.Limit = 200
 	}
 	if body.Year != "" {
-		if len(body.Year) != 4 {
+		if len(body.Year) != 4 || body.Year[0] < '0' || body.Year[0] > '9' {
 			return body, fmt.Errorf("%w: year must contain four digits", core.ErrBadRequest)
 		}
 		if _, err := strconv.Atoi(body.Year); err != nil {
@@ -170,18 +191,26 @@ func (s *Service) list(ctx context.Context, req []byte, mode, endpoint string) (
 			return cached, nil
 		}
 	}
+	if s.store == nil {
+		return nil, fmt.Errorf("movies store unavailable")
+	}
 	items, err := s.store.Query(ctx, f)
 	if err != nil {
 		return nil, err
 	}
+	if items == nil {
+		items = []MovieSummary{}
+	}
 	out, err := json.Marshal(map[string]any{"count": len(items), "movies": items})
 	if err == nil && s.cache != nil {
-		s.cache.Set(ctx, key, out, cacheTTL)
+		if err := s.cache.Set(ctx, key, out, cacheTTL).Err(); err != nil {
+			log.Printf("movies: cache set failed: %v", err)
+		}
 	}
 	return out, err
 }
 func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
-	return s.list(ctx, req, "", "latest")
+	return s.list(ctx, req, "latest", "latest")
 }
 func (s *Service) upcoming(ctx context.Context, req []byte) ([]byte, error) {
 	return s.list(ctx, req, "upcoming", "upcoming")
@@ -194,6 +223,9 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 }
 
 func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("movies store unavailable")
+	}
 	var body struct {
 		ID flexInt64 `json:"id"`
 	}
@@ -215,13 +247,16 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(movie)
 }
 func (s *Service) changes(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("movies store unavailable")
+	}
 	var body struct{ Limit, Skip flexInt }
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
 			return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.Limit < 0 || body.Skip < 0 {
+	if body.Limit < 0 || body.Skip < 0 || body.Skip > 10000 {
 		return nil, fmt.Errorf("%w: invalid pagination", core.ErrBadRequest)
 	}
 	if body.Limit > 200 {
@@ -230,6 +265,9 @@ func (s *Service) changes(ctx context.Context, req []byte) ([]byte, error) {
 	items, err := s.store.Changes(ctx, int(body.Limit), int(body.Skip))
 	if err != nil {
 		return nil, err
+	}
+	if items == nil {
+		items = []ChangeRecord{}
 	}
 	return json.Marshal(map[string]any{"count": len(items), "changes": items})
 }

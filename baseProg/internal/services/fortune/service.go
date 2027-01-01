@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -14,6 +15,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/providerhttp"
 )
 
 // Config combines this service's own typed settings with the runtime
@@ -31,8 +33,9 @@ const (
 	// Service.corpus) so hafez/daily selection doesn't hit Mongo on
 	// every call. Invalidated by the sync agent whenever the corpus
 	// actually changes (agent.go), and otherwise expires on its own.
-	corpusCacheKey = "fortune:corpus"
-	corpusCacheTTL = 10 * time.Minute
+	corpusCacheKey   = "fortune:corpus"
+	corpusVersionKey = "fortune:corpus:version"
+	corpusCacheTTL   = 10 * time.Minute
 	// itemCacheTTL is longer than corpusCacheTTL: a single ghazal's text
 	// is effectively immutable (plans/010 step 5, "Redis caching for
 	// immutable poem/item responses"), unlike the corpus list which the
@@ -41,29 +44,34 @@ const (
 )
 
 type Service struct {
-	store *Store
-	agent *syncAgent
-	cache *redis.Client // nil disables caching, not fatal
-	loc   *time.Location
-	now   func() time.Time
+	store     *Store
+	agent     *syncAgent
+	cache     *redis.Client // nil disables caching, not fatal
+	loc       *time.Location
+	now       func() time.Time
+	mu        sync.Mutex
+	dailySnap map[string][]Fortune
 }
 
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
-		log.Fatalf("fortune: mongo unavailable — the store depends on it, cannot start")
+		log.Printf("fortune: mongo unavailable; endpoints return unavailable and sync is disabled")
+		return &Service{loc: loadTehranLocation(cfg.Timezone), now: time.Now}
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	coll := cfg.Mongo.Collection("fortunes")
 	store, err := NewStore(ctx, coll)
 	if err != nil {
-		log.Fatalf("fortune: store init: %v", err)
+		log.Printf("fortune: store init failed (%v); endpoints return unavailable and sync is disabled", err)
+		return &Service{loc: loadTehranLocation(cfg.Timezone), now: time.Now}
 	}
 
 	loc := loadTehranLocation(cfg.Timezone)
 
 	client := &ganjoorClient{
 		baseURL:     cfg.SourceURL,
-		http:        &http.Client{Timeout: cfg.Timeout},
+		http:        providerhttp.Client(&http.Client{Timeout: cfg.Timeout}),
 		concurrency: cfg.SyncConcurrency,
 	}
 
@@ -86,7 +94,12 @@ func New(cfg Config) *Service {
 func (s *Service) Name() string    { return "fortune" }
 func (s *Service) Version() string { return "v1" }
 
-func (s *Service) Agents() []core.Agent { return []core.Agent{s.agent} }
+func (s *Service) Agents() []core.Agent {
+	if s.agent == nil || s.store == nil {
+		return nil
+	}
+	return []core.Agent{s.agent}
+}
 
 func (s *Service) Endpoints() []core.Endpoint {
 	return []core.Endpoint{
@@ -109,13 +122,23 @@ func (s *Service) corpus(ctx context.Context) ([]Fortune, error) {
 			}
 		}
 	}
+	version := ""
+	if s.cache != nil {
+		version, _ = s.cache.Get(ctx, corpusVersionKey).Result()
+	}
 	items, err := s.store.All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if s.cache != nil && len(items) > 0 {
-		if data, err := json.Marshal(items); err == nil {
-			s.cache.Set(ctx, corpusCacheKey, data, corpusCacheTTL)
+		// Do not re-prime a stale corpus over the agent's invalidation:
+		// only cache if the version did not change while reading.
+		if current, _ := s.cache.Get(ctx, corpusVersionKey).Result(); current == version {
+			if data, err := json.Marshal(items); err == nil {
+				if err := s.cache.Set(ctx, corpusCacheKey, data, corpusCacheTTL).Err(); err != nil {
+					log.Printf("fortune: corpus cache set failed: %v", err)
+				}
+			}
 		}
 	}
 	return items, nil
@@ -125,6 +148,9 @@ func (s *Service) corpus(ctx context.Context) ([]Fortune, error) {
 // crypto/rand — no seed, no personal input, and this specific selection
 // is never persisted or published (plans/010 step 3/4).
 func (s *Service) hafez(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("fortune store unavailable")
+	}
 	corpus, err := s.corpus(ctx)
 	if err != nil {
 		return nil, err
@@ -153,6 +179,9 @@ type dailyRequest struct {
 // absent/empty seed is valid: it yields the day's shared "public"
 // fortune rather than a per-anonymous-client one.
 func (s *Service) daily(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("fortune store unavailable")
+	}
 	var body dailyRequest
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
@@ -163,15 +192,15 @@ func (s *Service) daily(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	corpus, err := s.corpus(ctx)
+	now := s.now()
+	date := tehranDate(now, s.loc)
+	corpus, err := s.dailyCorpus(ctx, date)
 	if err != nil {
 		return nil, err
 	}
 	if len(corpus) == 0 {
 		return nil, fmt.Errorf("%w: fortune corpus is empty (initial sync may still be running)", core.ErrNotFound)
 	}
-	now := s.now()
-	date := tehranDate(now, s.loc)
 	idx, err := DailyIndex(len(corpus), seed, date)
 	if err != nil {
 		return nil, err
@@ -188,6 +217,9 @@ func (s *Service) daily(ctx context.Context, req []byte) ([]byte, error) {
 // Redis since the underlying text never changes once synced (plans/010
 // step 5).
 func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("fortune store unavailable")
+	}
 	var body struct {
 		ID string `json:"id"`
 	}
@@ -197,8 +229,8 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 		}
 	}
 	id := strings.TrimSpace(body.ID)
-	if id == "" {
-		return nil, fmt.Errorf("%w: missing \"id\"", core.ErrBadRequest)
+	if id == "" || len(id) > 64 {
+		return nil, fmt.Errorf("%w: missing or invalid \"id\"", core.ErrBadRequest)
 	}
 
 	cacheKey := "fortune:item:" + id
@@ -216,12 +248,15 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: unknown id %q", core.ErrNotFound, id)
 	}
 	f.Disclaimer = Disclaimer
+	f.SourceURL = providerhttp.ValidURL(f.SourceURL, "ganjoor.net")
 	out, err := json.Marshal(f)
 	if err != nil {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.Set(ctx, cacheKey, out, itemCacheTTL)
+		if err := s.cache.Set(ctx, cacheKey, out, itemCacheTTL).Err(); err != nil {
+			log.Printf("fortune: item cache set failed: %v", err)
+		}
 	}
 	return out, nil
 }
@@ -242,6 +277,9 @@ type aboutResponse struct {
 // where the text comes from, and why interpretations aren't included
 // (plans/010's STOP condition on unclear interpretation licensing).
 func (s *Service) about(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("fortune store unavailable")
+	}
 	count, err := s.store.Count(ctx)
 	if err != nil {
 		return nil, err
@@ -258,4 +296,50 @@ func (s *Service) about(ctx context.Context, req []byte) ([]byte, error) {
 		InterpretationNote: "در حال حاضر هیچ تعبیر یا تفسیری ارائه نمی‌شود، چون منبع اصیل یا دارای مجوز روشنی برای آن یافت نشد؛ فقط متن اصلی غزل حافظ برگرفته از گنجور بازگردانده می‌شود.",
 	}
 	return json.Marshal(resp)
+}
+
+// dailyCorpus freezes the corpus snapshot for one Tehran date, so a
+// sync landing mid-day cannot change that day's daily ghazal
+// (E2-P1-04). The snapshot lives in Redis when available (48h TTL);
+// without Redis the in-process snapshot still covers this instance.
+
+func (s *Service) dailyCorpus(ctx context.Context, date string) ([]Fortune, error) {
+	key := "fortune:daily-snapshot:" + date
+	if s.cache != nil {
+		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
+			var items []Fortune
+			if json.Unmarshal(cached, &items) == nil && len(items) > 0 {
+				return items, nil
+			}
+		}
+	} else {
+		s.mu.Lock()
+		items, ok := s.dailySnap[date]
+		s.mu.Unlock()
+		if ok && len(items) > 0 {
+			return items, nil
+		}
+	}
+	items, err := s.corpus(ctx)
+	if err != nil || len(items) == 0 {
+		return items, err
+	}
+	if s.cache != nil {
+		if data, err := json.Marshal(items); err == nil {
+			// SetNX: the first snapshot of the day wins.
+			if err := s.cache.SetNX(ctx, key, data, 48*time.Hour).Err(); err != nil {
+				log.Printf("fortune: daily snapshot set failed: %v", err)
+			} else if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
+				var frozen []Fortune
+				if json.Unmarshal(cached, &frozen) == nil && len(frozen) > 0 {
+					return frozen, nil
+				}
+			}
+		}
+	} else {
+		s.mu.Lock()
+		s.dailySnap = map[string][]Fortune{date: items}
+		s.mu.Unlock()
+	}
+	return items, nil
 }

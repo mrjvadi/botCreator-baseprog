@@ -43,14 +43,14 @@ func TestFrontArtNormalizesFrontImageAndThumbnail(t *testing.T) {
 		if r.URL.Path != "/release/"+validMBID {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
-		w.Write([]byte(`{"images":[{"types":["Back"],"front":false,"back":true,"approved":true,"image":"https://example.invalid/back.jpg"},{"types":["Front"],"front":true,"back":false,"approved":true,"image":"https://example.invalid/front.jpg","thumbnails":{"small":"https://example.invalid/front-250.jpg","large":"https://example.invalid/front-500.jpg"}}]}`))
+		w.Write([]byte(`{"images":[{"types":["Back"],"front":false,"back":true,"approved":true,"image":"https://coverartarchive.org/back.jpg"},{"types":["Front"],"front":true,"back":false,"approved":true,"image":"https://coverartarchive.org/front.jpg","thumbnails":{"small":"https://coverartarchive.org/front-250.jpg","large":"https://coverartarchive.org/front-500.jpg"}}]}`))
 	}))
 	defer server.Close()
 	ref, err := testCAA(server).FrontArt(context.Background(), validMBID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.URL != "https://example.invalid/front.jpg" || ref.ThumbnailURL != "https://example.invalid/front-250.jpg" {
+	if ref.URL != "https://coverartarchive.org/front.jpg" || ref.ThumbnailURL != "https://coverartarchive.org/front-250.jpg" {
 		t.Fatalf("unexpected ref: %+v", ref)
 	}
 	if gotUA != "fixture-agent/1.0 (+test)" {
@@ -60,14 +60,14 @@ func TestFrontArtNormalizesFrontImageAndThumbnail(t *testing.T) {
 
 func TestFrontArtFallsBackToFirstApprovedWhenNoFrontFlagged(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"images":[{"types":["Other"],"front":false,"back":false,"approved":true,"image":"https://example.invalid/other.jpg"}]}`))
+		w.Write([]byte(`{"images":[{"types":["Other"],"front":false,"back":false,"approved":true,"image":"https://coverartarchive.org/other.jpg"}]}`))
 	}))
 	defer server.Close()
 	ref, err := testCAA(server).FrontArt(context.Background(), validMBID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.URL != "https://example.invalid/other.jpg" {
+	if ref.URL != "https://coverartarchive.org/other.jpg" {
 		t.Fatalf("unexpected ref: %+v", ref)
 	}
 }

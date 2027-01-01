@@ -57,19 +57,19 @@ func TestUpsertAllDetectsSemanticChanges(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	base := Movie{ID: 1, Title: "One", Source: "tmdb", SourceFetchedAt: time.Now(), UpdatedAt: time.Now()}
-	changed, err := s.UpsertAll(ctx, map[int64]Movie{1: base})
+	changed, _, err := s.UpsertAll(ctx, map[int64]Movie{1: base})
 	if err != nil || len(changed) != 1 {
 		t.Fatalf("first changed=%v err=%v", changed, err)
 	}
 	same := base
 	same.SourceFetchedAt = same.SourceFetchedAt.Add(time.Hour)
 	same.UpdatedAt = same.UpdatedAt.Add(time.Hour)
-	changed, err = s.UpsertAll(ctx, map[int64]Movie{1: same})
+	changed, _, err = s.UpsertAll(ctx, map[int64]Movie{1: same})
 	if err != nil || len(changed) != 0 {
 		t.Fatalf("timestamp-only update changed=%v err=%v", changed, err)
 	}
 	same.Title = "Updated"
-	changed, err = s.UpsertAll(ctx, map[int64]Movie{1: same})
+	changed, _, err = s.UpsertAll(ctx, map[int64]Movie{1: same})
 	if err != nil || len(changed) != 1 {
 		t.Fatalf("content update changed=%v err=%v", changed, err)
 	}
@@ -78,7 +78,7 @@ func TestUpsertAllDetectsSemanticChanges(t *testing.T) {
 func TestStoreQueryFiltersAndProjection(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	_, err := s.UpsertAll(ctx, map[int64]Movie{1: {ID: 1, Title: "World Film", Overview: "large overview", ReleaseDate: "2027-01-02", Language: "en-US", Region: "US", GenreTokens: "Drama", CastTokens: "Actor Name", Upcoming: true, Source: "tmdb"}, 2: {ID: 2, Title: "Other", ReleaseDate: "2025-01-01", Language: "fa-IR", Region: "IR", Source: "tmdb"}})
+	_, _, err := s.UpsertAll(ctx, map[int64]Movie{1: {ID: 1, Title: "World Film", Overview: "large overview", ReleaseDate: "2027-01-02", Language: "en-US", Region: "US", GenreTokens: "Drama", CastTokens: "Actor Name", Upcoming: true, Source: "tmdb"}, 2: {ID: 2, Title: "Other", ReleaseDate: "2025-01-01", Language: "fa-IR", Region: "IR", Source: "tmdb"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestStoreQueryFiltersAndProjection(t *testing.T) {
 func TestModeResetsMoviesMissingFromSnapshot(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	_, err := s.UpsertAll(ctx, map[int64]Movie{1: {ID: 1, Title: "Old trend", Trending: true, Upcoming: true, Source: "tmdb"}, 2: {ID: 2, Title: "Still present", Trending: true, Source: "tmdb"}})
+	_, _, err := s.UpsertAll(ctx, map[int64]Movie{1: {ID: 1, Title: "Old trend", Trending: true, Upcoming: true, Source: "tmdb"}, 2: {ID: 2, Title: "Still present", Trending: true, Source: "tmdb"}})
 	if err != nil {
 		t.Fatal(err)
 	}

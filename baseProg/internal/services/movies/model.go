@@ -17,8 +17,8 @@ type Movie struct {
 	VoteCount        int64     `json:"vote_count,omitempty" bson:"vote_count,omitempty"`
 	PosterPath       string    `json:"poster_path,omitempty" bson:"poster_path,omitempty"`
 	BackdropPath     string    `json:"backdrop_path,omitempty" bson:"backdrop_path,omitempty"`
-	PosterURL        string    `json:"poster_url,omitempty" bson:"poster_url,omitempty"`
-	BackdropURL      string    `json:"backdrop_url,omitempty" bson:"backdrop_url,omitempty"`
+	PosterURL        string    `json:"poster_url,omitempty" bson:"-"`
+	BackdropURL      string    `json:"backdrop_url,omitempty" bson:"-"`
 	Attribution      string    `json:"attribution,omitempty" bson:"attribution,omitempty"`
 	GenresJSON       string    `json:"genres_json,omitempty" bson:"genres_json,omitempty"`
 	CreditsJSON      string    `json:"credits_json,omitempty" bson:"credits_json,omitempty"`
@@ -46,8 +46,8 @@ type MovieSummary struct {
 	VoteCount        int64     `json:"vote_count,omitempty" bson:"vote_count,omitempty"`
 	PosterPath       string    `json:"poster_path,omitempty" bson:"poster_path,omitempty"`
 	BackdropPath     string    `json:"backdrop_path,omitempty" bson:"backdrop_path,omitempty"`
-	PosterURL        string    `json:"poster_url,omitempty" bson:"poster_url,omitempty"`
-	BackdropURL      string    `json:"backdrop_url,omitempty" bson:"backdrop_url,omitempty"`
+	PosterURL        string    `json:"poster_url,omitempty" bson:"-"`
+	BackdropURL      string    `json:"backdrop_url,omitempty" bson:"-"`
 	Attribution      string    `json:"attribution,omitempty" bson:"attribution,omitempty"`
 	Trending         bool      `json:"trending,omitempty" bson:"trending,omitempty"`
 	Upcoming         bool      `json:"upcoming,omitempty" bson:"upcoming,omitempty"`

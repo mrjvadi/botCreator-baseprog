@@ -16,6 +16,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/providerhttp"
 )
 
 type Config struct {
@@ -35,6 +36,10 @@ const cacheTTL = 10 * time.Second
 type flexInt int
 
 func (n *flexInt) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = 0
+		return nil
+	}
 	s := strings.Trim(string(b), `"`)
 	if s == "" {
 		*n = 0
@@ -50,12 +55,15 @@ func (n *flexInt) UnmarshalJSON(b []byte) error {
 
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
-		log.Fatalf("music: mongo unavailable — the store depends on it, cannot start")
+		log.Printf("music: mongo unavailable; endpoints return unavailable and ingestion is disabled")
+		return &Service{}
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	store, err := NewStore(ctx, cfg.Mongo)
 	if err != nil {
-		log.Fatalf("music: store init: %v", err)
+		log.Printf("music: store init failed (%v); endpoints return unavailable and ingestion is disabled", err)
+		return &Service{}
 	}
 	service := &Service{store: store, cache: cfg.Redis}
 
@@ -71,23 +79,21 @@ func New(cfg Config) *Service {
 
 	userAgent := strings.TrimSpace(cfg.UserAgent)
 	if userAgent == "" {
-		// MusicBrainz's terms require a descriptive User-Agent on every
-		// request; a blank one would get us blocked, so this is fatal
-		// rather than a silently degraded ingestion path.
-		log.Fatalf("music: MUSIC_USER_AGENT is required for MusicBrainz ingestion")
+		log.Printf("music: MUSIC_USER_AGENT is required for MusicBrainz ingestion; ingestion disabled, local read/search remain available")
+		return service
 	}
 	mb := &musicBrainzClient{
 		baseURL:      cfg.MusicBrainz.BaseURL,
 		userAgent:    userAgent,
 		releaseScope: cfg.ReleaseScope,
-		http:         &http.Client{Timeout: cfg.Timeout},
+		http:         providerhttp.Client(&http.Client{Timeout: cfg.Timeout}),
 		maxPages:     cfg.MaxPages,
 		minInterval:  time.Second, // MusicBrainz ToS: polite default is 1 req/s, not operator-tunable.
 		retryBase:    250 * time.Millisecond,
 		coverArt: &coverArtClient{
 			baseURL:   cfg.CoverArtBaseURL,
 			userAgent: userAgent,
-			http:      &http.Client{Timeout: cfg.Timeout},
+			http:      providerhttp.Client(&http.Client{Timeout: cfg.Timeout}),
 			retryBase: 250 * time.Millisecond,
 		},
 	}
@@ -150,12 +156,21 @@ func (r listRequest) filter() Filter {
 		Label:    strings.TrimSpace(r.Label),
 		ISRC:     strings.TrimSpace(r.ISRC),
 		Country:  strings.ToUpper(strings.TrimSpace(r.Country)),
-		Language: strings.TrimSpace(r.Language),
+		Language: strings.ToLower(strings.TrimSpace(r.Language)),
 		From:     strings.TrimSpace(r.From),
 		To:       strings.TrimSpace(r.To),
 		Limit:    int(r.Limit),
 		Skip:     int(r.Skip),
 	}
+}
+
+func isLetters(s string) bool {
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func parseList(req []byte) (listRequest, error) {
@@ -165,14 +180,22 @@ func parseList(req []byte) (listRequest, error) {
 			return body, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.Limit < 0 || body.Skip < 0 {
-		return body, fmt.Errorf("%w: limit and skip must not be negative", core.ErrBadRequest)
+	if body.Limit < 0 || body.Skip < 0 || body.Skip > 10000 {
+		return body, fmt.Errorf("%w: limit and skip out of range", core.ErrBadRequest)
+	}
+	for _, v := range []string{body.Query, body.Title, body.Album, body.Artist, body.Label, body.ISRC, body.Language} {
+		if len(v) > 200 {
+			return body, fmt.Errorf("%w: filter too long", core.ErrBadRequest)
+		}
 	}
 	if body.Limit > 200 {
 		body.Limit = 200
 	}
-	if c := strings.TrimSpace(body.Country); c != "" && len(c) != 2 {
+	if c := strings.TrimSpace(body.Country); c != "" && (len(c) != 2 || !isLetters(c)) {
 		return body, fmt.Errorf("%w: country must be a 2-letter code", core.ErrBadRequest)
+	}
+	if body.From != "" && body.To != "" && normalizeDate(body.From) > normalizeDate(body.To) {
+		return body, fmt.Errorf("%w: from must not be after to", core.ErrBadRequest)
 	}
 	for _, d := range []string{body.From, body.To} {
 		if strings.TrimSpace(d) == "" {
@@ -206,19 +229,31 @@ func (s *Service) list(ctx context.Context, req []byte, endpoint string) ([]byte
 		return nil, err
 	}
 	f := body.filter()
+	f.Mode = endpoint
 	key := listCacheKey(endpoint, f)
 	if s.cache != nil {
 		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
 			return cached, nil
 		}
 	}
+	if s.store == nil {
+		return nil, fmt.Errorf("music store unavailable")
+	}
 	items, err := s.store.QueryReleases(ctx, f)
 	if err != nil {
 		return nil, err
 	}
+	if items == nil {
+		items = []ReleaseSummary{}
+	}
+	for i := range items {
+		items[i].CoverArtURL = providerhttp.ValidURL(items[i].CoverArtURL, "coverartarchive.org", ".archive.org")
+	}
 	out, err := json.Marshal(map[string]any{"count": len(items), "releases": items})
 	if err == nil && s.cache != nil {
-		s.cache.Set(ctx, key, out, cacheTTL)
+		if err := s.cache.Set(ctx, key, out, cacheTTL).Err(); err != nil {
+			log.Printf("music: cache set failed: %v", err)
+		}
 	}
 	return out, err
 }
@@ -251,6 +286,9 @@ func parseMBID(req []byte) (string, error) {
 }
 
 func (s *Service) release(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("music store unavailable")
+	}
 	id, err := parseMBID(req)
 	if err != nil {
 		return nil, err
@@ -262,6 +300,7 @@ func (s *Service) release(ctx context.Context, req []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown release %s", core.ErrNotFound, id)
 	}
+	item.CoverArtURL = providerhttp.ValidURL(item.CoverArtURL, "coverartarchive.org", ".archive.org")
 	var trackIDs []string
 	if item.TrackIDsJSON != "" {
 		_ = json.Unmarshal([]byte(item.TrackIDsJSON), &trackIDs)
@@ -273,6 +312,9 @@ func (s *Service) release(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(map[string]any{"release": item, "tracks": tracks})
 }
 func (s *Service) recording(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("music store unavailable")
+	}
 	id, err := parseMBID(req)
 	if err != nil {
 		return nil, err
@@ -287,6 +329,9 @@ func (s *Service) recording(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(item)
 }
 func (s *Service) artist(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("music store unavailable")
+	}
 	id, err := parseMBID(req)
 	if err != nil {
 		return nil, err
@@ -301,13 +346,16 @@ func (s *Service) artist(ctx context.Context, req []byte) ([]byte, error) {
 	return json.Marshal(item)
 }
 func (s *Service) changes(ctx context.Context, req []byte) ([]byte, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("music store unavailable")
+	}
 	var body struct{ Limit, Skip flexInt }
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
 			return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.Limit < 0 || body.Skip < 0 {
+	if body.Limit < 0 || body.Skip < 0 || body.Skip > 10000 {
 		return nil, fmt.Errorf("%w: invalid pagination", core.ErrBadRequest)
 	}
 	if body.Limit > 200 {
@@ -316,6 +364,9 @@ func (s *Service) changes(ctx context.Context, req []byte) ([]byte, error) {
 	items, err := s.store.Changes(ctx, int(body.Limit), int(body.Skip))
 	if err != nil {
 		return nil, err
+	}
+	if items == nil {
+		items = []Change{}
 	}
 	return json.Marshal(map[string]any{"count": len(items), "changes": items})
 }

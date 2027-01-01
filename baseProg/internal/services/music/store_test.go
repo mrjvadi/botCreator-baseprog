@@ -57,18 +57,18 @@ func TestUpsertReleasesDetectsNewUnchangedAndChanged(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	base := Release{ID: "11111111-1111-1111-1111-111111111111", Title: "Fixture", Source: "musicbrainz", UpdatedAt: time.Now()}
-	changed, err := s.UpsertReleases(ctx, map[string]Release{base.ID: base})
+	changed, _, err := s.UpsertReleases(ctx, map[string]Release{base.ID: base})
 	if err != nil || len(changed) != 1 {
 		t.Fatalf("first upsert changed=%v err=%v", changed, err)
 	}
 	same := base
 	same.UpdatedAt = same.UpdatedAt.Add(time.Hour)
-	changed, err = s.UpsertReleases(ctx, map[string]Release{same.ID: same})
+	changed, _, err = s.UpsertReleases(ctx, map[string]Release{same.ID: same})
 	if err != nil || len(changed) != 0 {
 		t.Fatalf("timestamp-only update changed=%v err=%v", changed, err)
 	}
 	same.Title = "Updated Title"
-	changed, err = s.UpsertReleases(ctx, map[string]Release{same.ID: same})
+	changed, _, err = s.UpsertReleases(ctx, map[string]Release{same.ID: same})
 	if err != nil || len(changed) != 1 {
 		t.Fatalf("content update changed=%v err=%v", changed, err)
 	}
@@ -78,10 +78,10 @@ func TestUpsertReleasesDeduplicatesByMBID(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	id := "11111111-1111-1111-1111-111111111111"
-	if _, err := s.UpsertReleases(ctx, map[string]Release{id: {ID: id, Title: "A", Source: "musicbrainz"}}); err != nil {
+	if _, _, err := s.UpsertReleases(ctx, map[string]Release{id: {ID: id, Title: "A", Source: "musicbrainz"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpsertReleases(ctx, map[string]Release{id: {ID: id, Title: "B", Source: "musicbrainz"}}); err != nil {
+	if _, _, err := s.UpsertReleases(ctx, map[string]Release{id: {ID: id, Title: "B", Source: "musicbrainz"}}); err != nil {
 		t.Fatal(err)
 	}
 	item, ok, err := s.GetRelease(ctx, id)
@@ -136,7 +136,7 @@ func TestGetRecordingsByIDs(t *testing.T) {
 func TestQueryReleasesFiltersByArtistCountryLanguageDate(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	_, err := s.UpsertReleases(ctx, map[string]Release{
+	_, _, err := s.UpsertReleases(ctx, map[string]Release{
 		"11111111-1111-1111-1111-111111111111": {ID: "11111111-1111-1111-1111-111111111111", Title: "World Album", ArtistNames: "Fixture Artist", Date: "2027-01-02", Country: "US", Language: "eng", LabelNames: "Fixture Label", Source: "musicbrainz"},
 		"55555555-5555-5555-5555-555555555555": {ID: "55555555-5555-5555-5555-555555555555", Title: "Other Album", ArtistNames: "Someone Else", Date: "2025-01-01", Country: "IR", Language: "fas", Source: "musicbrainz"},
 	})
@@ -153,7 +153,7 @@ func TestQueryReleasesByISRCUsesRecordingIndex(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	releaseID := "11111111-1111-1111-1111-111111111111"
-	if _, err := s.UpsertReleases(ctx, map[string]Release{releaseID: {ID: releaseID, Title: "Album", Source: "musicbrainz"}}); err != nil {
+	if _, _, err := s.UpsertReleases(ctx, map[string]Release{releaseID: {ID: releaseID, Title: "Album", Source: "musicbrainz"}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := Recording{ID: "33333333-3333-3333-3333-333333333333", Title: "Track", ISRCsJSON: `["USFX10000001"]`, ReleaseMBIDsJSON: `["` + releaseID + `"]`, Source: "musicbrainz"}
@@ -178,7 +178,7 @@ func TestQueryReleasesCapsLimit(t *testing.T) {
 		id := "aaaaaaaa-aaaa-aaaa-aaaa-00000000000" + string(rune('0'+i))
 		items[id] = Release{ID: id, Title: "Album", Date: "2026-01-01", Source: "musicbrainz"}
 	}
-	if _, err := s.UpsertReleases(ctx, items); err != nil {
+	if _, _, err := s.UpsertReleases(ctx, items); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.QueryReleases(ctx, Filter{Limit: 300})
@@ -194,10 +194,10 @@ func TestRecordChangesAndChangesPagination(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	rel := Release{ID: "11111111-1111-1111-1111-111111111111", Title: "Album", Source: "musicbrainz"}
-	if err := s.RecordChanges(ctx, map[string]Release{rel.ID: rel}); err != nil {
+	if err := s.RecordChanges(ctx, map[string]Release{rel.ID: rel}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordChanges(ctx, map[string]Release{}); err != nil {
+	if err := s.RecordChanges(ctx, map[string]Release{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Changes(ctx, 10, 0)

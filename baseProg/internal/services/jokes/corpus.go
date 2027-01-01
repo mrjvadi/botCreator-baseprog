@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 )
+
+const maxCorpusBytes = 10 << 20
 
 // corpusFile is the on-disk shape of data/jokes/fa.json (and any other
 // operator-supplied corpus file): one shared license/attribution for the
@@ -40,9 +43,20 @@ type corpusProvider struct {
 func (p *corpusProvider) Name() string { return "corpus:" + p.path }
 
 func (p *corpusProvider) FetchAll(ctx context.Context) (map[string]Joke, error) {
-	raw, err := os.ReadFile(p.path)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p.path)
 	if err != nil {
 		return nil, fmt.Errorf("jokes corpus %q: %w", p.path, err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxCorpusBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("jokes corpus %q: %w", p.path, err)
+	}
+	if len(raw) > maxCorpusBytes {
+		return nil, fmt.Errorf("jokes corpus %q: file too large", p.path)
 	}
 	var file corpusFile
 	if err := json.Unmarshal(raw, &file); err != nil {
@@ -55,7 +69,7 @@ func (p *corpusProvider) FetchAll(ctx context.Context) (map[string]Joke, error) 
 	now := time.Now().UTC()
 	out := make(map[string]Joke, len(file.Jokes))
 	for _, item := range file.Jokes {
-		category := strings.TrimSpace(item.Category)
+		category := strings.ToLower(strings.TrimSpace(item.Category))
 		if category == "" {
 			category = "general"
 		}
@@ -64,6 +78,9 @@ func (p *corpusProvider) FetchAll(ctx context.Context) (map[string]Joke, error) 
 			safe = *item.Safe
 		}
 		text, setup, delivery := strings.TrimSpace(item.Text), strings.TrimSpace(item.Setup), strings.TrimSpace(item.Delivery)
+		if text != "" {
+			setup, delivery = "", ""
+		}
 		var id string
 		switch {
 		case text != "":
@@ -75,8 +92,8 @@ func (p *corpusProvider) FetchAll(ctx context.Context) (map[string]Joke, error) 
 		}
 		out[id] = Joke{
 			ID: id, Text: text, Setup: setup, Delivery: delivery,
-			Language: file.Language, Category: category, Safe: safe,
-			Source: "corpus", License: file.License, UpdatedAt: now,
+			Language: strings.ToLower(strings.TrimSpace(file.Language)), Category: category, Safe: safe,
+			Source: "corpus", License: strings.TrimSpace(file.License), Attribution: strings.TrimSpace(file.Attribution), UpdatedAt: now,
 		}
 	}
 	return out, nil

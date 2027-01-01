@@ -13,9 +13,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"baseprog/internal/platform/providerhttp"
 )
 
 type coverArtImage struct {
@@ -42,6 +44,20 @@ type coverArtClient struct {
 	baseURL, userAgent string
 	http               *http.Client
 	retryBase          time.Duration
+	mu                 sync.Mutex
+	lastRequest        time.Time
+}
+
+func (c *coverArtClient) waitRate(ctx context.Context) error {
+	c.mu.Lock()
+	now := time.Now()
+	slot := c.lastRequest.Add(time.Second)
+	if slot.Before(now) {
+		slot = now
+	}
+	c.lastRequest = slot
+	c.mu.Unlock()
+	return providerhttp.Wait(ctx, time.Until(slot))
 }
 
 // FrontArt looks up the Cover Art Archive index for a release and returns
@@ -52,6 +68,9 @@ func (c *coverArtClient) FrontArt(ctx context.Context, releaseID string) (coverA
 	if !mbidPattern.MatchString(id) {
 		return coverArtRef{}, errors.New("invalid release MBID")
 	}
+	if !providerhttp.ValidBase(c.baseURL, "coverartarchive.org") {
+		return coverArtRef{}, errors.New("coverartarchive base URL is not https on a known host")
+	}
 	base, err := url.Parse(c.baseURL)
 	if err != nil {
 		return coverArtRef{}, errors.New("invalid Cover Art Archive URL")
@@ -60,12 +79,15 @@ func (c *coverArtClient) FrontArt(ctx context.Context, releaseID string) (coverA
 
 	var last error
 	for attempt := 0; attempt < 4; attempt++ {
+		if err := c.waitRate(ctx); err != nil {
+			return coverArtRef{}, err
+		}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
 		if c.userAgent != "" {
 			req.Header.Set("User-Agent", c.userAgent)
 		}
 		req.Header.Set("Accept", "application/json")
-		resp, err := c.http.Do(req)
+		resp, err := providerhttp.Client(c.http).Do(req)
 		if err != nil {
 			var ue *url.Error
 			if errors.As(err, &ue) {
@@ -95,8 +117,8 @@ func (c *coverArtClient) FrontArt(ctx context.Context, releaseID string) (coverA
 				if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
 					return coverArtRef{}, last
 				}
-				if seconds, parseErr := strconv.Atoi(resp.Header.Get("Retry-After")); parseErr == nil && seconds > 0 {
-					if err := waitCtx(ctx, time.Duration(seconds)*time.Second); err != nil {
+				if attempt < 3 {
+					if err := providerhttp.Wait(ctx, providerhttp.RetryAfter(resp.Header)); err != nil {
 						return coverArtRef{}, err
 					}
 				}
@@ -133,12 +155,12 @@ func frontFromImages(images []coverArtImage) coverArtRef {
 }
 
 func refFromImage(img coverArtImage) coverArtRef {
-	ref := coverArtRef{URL: img.Image}
+	ref := coverArtRef{URL: providerhttp.ValidURL(img.Image, "coverartarchive.org", ".archive.org")}
 	switch {
 	case img.Thumbnails.Small != "":
-		ref.ThumbnailURL = img.Thumbnails.Small
+		ref.ThumbnailURL = providerhttp.ValidURL(img.Thumbnails.Small, "coverartarchive.org", ".archive.org")
 	case img.Thumbnails.Large != "":
-		ref.ThumbnailURL = img.Thumbnails.Large
+		ref.ThumbnailURL = providerhttp.ValidURL(img.Thumbnails.Large, "coverartarchive.org", ".archive.org")
 	}
 	return ref
 }

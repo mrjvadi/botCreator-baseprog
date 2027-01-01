@@ -67,8 +67,15 @@ func (a *syncAgent) Run(ctx context.Context) error {
 		return nil
 	}
 	if a.cache != nil {
-		if err := a.cache.Del(context.Background(), corpusCacheKey).Err(); err != nil {
-			log.Printf("fortune: corpus cache invalidation failed: %v", err)
+		keys := []string{corpusCacheKey}
+		for id := range changed {
+			keys = append(keys, "fortune:item:"+id)
+		}
+		if err := a.cache.Del(context.Background(), keys...).Err(); err != nil {
+			log.Printf("fortune: cache invalidation failed: %v", err)
+		}
+		if err := a.cache.Incr(context.Background(), corpusVersionKey).Err(); err != nil {
+			log.Printf("fortune: corpus version bump failed: %v", err)
 		}
 	}
 	if a.publish != nil {

@@ -52,7 +52,7 @@ func TestHandlersReturnSummariesAndFullItem(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
 	movie := Movie{ID: 5, Title: "Fixture Film", Overview: "full overview", CreditsJSON: `{"cast":[{"name":"Actor"}]}`, ReleaseDate: "2027-01-01", Region: "US", Language: "en-US", Trending: true, Upcoming: true, Source: "tmdb"}
-	if _, err := store.UpsertAll(ctx, map[int64]Movie{5: movie}); err != nil {
+	if _, _, err := store.UpsertAll(ctx, map[int64]Movie{5: movie}); err != nil {
 		t.Fatal(err)
 	}
 	svc := &Service{store: store}

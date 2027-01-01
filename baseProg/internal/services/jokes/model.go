@@ -14,16 +14,17 @@ import (
 // changes with a plain `!=`, the same trick news.Article and movies.Movie
 // use.
 type Joke struct {
-	ID        string    `json:"id" bson:"_id"`
-	Text      string    `json:"text,omitempty" bson:"text,omitempty"`
-	Setup     string    `json:"setup,omitempty" bson:"setup,omitempty"`
-	Delivery  string    `json:"delivery,omitempty" bson:"delivery,omitempty"`
-	Language  string    `json:"language" bson:"language"`
-	Category  string    `json:"category" bson:"category"`
-	Safe      bool      `json:"safe" bson:"safe"`
-	Source    string    `json:"source" bson:"source"`
-	License   string    `json:"license" bson:"license"`
-	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
+	ID          string    `json:"id" bson:"_id"`
+	Text        string    `json:"text,omitempty" bson:"text,omitempty"`
+	Setup       string    `json:"setup,omitempty" bson:"setup,omitempty"`
+	Delivery    string    `json:"delivery,omitempty" bson:"delivery,omitempty"`
+	Language    string    `json:"language" bson:"language"`
+	Category    string    `json:"category" bson:"category"`
+	Safe        bool      `json:"safe" bson:"safe"`
+	Source      string    `json:"source" bson:"source"`
+	License     string    `json:"license" bson:"license"`
+	Attribution string    `json:"attribution,omitempty" bson:"attribution,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at" bson:"updated_at"`
 }
 
 // contentID is the stable identity of a joke's content: SHA-256 over its

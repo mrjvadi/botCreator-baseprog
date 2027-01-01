@@ -3,6 +3,7 @@ package jokes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"baseprog/internal/platform/providerhttp"
 )
 
 // jokeAPISupportedLanguages is JokeAPI's actual joke-language set (see
@@ -38,6 +41,13 @@ type jokeAPIProvider struct {
 }
 
 func (p *jokeAPIProvider) Name() string { return "jokeapi" }
+
+func jokeCategory(raw string) string {
+	if c := strings.ToLower(strings.TrimSpace(raw)); c != "" {
+		return c
+	}
+	return "general"
+}
 
 type jokeAPIEntry struct {
 	Category string `json:"category"`
@@ -89,7 +99,13 @@ func (p *jokeAPIProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 			continue
 		}
 		for _, entry := range resp.Jokes {
+			if entry.Lang != "" && !strings.EqualFold(entry.Lang, lang) {
+				continue
+			}
 			text, setup, delivery := strings.TrimSpace(entry.Joke), strings.TrimSpace(entry.Setup), strings.TrimSpace(entry.Delivery)
+			if text != "" {
+				setup, delivery = "", ""
+			}
 			var id string
 			switch {
 			case text != "":
@@ -101,7 +117,7 @@ func (p *jokeAPIProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 			}
 			out[id] = Joke{
 				ID: id, Text: text, Setup: setup, Delivery: delivery,
-				Language: lang, Category: strings.ToLower(strings.TrimSpace(entry.Category)),
+				Language: lang, Category: jokeCategory(entry.Category),
 				Safe: entry.Safe, Source: "jokeapi", License: jokeAPILicense, UpdatedAt: now,
 			}
 		}
@@ -109,28 +125,56 @@ func (p *jokeAPIProvider) FetchAll(ctx context.Context) (map[string]Joke, error)
 	return out, nil
 }
 
-// getJSON deliberately does not gate on HTTP status: JokeAPI answers its
-// own application-level errors (invalid filter, no matching joke, ...)
-// with a 400 and a well-formed {"error":true,...} JSON body (verified
-// empirically), so the caller checks resp.Error instead of this treating
-// a 400 as a hard failure.
+// getJSON checks HTTP status (E2-P2-11): JokeAPI answers application
+// errors with 400 and {"error":true}, which the caller treats as "no
+// jokes"; 429/5xx is a provider failure and is retried, never counted
+// as an empty result.
 func (p *jokeAPIProvider) getJSON(ctx context.Context, rawURL string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return err
+	if !providerhttp.ValidBase(p.baseURL, "v2.jokeapi.dev") {
+		return fmt.Errorf("jokeapi: base URL is not https on a known host")
 	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := providerhttp.Client(p.http).Do(req)
+		if err != nil {
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			last = fmt.Errorf("jokeapi request failed: %w", err)
+		} else {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
+			resp.Body.Close()
+			if readErr != nil {
+				return readErr
+			}
+			if len(body) > 2<<20 {
+				return fmt.Errorf("jokeapi response too large")
+			}
+			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+				last = fmt.Errorf("jokeapi unexpected status %d", resp.StatusCode)
+				if attempt < 2 {
+					if err := providerhttp.Wait(ctx, providerhttp.RetryAfter(resp.Header)); err != nil {
+						return err
+					}
+				}
+			} else {
+				if err := json.Unmarshal(body, out); err != nil {
+					return fmt.Errorf("jokeapi unexpected status %d: decode: %w", resp.StatusCode, err)
+				}
+				return nil
+			}
+		}
+		if attempt < 2 {
+			if err := providerhttp.Wait(ctx, 200*time.Millisecond*time.Duration(1<<attempt)); err != nil {
+				return err
+			}
+		}
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("unexpected status %d: decode: %w", resp.StatusCode, err)
-	}
-	return nil
+	return last
 }

@@ -3,6 +3,7 @@ package jokes
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -51,26 +52,93 @@ func (a *syncAgent) Run(ctx context.Context) error {
 	defer cancel()
 
 	all := make(map[string]Joke)
+	var corpusIDs map[string]bool
+	var removeIDs []string
+	succeeded, failed, rejected := 0, 0, 0
+	unsafeSeen := map[string]bool{}
 	for _, p := range a.providers {
 		fetched, err := p.FetchAll(ctx)
 		if err != nil {
 			log.Printf("jokes: %s: %v", p.Name(), err)
+			failed++
 			continue
 		}
+		succeeded++
 		accepted := 0
+		isCorpus := strings.HasPrefix(p.Name(), "corpus")
+		if isCorpus {
+			corpusIDs = make(map[string]bool, len(fetched))
+		}
 		for id, j := range fetched {
-			if !a.acceptable(j) {
+			if isCorpus {
+				corpusIDs[id] = true
+			}
+			if !j.Safe {
+				unsafeSeen[id] = true
+			}
+			if unsafeSeen[id] && j.Safe && !a.allowUnsafe {
+				// An unsafe mark from any provider wins over a later safe
+				// copy of the same content (E2-P1-03).
+				rejected++
+				removeIDs = append(removeIDs, id)
 				continue
+			}
+			if !a.acceptable(j) {
+				rejected++
+				// A joke that became unsafe (or unlicensed/oversized) must
+				// not stay stored from an earlier cycle (E2-P1-03).
+				removeIDs = append(removeIDs, id)
+				continue
+			}
+			if prev, ok := all[id]; ok {
+				// Most restrictive safety wins in merge: a safe copy from
+				// one provider never overrides an unsafe mark from
+				// another (E2-P1-03).
+				j.Safe = j.Safe && prev.Safe
+				if !j.Safe && !a.allowUnsafe {
+					delete(all, id)
+					removeIDs = append(removeIDs, id)
+					continue
+				}
 			}
 			all[id] = j
 			accepted++
 		}
 		log.Printf("jokes: %s fetched %d, accepted %d", p.Name(), len(fetched), accepted)
 	}
-	if len(all) == 0 {
-		return nil
+	log.Printf("jokes: cycle providers ok %d failed %d rejected %d accepted %d", succeeded, failed, rejected, len(all))
+	// Corpus reconciliation: the corpus file is the complete local
+	// source, so corpus jokes no longer in it are deleted from Mongo
+	// and Elasticsearch (E2-P1-03).
+	if corpusIDs != nil && a.store != nil {
+		stored, err := a.store.CorpusIDs(ctx)
+		if err != nil {
+			return err
+		}
+		for id := range stored {
+			if !corpusIDs[id] {
+				removeIDs = append(removeIDs, id)
+			}
+		}
 	}
-
+	if len(removeIDs) > 0 && a.store != nil {
+		seen := map[string]bool{}
+		uniq := removeIDs[:0]
+		for _, id := range removeIDs {
+			if !seen[id] {
+				seen[id] = true
+				uniq = append(uniq, id)
+			}
+		}
+		if _, err := a.store.DeleteIDs(ctx, uniq); err != nil {
+			return err
+		}
+		deleteJokes(ctx, a.es, uniq)
+		log.Printf("jokes: removed %d deleted/unsafe jokes", len(uniq))
+	}
+	if len(a.providers) > 0 && (succeeded == 0 || len(all) == 0) {
+		return fmt.Errorf("jokes: sync failed: %d providers ok, %d failed, %d jokes accepted", succeeded, failed, len(all))
+	}
 	changed, err := a.store.UpsertAll(ctx, all)
 	if err != nil {
 		return err

@@ -210,6 +210,9 @@ func (s *Store) Search(ctx context.Context, f Filter) ([]Joke, error) {
 		f.Skip = 0
 	}
 
+	if f.Skip > 9800 {
+		f.Skip = 9800
+	}
 	res, err := s.es.Search(
 		s.es.Search.WithContext(ctx),
 		s.es.Search.WithIndex(esIndexName),
@@ -219,12 +222,15 @@ func (s *Store) Search(ctx context.Context, f Filter) ([]Joke, error) {
 		return nil, fmt.Errorf("jokes store: search: elasticsearch: %w", err)
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
+	body, err := io.ReadAll(io.LimitReader(res.Body, (2<<20)+1))
 	if err != nil {
-		return nil, fmt.Errorf("jokes store: search: read elasticsearch response: %w", err)
+		return nil, fmt.Errorf("jokes store: search: read elasticsearch response failed")
+	}
+	if len(body) > 2<<20 {
+		return nil, fmt.Errorf("jokes store: search: elasticsearch response too large")
 	}
 	if res.IsError() {
-		return nil, fmt.Errorf("jokes store: search: elasticsearch: %s", body)
+		return nil, fmt.Errorf("jokes store: search: elasticsearch status %d", res.StatusCode)
 	}
 
 	var parsed esSearchResponse
@@ -238,7 +244,7 @@ func (s *Store) Search(ctx context.Context, f Filter) ([]Joke, error) {
 	for i, h := range parsed.Hits.Hits {
 		ids[i] = h.ID
 	}
-	return s.hydrate(ctx, ids)
+	return s.hydrate(ctx, ids, f)
 }
 
 // hydrate re-fetches the canonical Joke records for the given IDs from
@@ -247,7 +253,7 @@ func (s *Store) Search(ctx context.Context, f Filter) ([]Joke, error) {
 // fetch. IDs Elasticsearch has that Mongo doesn't (e.g. a brief window
 // after a Mongo delete that hasn't been reflected in the index yet) are
 // silently dropped rather than erroring the whole search.
-func (s *Store) hydrate(ctx context.Context, ids []string) ([]Joke, error) {
+func (s *Store) hydrate(ctx context.Context, ids []string, f Filter) ([]Joke, error) {
 	cur, err := s.coll.Find(ctx, bson.M{"_id": bson.M{"$in": ids}})
 	if err != nil {
 		return nil, fmt.Errorf("jokes store: search: fetch results: %w", err)
@@ -266,9 +272,23 @@ func (s *Store) hydrate(ctx context.Context, ids []string) ([]Joke, error) {
 	}
 	out := make([]Joke, 0, len(ids))
 	for _, id := range ids {
-		if j, ok := byID[id]; ok {
-			out = append(out, j)
+		j, ok := byID[id]
+		if !ok {
+			continue
 		}
+		// Re-check the filter against the canonical Mongo record: a stale
+		// or poisoned ES doc must not leak an unsafe or mismatched joke
+		// (E2-P1-03).
+		if f.Safe != nil && j.Safe != *f.Safe {
+			continue
+		}
+		if f.Language != "" && j.Language != f.Language {
+			continue
+		}
+		if f.Category != "" && j.Category != f.Category {
+			continue
+		}
+		out = append(out, j)
 	}
 	return out, nil
 }
@@ -283,7 +303,7 @@ func (s *Store) Categories(ctx context.Context, safeOnly bool) ([]string, error)
 	if safeOnly {
 		q["safe"] = true
 	}
-	var out []string
+	out := []string{}
 	if err := s.coll.Distinct(ctx, "category", q).Decode(&out); err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return []string{}, nil
@@ -292,4 +312,38 @@ func (s *Store) Categories(ctx context.Context, safeOnly bool) ([]string, error)
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// DeleteIDs removes jokes from Mongo (corpus reconciliation / unsafe
+// removal). Deleting shrinks disk, so no diskcap check is needed.
+func (s *Store) DeleteIDs(ctx context.Context, ids []string) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	res, err := s.coll.DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}})
+	if err != nil {
+		return 0, fmt.Errorf("jokes store: delete: %w", err)
+	}
+	return res.DeletedCount, nil
+}
+
+// CorpusIDs returns the ids currently stored from the local corpus, for
+// reconciliation against the corpus file's current contents.
+func (s *Store) CorpusIDs(ctx context.Context) (map[string]bool, error) {
+	cur, err := s.coll.Find(ctx, bson.M{"source": "corpus"}, options.Find().SetProjection(bson.M{"_id": 1}))
+	if err != nil {
+		return nil, fmt.Errorf("jokes store: corpus ids: %w", err)
+	}
+	defer cur.Close(ctx)
+	out := map[string]bool{}
+	for cur.Next(ctx) {
+		var doc struct {
+			ID string `bson:"_id"`
+		}
+		if err := cur.Decode(&doc); err != nil {
+			return nil, err
+		}
+		out[doc.ID] = true
+	}
+	return out, cur.Err()
 }

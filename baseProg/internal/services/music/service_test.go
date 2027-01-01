@@ -63,12 +63,12 @@ func TestLatestAndSearchReturnReleaseSummaries(t *testing.T) {
 	release := Release{
 		ID: "11111111-1111-1111-1111-111111111111", Title: "Fixture Album",
 		ArtistCreditsJSON: `[{"name":"Fixture Artist"}]`, ArtistNames: "Fixture Artist",
-		Date: "2027-01-02", Country: "US", Language: "eng", LabelNames: "Fixture Label",
+		Date: "2026-12-02", Country: "US", Language: "eng", LabelNames: "Fixture Label",
 		Status: "Official", TrackIDsJSON: `["33333333-3333-3333-3333-333333333333"]`,
 		CoverArtURL: "https://coverartarchive.org/release/11111111-1111-1111-1111-111111111111/front",
 		Source:      "musicbrainz",
 	}
-	if _, err := store.UpsertReleases(ctx, map[string]Release{release.ID: release}); err != nil {
+	if _, _, err := store.UpsertReleases(ctx, map[string]Release{release.ID: release}); err != nil {
 		t.Fatal(err)
 	}
 	svc := &Service{store: store}
@@ -91,7 +91,7 @@ func TestReleaseReturnsFullReleaseAndTracks(t *testing.T) {
 	store := newTestStore(t)
 	trackID := "33333333-3333-3333-3333-333333333333"
 	release := Release{ID: "11111111-1111-1111-1111-111111111111", Title: "Fixture Album", TrackIDsJSON: `["` + trackID + `"]`, Source: "musicbrainz"}
-	if _, err := store.UpsertReleases(ctx, map[string]Release{release.ID: release}); err != nil {
+	if _, _, err := store.UpsertReleases(ctx, map[string]Release{release.ID: release}); err != nil {
 		t.Fatal(err)
 	}
 	track := Recording{ID: trackID, Title: "Track One", Source: "musicbrainz"}
@@ -153,7 +153,7 @@ func TestChangesHandler(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
 	release := Release{ID: "11111111-1111-1111-1111-111111111111", Title: "Fixture Album", Source: "musicbrainz"}
-	if err := store.RecordChanges(ctx, map[string]Release{release.ID: release}); err != nil {
+	if err := store.RecordChanges(ctx, map[string]Release{release.ID: release}, nil); err != nil {
 		t.Fatal(err)
 	}
 	svc := &Service{store: store}

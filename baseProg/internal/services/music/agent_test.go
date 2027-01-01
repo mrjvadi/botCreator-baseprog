@@ -98,7 +98,7 @@ func TestAgentOnlyPublishesChangedReleases(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)
 	unchanged := Release{ID: "11111111-1111-1111-1111-111111111111", Title: "Unchanged", Source: "musicbrainz"}
-	if _, err := store.UpsertReleases(context.Background(), map[string]Release{unchanged.ID: unchanged}); err != nil {
+	if _, _, err := store.UpsertReleases(context.Background(), map[string]Release{unchanged.ID: unchanged}); err != nil {
 		t.Fatal(err)
 	}
 	changedID := "22222222-2222-2222-2222-222222222222"

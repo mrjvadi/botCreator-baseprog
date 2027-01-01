@@ -2,6 +2,8 @@ package jokes
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -17,6 +19,7 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/providerhttp"
 )
 
 // flexInt decodes a JSON number or a numeric string as an int — HTTP GET
@@ -28,6 +31,10 @@ import (
 type flexInt int
 
 func (n *flexInt) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = 0
+		return nil
+	}
 	s := strings.Trim(string(b), `"`)
 	if s == "" {
 		*n = 0
@@ -44,6 +51,10 @@ func (n *flexInt) UnmarshalJSON(b []byte) error {
 type flexBool bool
 
 func (b *flexBool) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*b = false
+		return nil
+	}
 	s := strings.Trim(string(data), `"`)
 	v, err := strconv.ParseBool(s)
 	if err != nil {
@@ -91,9 +102,11 @@ func providerSet(raw string) map[string]bool {
 
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
-		log.Fatalf("jokes: mongo unavailable — the store depends on it, cannot start")
+		log.Printf("jokes: mongo unavailable; endpoints return unavailable and ingestion is disabled")
+		return &Service{allowUnsafe: cfg.AllowUnsafe, defaultLanguage: cfg.DefaultLanguage}
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	coll := cfg.Mongo.Collection("jokes")
 	if cfg.Elasticsearch != nil {
 		if err := ensureJokesIndex(ctx, cfg.Elasticsearch); err != nil {
@@ -102,7 +115,8 @@ func New(cfg Config) *Service {
 	}
 	store, err := NewStore(ctx, coll, cfg.Elasticsearch)
 	if err != nil {
-		log.Fatalf("jokes: store init: %v", err)
+		log.Printf("jokes: store init failed (%v); endpoints return unavailable and ingestion is disabled", err)
+		return &Service{allowUnsafe: cfg.AllowUnsafe, defaultLanguage: cfg.DefaultLanguage}
 	}
 
 	// AllowUnsafe is the single global gate: false (the default) makes
@@ -120,7 +134,7 @@ func New(cfg Config) *Service {
 	if providerNames["jokeapi"] {
 		providers = append(providers, &jokeAPIProvider{
 			baseURL:   cfg.JokeAPI.BaseURL,
-			http:      &http.Client{Timeout: httpTimeout},
+			http:      providerhttp.Client(&http.Client{Timeout: httpTimeout}),
 			languages: cfg.JokeAPILanguages,
 			amount:    cfg.JokeAPIAmount,
 			safeMode:  !allowUnsafe,
@@ -129,7 +143,7 @@ func New(cfg Config) *Service {
 	if providerNames["icanhazdadjoke"] {
 		providers = append(providers, &dadJokeProvider{
 			baseURL:   cfg.DadJoke.BaseURL,
-			http:      &http.Client{Timeout: httpTimeout},
+			http:      providerhttp.Client(&http.Client{Timeout: httpTimeout}),
 			userAgent: cfg.UserAgent,
 			pages:     cfg.DadJokePages,
 		})
@@ -158,7 +172,19 @@ func New(cfg Config) *Service {
 func (s *Service) Name() string    { return "jokes" }
 func (s *Service) Version() string { return "v1" }
 
-func (s *Service) Agents() []core.Agent { return []core.Agent{s.agent} }
+func (s *Service) Agents() []core.Agent {
+	if s.agent == nil || s.store == nil {
+		return nil
+	}
+	return []core.Agent{s.agent}
+}
+
+func (s *Service) unavailable() error {
+	if s.store == nil {
+		return fmt.Errorf("jokes store unavailable")
+	}
+	return nil
+}
 
 func (s *Service) Endpoints() []core.Endpoint {
 	return []core.Endpoint{
@@ -203,7 +229,8 @@ func jokeCacheKey(endpoint string, f Filter, count int) string {
 	if count > 0 {
 		v.Set("count", strconv.Itoa(count))
 	}
-	return "jokes:" + endpoint + ":" + v.Encode()
+	sum := sha256.Sum256([]byte(v.Encode()))
+	return "jokes:" + endpoint + ":" + hex.EncodeToString(sum[:])
 }
 
 type randomRequest struct {
@@ -219,6 +246,9 @@ type randomRequest struct {
 // gets a predictable language instead of a random mix; category and
 // count are unrestricted (count capped at 10) when omitted.
 func (s *Service) random(ctx context.Context, req []byte) ([]byte, error) {
+	if err := s.unavailable(); err != nil {
+		return nil, err
+	}
 	var body randomRequest
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
@@ -235,31 +265,25 @@ func (s *Service) random(ctx context.Context, req []byte) ([]byte, error) {
 	if count > 10 {
 		count = 10
 	}
-	language := strings.TrimSpace(body.Language)
+	language := strings.ToLower(strings.TrimSpace(body.Language))
 	if language == "" {
-		language = s.defaultLanguage
+		language = strings.ToLower(strings.TrimSpace(s.defaultLanguage))
 	}
-
-	f := Filter{Language: language, Category: strings.TrimSpace(body.Category), Safe: s.resolveSafe(boolPtr(body.Safe)), Limit: count}
-	key := jokeCacheKey("random", f, count)
-	if s.cache != nil {
-		if cached, err := s.cache.Get(ctx, key).Bytes(); err == nil {
-			return cached, nil
-		}
+	if len(language) > 35 || len(body.Category) > 64 {
+		return nil, fmt.Errorf("%w: filter too long", core.ErrBadRequest)
 	}
+	// Random is never cached: a cached random repeats the same joke for
+	// every caller in the TTL window (E2-P2-04).
+	f := Filter{Language: language, Category: strings.ToLower(strings.TrimSpace(body.Category)), Safe: s.resolveSafe(boolPtr(body.Safe)), Limit: count}
 
 	jokes, err := s.store.Random(ctx, f, count)
 	if err != nil {
 		return nil, err
 	}
-	out, err := json.Marshal(map[string]any{"count": len(jokes), "jokes": jokes})
-	if err != nil {
-		return nil, err
+	if jokes == nil {
+		jokes = []Joke{}
 	}
-	if s.cache != nil {
-		s.cache.Set(ctx, key, out, cacheTTL)
-	}
-	return out, nil
+	return json.Marshal(map[string]any{"count": len(jokes), "jokes": jokes})
 }
 
 func boolPtr(b *flexBool) *bool {
@@ -275,16 +299,20 @@ func boolPtr(b *flexBool) *bool {
 // access isn't allowed — the safety gate applies here too, not just to
 // random/search, so there's no bypass via a known ID.
 func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
+	if err := s.unavailable(); err != nil {
+		return nil, err
+	}
 	var body struct {
-		ID string `json:"id"`
+		ID   string    `json:"id"`
+		Safe *flexBool `json:"safe"`
 	}
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
 			return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.ID == "" {
-		return nil, fmt.Errorf("%w: missing \"id\"", core.ErrBadRequest)
+	if body.ID == "" || len(body.ID) > 128 {
+		return nil, fmt.Errorf("%w: missing or invalid \"id\"", core.ErrBadRequest)
 	}
 	j, ok, err := s.store.Get(ctx, body.ID)
 	if err != nil {
@@ -293,7 +321,7 @@ func (s *Service) item(ctx context.Context, req []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown id %q", core.ErrNotFound, body.ID)
 	}
-	if !j.Safe && !s.allowUnsafe {
+	if !j.Safe && s.resolveSafe(boolPtr(body.Safe)) != nil {
 		return nil, fmt.Errorf("%w: unknown id %q", core.ErrNotFound, body.ID)
 	}
 	return json.Marshal(j)
@@ -313,14 +341,20 @@ type searchRequest struct {
 // random, language is unrestricted by default — an explicit search
 // implies the caller already knows what they're looking for.
 func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
+	if err := s.unavailable(); err != nil {
+		return nil, err
+	}
 	var body searchRequest
 	if len(req) > 0 {
 		if err := json.Unmarshal(req, &body); err != nil {
 			return nil, fmt.Errorf("%w: invalid json", core.ErrBadRequest)
 		}
 	}
-	if body.Limit < 0 || body.Skip < 0 {
-		return nil, fmt.Errorf("%w: limit and skip must not be negative", core.ErrBadRequest)
+	if body.Limit < 0 || body.Skip < 0 || body.Skip > 9800 {
+		return nil, fmt.Errorf("%w: limit and skip out of range", core.ErrBadRequest)
+	}
+	if len(body.Query) > 200 || len(body.Language) > 35 || len(body.Category) > 64 {
+		return nil, fmt.Errorf("%w: filter too long", core.ErrBadRequest)
 	}
 	limit := int(body.Limit)
 	if limit > 200 {
@@ -328,8 +362,8 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	}
 
 	f := Filter{
-		Query: strings.TrimSpace(body.Query), Language: strings.TrimSpace(body.Language),
-		Category: strings.TrimSpace(body.Category), Safe: s.resolveSafe(boolPtr(body.Safe)),
+		Query: strings.TrimSpace(body.Query), Language: strings.ToLower(strings.TrimSpace(body.Language)),
+		Category: strings.ToLower(strings.TrimSpace(body.Category)), Safe: s.resolveSafe(boolPtr(body.Safe)),
 		Limit: limit, Skip: int(body.Skip),
 	}
 	key := jokeCacheKey("search", f, 0)
@@ -343,12 +377,17 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if jokes == nil {
+		jokes = []Joke{}
+	}
 	out, err := json.Marshal(map[string]any{"count": len(jokes), "jokes": jokes})
 	if err != nil {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.Set(ctx, key, out, cacheTTL)
+		if err := s.cache.Set(ctx, key, out, cacheTTL).Err(); err != nil {
+			log.Printf("jokes: cache set failed: %v", err)
+		}
 	}
 	return out, nil
 }
@@ -358,6 +397,9 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 // one safe joke; unsafe-only categories only appear when
 // JOKES_ALLOW_UNSAFE=true and the caller explicitly passed safe:false.
 func (s *Service) categories(ctx context.Context, req []byte) ([]byte, error) {
+	if err := s.unavailable(); err != nil {
+		return nil, err
+	}
 	var body struct {
 		Safe *flexBool `json:"safe"`
 	}
@@ -370,6 +412,9 @@ func (s *Service) categories(ctx context.Context, req []byte) ([]byte, error) {
 	cats, err := s.store.Categories(ctx, safe != nil)
 	if err != nil {
 		return nil, err
+	}
+	if cats == nil {
+		cats = []string{}
 	}
 	return json.Marshal(map[string]any{"count": len(cats), "categories": cats})
 }

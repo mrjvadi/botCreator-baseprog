@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -26,22 +27,23 @@ func NewStore(ctx context.Context, db *mongo.Database) (*Store, error) {
 	if _, err := s.movies.Indexes().CreateMany(ctx, indexes); err != nil {
 		return nil, fmt.Errorf("movies store: indexes: %w", err)
 	}
-	if _, err := s.changes.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "created_at", Value: -1}}}); err != nil {
+	if _, err := s.changes.Indexes().CreateMany(ctx, []mongo.IndexModel{{Keys: bson.D{{Key: "created_at", Value: -1}}}, {Keys: bson.D{{Key: "created_at", Value: 1}}, Options: options.Index().SetName("movie_changes_ttl").SetExpireAfterSeconds(90 * 24 * 3600)}}); err != nil {
 		return nil, fmt.Errorf("movies store: changes index: %w", err)
 	}
 	return s, nil
 }
 
-func (s *Store) UpsertAll(ctx context.Context, movies map[int64]Movie) (map[int64]Movie, error) {
+func (s *Store) UpsertAll(ctx context.Context, movies map[int64]Movie) (map[int64]Movie, map[int64]bool, error) {
 	// LAW-BASEPROG-DISK-01: reject before writing past the cap.
 	var incoming int64
 	for _, m := range movies {
 		incoming += diskcap.EstimateBytes(m)
 	}
 	if err := diskcap.CheckMongoCached(ctx, s.movies.Database(), incoming); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	changed := make(map[int64]Movie, len(movies))
+	created := make(map[int64]bool)
 	opts := options.FindOneAndReplace().SetUpsert(true).SetReturnDocument(options.Before)
 	for id, movie := range movies {
 		var before Movie
@@ -49,13 +51,14 @@ func (s *Store) UpsertAll(ctx context.Context, movies map[int64]Movie) (map[int6
 		switch {
 		case errors.Is(err, mongo.ErrNoDocuments):
 			changed[id] = movie
+			created[id] = true
 		case err != nil:
-			return nil, fmt.Errorf("movies store: upsert %d: %w", id, err)
+			return changed, created, fmt.Errorf("movies store: upsert %d: %w", id, err)
 		case !equivalentMovie(before, movie):
 			changed[id] = movie
 		}
 	}
-	return changed, nil
+	return changed, created, nil
 }
 
 func equivalentMovie(a, b Movie) bool {
@@ -73,6 +76,7 @@ func (s *Store) Get(ctx context.Context, id int64) (Movie, bool, error) {
 	if err != nil {
 		return Movie{}, false, fmt.Errorf("movies store: get %d: %w", id, err)
 	}
+	fillImageURLs(&m)
 	return m, true, nil
 }
 
@@ -111,6 +115,9 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]MovieSummary, error) {
 	if f.Mode == "now_playing" {
 		q["now_playing"] = true
 	}
+	if f.Mode == "latest" {
+		q["release_date"] = bson.M{"$lte": time.Now().UTC().Format("2006-01-02"), "$ne": ""}
+	}
 	sort := bson.D{{Key: "release_date", Value: -1}}
 	if f.Mode == "trending" {
 		sort = bson.D{{Key: "popularity", Value: -1}}
@@ -124,9 +131,15 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]MovieSummary, error) {
 		return nil, fmt.Errorf("movies store: query: %w", err)
 	}
 	defer cur.Close(ctx)
-	var out []MovieSummary
+	out := []MovieSummary{}
 	if err := cur.All(ctx, &out); err != nil {
 		return nil, fmt.Errorf("movies store: decode: %w", err)
+	}
+	for i := range out {
+		m := Movie{PosterPath: out[i].PosterPath, BackdropPath: out[i].BackdropPath}
+		fillImageURLs(&m)
+		out[i].PosterPath, out[i].PosterURL = m.PosterPath, m.PosterURL
+		out[i].BackdropPath, out[i].BackdropURL = m.BackdropPath, m.BackdropURL
 	}
 	return out, nil
 }
@@ -158,11 +171,10 @@ func (s *Store) ModeResets(ctx context.Context, snapshot map[int64]Movie) (map[i
 }
 
 func regexpQuoteToken(s string) string {
-	replacer := strings.NewReplacer(`\`, `\\`, `.`, `\.`, `+`, `\+`, `*`, `\*`, `?`, `\?`, `(`, `\(`, `)`, `\)`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`, `^`, `\^`, `$`, `\$`, `|`, `\|`)
-	return replacer.Replace(strings.TrimSpace(s))
+	return regexp.QuoteMeta(strings.TrimSpace(s))
 }
 
-func (s *Store) RecordChanges(ctx context.Context, changed map[int64]Movie) error {
+func (s *Store) RecordChanges(ctx context.Context, changed map[int64]Movie, created map[int64]bool) error {
 	if len(changed) == 0 {
 		return nil
 	}
@@ -170,6 +182,9 @@ func (s *Store) RecordChanges(ctx context.Context, changed map[int64]Movie) erro
 	now := time.Now().UTC()
 	for id, m := range changed {
 		kind := "updated"
+		if created[id] {
+			kind = "created"
+		}
 		docs = append(docs, ChangeRecord{ID: fmt.Sprintf("%d:%d", id, now.UnixNano()), MovieID: id, Kind: kind, Movie: m.Summary(), CreatedAt: now})
 	}
 	if err := diskcap.CheckMongoCached(ctx, s.changes.Database(), int64(len(docs))*1024); err != nil {
@@ -193,9 +208,15 @@ func (s *Store) Changes(ctx context.Context, limit, skip int) ([]ChangeRecord, e
 		return nil, err
 	}
 	defer cur.Close(ctx)
-	var out []ChangeRecord
+	out := []ChangeRecord{}
 	if err := cur.All(ctx, &out); err != nil {
 		return nil, err
+	}
+	for i := range out {
+		m := Movie{PosterPath: out[i].Movie.PosterPath, BackdropPath: out[i].Movie.BackdropPath}
+		fillImageURLs(&m)
+		out[i].Movie.PosterPath, out[i].Movie.PosterURL = m.PosterPath, m.PosterURL
+		out[i].Movie.BackdropPath, out[i].Movie.BackdropURL = m.BackdropPath, m.BackdropURL
 	}
 	return out, nil
 }

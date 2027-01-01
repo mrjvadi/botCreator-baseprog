@@ -3,12 +3,18 @@ package fortune
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"baseprog/internal/platform/providerhttp"
 )
 
 // Hafez's poet id and ghazals-category id in Ganjoor's own numbering,
@@ -33,6 +39,21 @@ type ganjoorClient struct {
 	baseURL     string
 	http        *http.Client
 	concurrency int
+	retryBase   time.Duration
+	mu          sync.Mutex
+	lastRequest time.Time
+}
+
+func (c *ganjoorClient) waitRate(ctx context.Context) error {
+	c.mu.Lock()
+	now := time.Now()
+	slot := c.lastRequest.Add(100 * time.Millisecond)
+	if slot.Before(now) {
+		slot = now
+	}
+	c.lastRequest = slot
+	c.mu.Unlock()
+	return providerhttp.Wait(ctx, time.Until(slot))
 }
 
 type ganjoorCatPoem struct {
@@ -78,31 +99,75 @@ func (c *ganjoorClient) fetchPoem(ctx context.Context, id int) (ganjoorPoemRespo
 	if err := c.getJSON(ctx, fmt.Sprintf("/api/ganjoor/poem/%d", id), &resp); err != nil {
 		return ganjoorPoemResponse{}, fmt.Errorf("ganjoor: poem %d: %w", id, err)
 	}
-	if resp.ID == 0 || len(resp.Verses) == 0 {
-		return ganjoorPoemResponse{}, fmt.Errorf("ganjoor: poem %d: malformed response (no verses)", id)
+	if resp.ID != id || len(resp.Verses) == 0 || strings.TrimSpace(resp.Title) == "" {
+		return ganjoorPoemResponse{}, fmt.Errorf("ganjoor: poem %d: malformed response", id)
+	}
+	nonEmpty := false
+	for _, v := range resp.Verses {
+		if strings.TrimSpace(v.Text) != "" {
+			nonEmpty = true
+		}
+	}
+	if !nonEmpty {
+		return ganjoorPoemResponse{}, fmt.Errorf("ganjoor: poem %d: all verses empty", id)
 	}
 	return resp, nil
 }
 
 func (c *ganjoorClient) getJSON(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.baseURL, "/")+path, nil)
-	if err != nil {
-		return err
+	if !providerhttp.ValidBase(c.baseURL, "api.ganjoor.net") {
+		return fmt.Errorf("ganjoor base URL is not https on a known host")
 	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := c.waitRate(ctx); err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.baseURL, "/")+path, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := providerhttp.Client(c.http).Do(req)
+		if err != nil {
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			last = fmt.Errorf("ganjoor request failed: %w", err)
+		} else {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, (5<<20)+1))
+			resp.Body.Close()
+			if readErr != nil {
+				return readErr
+			}
+			if len(body) > 5<<20 {
+				return fmt.Errorf("ganjoor response too large")
+			}
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return json.Unmarshal(body, out)
+			}
+			last = fmt.Errorf("ganjoor unexpected status %d", resp.StatusCode)
+			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+				return last
+			}
+			if attempt < 2 {
+				if err := providerhttp.Wait(ctx, providerhttp.RetryAfter(resp.Header)); err != nil {
+					return err
+				}
+			}
+		}
+		if attempt < 2 {
+			delay := c.retryBase
+			if delay <= 0 {
+				delay = 200 * time.Millisecond
+			}
+			if err := providerhttp.Wait(ctx, delay*time.Duration(1<<attempt)); err != nil {
+				return err
+			}
+		}
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
-	return json.Unmarshal(body, out)
+	return last
 }
 
 // FetchAll fetches Hafez's full ghazal corpus: the table of contents,
@@ -121,6 +186,9 @@ func (c *ganjoorClient) FetchAll(ctx context.Context) (map[string]Fortune, error
 	concurrency := c.concurrency
 	if concurrency <= 0 {
 		concurrency = 8
+	}
+	if concurrency > 16 {
+		concurrency = 16
 	}
 
 	type result struct {
@@ -148,8 +216,10 @@ func (c *ganjoorClient) FetchAll(ctx context.Context) (map[string]Fortune, error
 
 	out := make(map[string]Fortune, len(toc))
 	var firstErr error
+	failed := 0
 	for r := range results {
 		if r.err != nil {
+			failed++
 			if firstErr == nil {
 				firstErr = r.err
 			}
@@ -157,11 +227,9 @@ func (c *ganjoorClient) FetchAll(ctx context.Context) (map[string]Fortune, error
 		}
 		out[r.f.ID] = r.f
 	}
-	if len(out) == 0 {
-		if firstErr != nil {
-			return nil, fmt.Errorf("ganjoor: fetched 0 of %d ghazals, e.g. %w", len(toc), firstErr)
-		}
-		return nil, fmt.Errorf("ganjoor: no ghazals fetched")
+	log.Printf("fortune: ganjoor fetched %d of %d ghazals (%d failed)", len(out), len(toc), failed)
+	if failed > 0 || len(out) != len(toc) {
+		return nil, fmt.Errorf("ganjoor: incomplete sync: fetched %d of %d ghazals (%d failed), e.g. %w", len(out), len(toc), failed, firstErr)
 	}
 	return out, nil
 }
@@ -186,8 +254,17 @@ func normalizePoem(order int, p ganjoorPoemResponse) Fortune {
 		Title:       title,
 		Verses:      verses,
 		Source:      "ganjoor",
-		SourceURL:   ganjoorSiteBaseURL + p.FullURL,
+		SourceURL:   validGanjoorURL(p.FullURL),
 		License:     "public domain — کلاسیک فارسی، سرودهٔ حافظ شیرازی (قرن هشتم هجری)",
 		ContentHash: canonicalHash(title, verses),
 	}
+}
+
+func validGanjoorURL(full string) string {
+	full = strings.TrimSpace(full)
+	if full == "" || !strings.HasPrefix(full, "/") || strings.HasPrefix(full, "//") ||
+		strings.Contains(full, "..") || strings.ContainsAny(full, " \t\r\n<>\"'@\\") {
+		return ""
+	}
+	return ganjoorSiteBaseURL + full
 }

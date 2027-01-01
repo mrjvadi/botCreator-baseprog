@@ -92,11 +92,11 @@ func ensureJokesIndex(ctx context.Context, client *elasticsearch.Client) error {
 	}
 	defer createRes.Body.Close()
 	if createRes.IsError() {
-		body, _ := io.ReadAll(createRes.Body)
+		body, _ := io.ReadAll(io.LimitReader(createRes.Body, 64<<10))
 		if strings.Contains(string(body), "resource_already_exists_exception") {
 			return nil
 		}
-		return fmt.Errorf("create index: %s", body)
+		return fmt.Errorf("create index: elasticsearch status %d", createRes.StatusCode)
 	}
 	return nil
 }
@@ -133,23 +133,52 @@ func indexJokes(ctx context.Context, client *elasticsearch.Client, jokes map[str
 
 	res, err := client.Bulk(bytes.NewReader(buf.Bytes()), client.Bulk.WithContext(ctx), client.Bulk.WithIndex(esIndexName))
 	if err != nil {
-		log.Printf("jokes: elasticsearch bulk index: %v", err)
+		log.Printf("jokes: elasticsearch bulk index: request failed")
 		return
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
+	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if err != nil {
-		log.Printf("jokes: elasticsearch bulk index: read response: %v", err)
+		log.Printf("jokes: elasticsearch bulk index: read response failed")
 		return
 	}
 	if res.IsError() {
-		log.Printf("jokes: elasticsearch bulk index failed: %s", body)
+		log.Printf("jokes: elasticsearch bulk index failed: status %d", res.StatusCode)
 		return
 	}
 	var parsed struct {
 		Errors bool `json:"errors"`
 	}
 	if json.Unmarshal(body, &parsed) == nil && parsed.Errors {
-		log.Printf("jokes: elasticsearch bulk index: some items failed: %s", body)
+		log.Printf("jokes: elasticsearch bulk index: some items failed")
+	}
+}
+
+// deleteJokes removes ids from Elasticsearch (corpus reconciliation and
+// unsafe removal, E2-P1-03). Best-effort like indexJokes; Mongo is the
+// source of truth and hydrate re-checks the filter, so a stale ES doc
+// can never leak a deleted or unsafe joke.
+func deleteJokes(ctx context.Context, client *elasticsearch.Client, ids []string) {
+	if client == nil || len(ids) == 0 {
+		return
+	}
+	var buf bytes.Buffer
+	for _, id := range ids {
+		meta, err := json.Marshal(map[string]any{"delete": map[string]string{"_index": esIndexName, "_id": id}})
+		if err != nil {
+			continue
+		}
+		buf.Write(meta)
+		buf.WriteByte('\n')
+	}
+	res, err := client.Bulk(bytes.NewReader(buf.Bytes()), client.Bulk.WithContext(ctx), client.Bulk.WithIndex(esIndexName))
+	if err != nil {
+		log.Printf("jokes: elasticsearch bulk delete: request failed")
+		return
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+	if res.IsError() {
+		log.Printf("jokes: elasticsearch bulk delete failed: status %d", res.StatusCode)
 	}
 }

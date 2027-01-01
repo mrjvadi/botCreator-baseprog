@@ -57,8 +57,8 @@ func (r Release) Summary() ReleaseSummary {
 }
 
 type Filter struct {
-	Query, Artist, Label, ISRC, Country, Language, From, To string
-	Limit, Skip                                             int
+	Query, Artist, Label, ISRC, Country, Language, From, To, Mode string
+	Limit, Skip                                                   int
 }
 type Change struct {
 	ID        string         `json:"id" bson:"_id"`
