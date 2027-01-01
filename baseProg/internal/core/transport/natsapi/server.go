@@ -36,7 +36,13 @@ type Caller struct {
 	BusIdentity string
 	Operator    string
 	Role        string
-	APIKey      apikeys.Identity
+	// Instance and Scope are the signed delegation claims of a
+	// registered internal edge that declares them (music -> stt):
+	// the initiating instance derived from its credential by the
+	// calling service, never a body claim.
+	Instance string
+	Scope    string
+	APIKey   apikeys.Identity
 }
 
 // Authorize decides one svc.v1 request (LAW-BASEPROG-INTERNAL-12).
@@ -82,13 +88,28 @@ func Authorize(msg *nats.Msg, service string, ep core.Endpoint, keys KeyResolver
 		// credential alone never bypasses key scope, quota, or
 		// traffic attribution.
 	default:
-		if claims.Operator != "" || claims.Role != "" || claims.Scope != "" {
+		if claims.Operator != "" || claims.Role != "" {
 			return Caller{}, "403", errors.New("internal chain cannot claim an operator delegation")
 		}
 		if ep.Write {
 			return Caller{}, "403", errors.New("write requires an admin operator delegation")
 		}
-		return Caller{BusIdentity: claims.Identity}, "", nil
+		// Signed instance/scope delegation is admitted only on an
+		// edge that declares it in the registry (music -> stt,
+		// LAW-BASEPROG-INTERNAL-06/10): the scope claim must equal
+		// the edge scope exactly and the instance must be present.
+		// Every other internal chain still carries no claims.
+		edge, _ := busid.EdgeFor(claims.Identity, subject)
+		if edge.DelegationScope == "" {
+			if claims.Scope != "" || claims.Instance != "" {
+				return Caller{}, "403", errors.New("internal chain cannot claim a delegation")
+			}
+			return Caller{BusIdentity: claims.Identity}, "", nil
+		}
+		if claims.Scope != edge.DelegationScope || claims.Instance == "" {
+			return Caller{}, "403", errors.New("signed instance delegation required")
+		}
+		return Caller{BusIdentity: claims.Identity, Instance: claims.Instance, Scope: claims.Scope}, "", nil
 	}
 	key := msg.Header.Get("X-API-Key")
 	if key == "" || keys == nil {
@@ -168,6 +189,10 @@ func executeTraffic(msg *nats.Msg, service string, ep core.Endpoint, keys KeyRes
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), HandlerTimeout)
 	defer cancel()
+	ctx = core.WithCaller(ctx, core.Caller{
+		BusIdentity: caller.BusIdentity, Instance: caller.Instance,
+		Scope: caller.Scope, Operator: caller.Operator, Role: caller.Role,
+	})
 	owner, keyID := traffic.PlatformOwner, id.KeyID
 	if !id.Legacy {
 		owner = traffic.CredentialOwner(id.Owner, false)
@@ -282,6 +307,10 @@ func handlerCode(err error) string {
 	case errors.Is(err, core.ErrBadRequest):
 		return "400"
 	default:
+		var coded *core.CodedError
+		if errors.As(err, &coded) && coded.Status >= 400 && coded.Status < 600 {
+			return fmt.Sprintf("%d", coded.Status)
+		}
 		return "500"
 	}
 }
@@ -380,6 +409,10 @@ func semver(v string) string {
 // message for its code; raw internal text stays in server logs
 // (CORE-03, A2-P1-04).
 func genericHandlerError(err error) error {
+	var coded *core.CodedError
+	if errors.As(err, &coded) && coded.Code != "" {
+		return errors.New(coded.Code)
+	}
 	switch handlerCode(err) {
 	case "404":
 		return errors.New("not found")

@@ -38,6 +38,7 @@ import (
 	"baseprog/internal/services/movies"
 	"baseprog/internal/services/music"
 	"baseprog/internal/services/news"
+	"baseprog/internal/services/stt"
 	"baseprog/internal/services/telegram"
 	"baseprog/internal/services/translation"
 	"baseprog/internal/services/weather"
@@ -170,6 +171,13 @@ func main() {
 				}
 				cancel()
 			}
+			if cfg.Services.STT.ModelPath != "" {
+				if info, err := os.Stat(cfg.Services.STT.ModelPath); err == nil {
+					diskcap.ReportFor("stt", info.Size()).Log()
+				} else {
+					log.Printf("diskcap: usage service=stt measure failed: model file not present")
+				}
+			}
 			if cdnStore == nil {
 				// cdn disabled: nothing to measure
 			} else if rep, err := cdnStore.DiskUsageReport(); err != nil {
@@ -227,8 +235,27 @@ func main() {
 	registerIf(reg, cfg.Services.Movies.Enabled, "movies", func() core.Service {
 		return movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("movies")})
 	})
+	// Central stt (LAW-BASEPROG-STT-01..12): the fake simulator is
+	// refused in production; without a pinned model the service is
+	// registered but model_unavailable fail-closed. Music reaches it
+	// only on the signed music -> stt edge with the initiating
+	// instance delegation; without a bus, voice-search is explicitly
+	// unavailable.
+	if cfg.Services.STT.Engine == "fake" && productionEnv() {
+		log.Fatalf("stt: fake simulator engine is refused in production")
+	}
+	var voiceClient music.VoiceTranscriber
+	if bus != nil {
+		voiceClient = stt.Client{Request: func(ctx context.Context, instance string, body []byte) ([]byte, error) {
+			return bus.requestAsClaims(ctx, "music", "stt", stt.Subject, body,
+				busid.Claims{Instance: instance, Scope: stt.Scope})
+		}}
+	}
 	registerIf(reg, cfg.Services.Music.Enabled, "music", func() core.Service {
-		return music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("music")})
+		return music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("music"), Voice: voiceClient})
+	})
+	registerIf(reg, cfg.Services.STT.Enabled, "stt", func() core.Service {
+		return stt.New(stt.Config{STTConfig: cfg.Services.STT, Redis: redisClient})
 	})
 	registerIf(reg, cfg.Services.Jokes.Enabled, "jokes", func() core.Service {
 		return jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: bus.publishForErr("jokes")})
@@ -314,6 +341,7 @@ func main() {
 		"telegram":    cfg.Services.Telegram,
 		"cdn":         cfg.Services.CDN,
 		"chart":       cfg.Services.Chart,
+		"stt":         cfg.Services.STT,
 	}
 	if bus != nil {
 		subscribeAdminConfig(bus, keysStore, serviceConfigs)

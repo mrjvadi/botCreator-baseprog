@@ -171,19 +171,25 @@ func (b *busWiring) subscribeFor(service string) func(subject string, handler fu
 // by expectReplyFrom, so a forged ack/reserve/reply from any other
 // bus identity is rejected by the caller.
 func (b *busWiring) requestAs(ctx context.Context, identity, expectReplyFrom, subject string, data []byte) ([]byte, error) {
+	return b.requestAsClaims(ctx, identity, expectReplyFrom, subject, data, busid.Claims{})
+}
+
+// requestAsClaims is requestAs with signed delegation claims, used
+// only on edges that declare them (music -> stt instance+scope).
+func (b *busWiring) requestAsClaims(ctx context.Context, identity, expectReplyFrom, subject string, data []byte, claims busid.Claims) ([]byte, error) {
 	if !busid.CanRequest(identity, subject) {
 		return nil, fmt.Errorf("bus: %s has no request edge to %s", identity, subject)
 	}
 	msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
-	if err := b.signers[identity].Sign(msg, subject, busid.Claims{}, time.Minute); err != nil {
+	if err := b.signers[identity].Sign(msg, subject, claims, time.Minute); err != nil {
 		return nil, err
 	}
 	reply, err := b.conns[identity].RequestMsgWithContext(ctx, msg)
 	if err != nil {
 		return nil, err
 	}
-	claims, err := b.verifier.Verify(reply, subject)
-	if err != nil || claims.Identity != expectReplyFrom {
+	replyClaims, err := b.verifier.Verify(reply, subject)
+	if err != nil || replyClaims.Identity != expectReplyFrom {
 		return nil, fmt.Errorf("bus: unsigned or forged reply on %s", subject)
 	}
 	return reply.Data, nil

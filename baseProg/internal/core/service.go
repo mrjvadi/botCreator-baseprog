@@ -18,6 +18,47 @@ var (
 	ErrBadRequest = errors.New("bad request")
 )
 
+// CodedError is a customer-safe contract error: Code is the stable
+// machine-readable error code of the endpoint contract and Status is
+// its HTTP/NATS status. Transports expose only Code, never the raw
+// internal error text (CORE-03). Services return it for distinguishable
+// contract failures (quota, queue full, model unavailable, ...)
+// instead of collapsing them into a generic 500.
+type CodedError struct {
+	Code   string
+	Status int
+}
+
+func (e *CodedError) Error() string { return e.Code }
+
+// Caller is the credential-derived identity of one request, stamped
+// into ctx by the transport after authorization. Identity never comes
+// from the request body: BusIdentity is the signed bus credential,
+// Instance and Scope are the signed delegation claims of a registered
+// internal edge (for example music -> stt), and Operator/Role are the
+// admin-panel delegation. Handlers that meter or quota per instance
+// read identity from here only.
+type Caller struct {
+	BusIdentity string
+	Instance    string
+	Scope       string
+	Operator    string
+	Role        string
+}
+
+type ctxKeyCaller struct{}
+
+// WithCaller stamps the authorized caller identity into ctx.
+func WithCaller(ctx context.Context, c Caller) context.Context {
+	return context.WithValue(ctx, ctxKeyCaller{}, c)
+}
+
+// CallerFromContext returns the transport-stamped caller, if any.
+func CallerFromContext(ctx context.Context) (Caller, bool) {
+	c, ok := ctx.Value(ctxKeyCaller{}).(Caller)
+	return c, ok
+}
+
 // Endpoint is a single callable method of a service.
 type Endpoint struct {
 	Name    string

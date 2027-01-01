@@ -25,16 +25,17 @@ const (
 var Services = []string{
 	"currency", "news", "movies", "music", "jokes", "fortune",
 	"weather", "dictionary", "translation", "telegram", "cdn", "chart",
-	"nil",
+	"nil", "stt",
 }
 
 // Identities is every bus identity that may hold a credential.
-// stt is deliberately absent: it is not built yet
-// (LAW-BASEPROG-INTERNAL-10) and gets an identity only with its code.
+// stt holds its own identity with its code (built locally, not yet
+// deployed: LAW-BASEPROG-INTERNAL-10); provisioning must add its seed
+// to the app bundle before the bus starts with it.
 var Identities = append([]string{Platform, Traffic, AdminPanel, CreatorBot}, Services...)
 
 // AppIdentities is the only seed bundle the app process may mount:
-// platform, traffic, and the 13 built services (incl. nil). It deliberately excludes
+// platform, traffic, and the 14 built services (incl. nil and stt). It deliberately excludes
 // admin-panel and creatorbot, so an app compromise cannot read the
 // panel or consumer credential from its identity mount.
 var AppIdentities = append([]string{Platform, Traffic}, Services...)
@@ -338,7 +339,7 @@ var PublicEndpoints = map[string][]string{
 	"currency":    {"symbols", "symbol", "history", "chart"},
 	"news":        {"latest", "item", "search"},
 	"movies":      {"latest", "upcoming", "trending", "item", "search", "changes"},
-	"music":       {"latest", "release", "recording", "artist", "search", "changes"},
+	"music":       {"latest", "release", "recording", "artist", "search", "changes", "voice-search"},
 	"jokes":       {"random", "item", "search", "categories"},
 	"fortune":     {"hafez", "daily", "item", "about"},
 	"weather":     {"geocode", "current", "forecast", "air-quality"},
@@ -348,6 +349,9 @@ var PublicEndpoints = map[string][]string{
 	"cdn":         {"list", "get", "delete", "fetch-external"},
 	// nil official contract (LAW-BASEPROG-NIL-02): bus only, no HTTP.
 	"nil": {"chat", "status", "usage", "policy.get", "policy.put", "settings.get", "settings.put"},
+	// stt has no consumer surface at all: transcribe is internal
+	// (music edge only), so creatorbot gets no edge to it.
+	"stt": {},
 }
 
 // InternalEndpoints is the NATS-only surface per service. Only the
@@ -362,6 +366,9 @@ var InternalEndpoints = map[string][]string{
 	"nil": {"admin.status", "admin.usage", "admin.settings", "admin.people",
 		"admin.groups", "admin.knowledge", "admin.learned", "admin.providers",
 		"admin.runs", "admin.try"},
+	// stt transcribe: internal chain surface; only the music edge
+	// below reaches it, never admin-panel or a consumer identity.
+	"stt": {"transcribe"},
 }
 
 // Action is what the From identity may do on the subject.
@@ -384,6 +391,11 @@ type Edge struct {
 	Subscribers []string // publish edges only
 	Risk        string   // low | medium | high
 	Limit       string
+	// DelegationScope, when set, is the exact signed scope claim a
+	// request on this edge must carry together with a non-empty
+	// signed instance claim (music -> stt). Edges without it admit
+	// no delegation claims at all.
+	DelegationScope string
 }
 
 func req(from, to, subject, risk, limit string) Edge {
@@ -453,6 +465,17 @@ func buildEdges() []Edge {
 		edges = append(edges, req("nil", target.svc, "svc.v1."+target.svc+"."+target.ep, "medium",
 			"body<=64KiB, caller timeout, usage attributed once to initiating project"))
 	}
+	// Music -> stt central transcription (LAW-BASEPROG-INTERNAL-10,
+	// LAW-BASEPROG-STT-06/07): the only edge into stt. The signed
+	// delegation carries the initiating instance (key_id hash from
+	// the API-key credential) and scope stt.transcribe; identity
+	// never comes from the body and all-to-all stays forbidden.
+	edges = append(edges, Edge{
+		From: "music", To: "stt", Subject: "svc.v1.stt.transcribe",
+		Action: ActionRequest, Risk: "high",
+		Limit:           "body<=1MiB, audio<=716800B, duration<=180s, signed instance+scope delegation, per-instance quota reserve before transcribe, bounded queue, voice deleted after request",
+		DelegationScope: "stt.transcribe",
+	})
 	// Chart -> currency canonical price/history (read-only chain).
 	for _, ep := range []string{"symbol", "history"} {
 		edges = append(edges, req("chart", "currency", "svc.v1.currency."+ep, "medium",
@@ -472,7 +495,7 @@ func buildEdges() []Edge {
 	// project instance with its config scopes (EdgesList), so the
 	// plain creatorbot identity cannot reach nil beyond its config.
 	for _, svc := range Services {
-		if svc == "nil" {
+		if svc == "nil" || svc == "stt" {
 			continue
 		}
 		for _, ep := range PublicEndpoints[svc] {
@@ -511,6 +534,17 @@ func CanRequest(identity, subject string) bool {
 		}
 	}
 	return false
+}
+
+// EdgeFor returns the registered request edge of identity to
+// subject, if any.
+func EdgeFor(identity, subject string) (Edge, bool) {
+	for _, e := range EdgesList() {
+		if e.Action == ActionRequest && e.From == identity && e.Subject == subject {
+			return e, true
+		}
+	}
+	return Edge{}, false
 }
 
 // CanPublish reports whether identity may publish subject.

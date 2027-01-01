@@ -26,11 +26,15 @@ type Config struct {
 	Redis   *redis.Client
 	Mongo   *mongo.Database
 	Publish Publisher
+	// Voice is the central stt client on the music -> stt edge;
+	// nil keeps voice-search explicitly unavailable.
+	Voice VoiceTranscriber
 }
 type Service struct {
 	store *Store
 	agent *musicAgent
 	cache *redis.Client
+	voice VoiceTranscriber
 }
 
 const cacheTTL = 10 * time.Second
@@ -40,16 +44,16 @@ type flexInt = svcx.FlexInt
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
 		log.Printf("music: mongo unavailable; endpoints return unavailable and ingestion is disabled")
-		return &Service{}
+		return &Service{voice: cfg.Voice}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	store, err := NewStore(ctx, cfg.Mongo)
 	if err != nil {
 		log.Printf("music: store init failed (%v); endpoints return unavailable and ingestion is disabled", err)
-		return &Service{}
+		return &Service{voice: cfg.Voice}
 	}
-	service := &Service{store: store, cache: cfg.Redis}
+	service := &Service{store: store, cache: cfg.Redis, voice: cfg.Voice}
 
 	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
 	if provider == "" || provider == "none" {
@@ -117,6 +121,7 @@ func (s *Service) Endpoints() []core.Endpoint {
 		{Name: "artist", Handler: s.artist},
 		{Name: "search", Handler: s.search},
 		{Name: "changes", Handler: s.changes},
+		{Name: "voice-search", Handler: s.voiceSearch},
 	}
 }
 

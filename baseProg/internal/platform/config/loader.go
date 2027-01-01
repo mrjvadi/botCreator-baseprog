@@ -117,6 +117,7 @@ func loadServiceYAML(cfg *Config) {
 	loadYAML(configPath("services/telegram.yaml"), &cfg.Services.Telegram)
 	loadYAML(configPath("services/cdn.yaml"), &cfg.Services.CDN)
 	loadYAML(configPath("services/chart.yaml"), &cfg.Services.Chart)
+	loadYAML(configPath("services/stt.yaml"), &cfg.Services.STT)
 }
 
 func loadProviderYAML(cfg *Config) {
@@ -384,4 +385,17 @@ func applyEnvOverrides(cfg *Config) {
 	chartCfg.Width = env.Int("CHART_WIDTH", chartCfg.Width)
 	chartCfg.Height = env.Int("CHART_HEIGHT", chartCfg.Height)
 	chartCfg.RetainOnReplace = env.Bool("CHART_RETAIN_ON_REPLACE", chartCfg.RetainOnReplace)
+
+	sttCfg := &cfg.Services.STT
+	sttCfg.Engine = strings.ToLower(env.String("STT_ENGINE", sttCfg.Engine))
+	sttCfg.Workers = env.Int("STT_WORKERS", sttCfg.Workers)
+	sttCfg.QueueSize = env.Int("STT_QUEUE_SIZE", sttCfg.QueueSize)
+	sttCfg.PerInstanceConcurrency = env.Int("STT_PER_INSTANCE_CONCURRENCY", sttCfg.PerInstanceConcurrency)
+	sttCfg.ModelPath = env.String("STT_MODEL_PATH", sttCfg.ModelPath)
+	sttCfg.ModelSHA256 = strings.ToLower(env.String("STT_MODEL_SHA256", sttCfg.ModelSHA256))
+	sttCfg.ModelVersion = env.String("STT_MODEL_VERSION", sttCfg.ModelVersion)
+	if v := os.Getenv("STT_WORKER_COMMAND"); v != "" {
+		sttCfg.WorkerCommand = strings.Fields(v)
+	}
+	sttCfg.TempDir = env.String("STT_TEMP_DIR", sttCfg.TempDir)
 }

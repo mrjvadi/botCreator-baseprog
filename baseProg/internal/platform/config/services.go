@@ -24,6 +24,7 @@ type ServicesConfig struct {
 	Telegram    TelegramConfig
 	CDN         CDNConfig
 	Chart       ChartConfig
+	STT         STTConfig
 }
 
 // ProvidersConfig holds the 3 services' real multi-provider registries
@@ -342,4 +343,27 @@ type ChartConfig struct {
 	// it. Off by default: a refreshed chart makes its predecessor garbage,
 	// and keeping those grows the CDN without bound.
 	RetainOnReplace bool `yaml:"retain_on_replace"`
+}
+
+// STTConfig backs the central stt service (internal/services/stt,
+// LAW-BASEPROG-STT-01..12). Engine "tinyasr" is the Persian default;
+// "fake" is the explicit local simulator and is refused in
+// production. The GPL-3.0 Python binding and the fa model live only
+// on the platform server: WorkerCommand names the central worker
+// process and ModelPath/ModelSHA256/ModelVersion pin the model file.
+// Any of them missing or mismatched means model_unavailable
+// fail-closed, never a fabricated transcript and never a download.
+// Workers 0 means the real core count (GOMAXPROCS), capped; each
+// worker is a separate process with threads=1.
+type STTConfig struct {
+	ServiceConfig          `yaml:",inline"`
+	Engine                 string   `yaml:"engine"` // "tinyasr" | "fake"
+	Workers                int      `yaml:"workers"`
+	QueueSize              int      `yaml:"queue_size"`
+	PerInstanceConcurrency int      `yaml:"per_instance_concurrency"`
+	ModelPath              string   `yaml:"model_path"`
+	ModelSHA256            string   `yaml:"model_sha256"`
+	ModelVersion           string   `yaml:"model_version"`
+	WorkerCommand          []string `yaml:"worker_command"`
+	TempDir                string   `yaml:"temp_dir"`
 }

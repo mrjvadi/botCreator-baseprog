@@ -134,6 +134,17 @@ func validateRanges(cfg *Config) {
 		chart.Width < 0 || chart.Width > 4000 || chart.Height < 0 || chart.Height > 4000 {
 		log.Fatalf("config: chart workers/hot_set_size/width/height out of range")
 	}
+	stt := cfg.Services.STT
+	if stt.Engine != "tinyasr" && stt.Engine != "fake" {
+		log.Fatalf("config: stt engine must be tinyasr or fake")
+	}
+	if stt.Workers < 0 || stt.Workers > 16 || stt.QueueSize < 0 || stt.QueueSize > 1024 ||
+		stt.PerInstanceConcurrency < 0 || stt.PerInstanceConcurrency > 64 {
+		log.Fatalf("config: stt workers/queue_size/per_instance_concurrency out of range")
+	}
+	if stt.ModelSHA256 != "" && (len(stt.ModelSHA256) != 64 || !isHex(stt.ModelSHA256)) {
+		log.Fatalf("config: stt model_sha256 must be a full 64-char hex SHA256")
+	}
 	cdn := cfg.Services.CDN
 	if cdn.MaxUploadMB < 0 || cdn.MaxUploadMB > 1900 || cdn.OwnerQuotaMB < 0 || cdn.OwnerQuotaMB > 1900 {
 		log.Fatalf("config: cdn max_upload_mb/owner_quota_mb out of range for the 2000000000 byte disk cap")
@@ -173,4 +184,13 @@ func walkRanges(v reflect.Value, path string) {
 			walkRanges(v.Index(i), path)
 		}
 	}
+}
+
+func isHex(v string) bool {
+	for _, r := range v {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return v != ""
 }

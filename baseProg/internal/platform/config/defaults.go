@@ -194,6 +194,13 @@ func Defaults() Config {
 				OwnerQuotaMB:  1024,
 				FetchTimeout:  30 * time.Second,
 			},
+			STT: STTConfig{
+				ServiceConfig:          ServiceConfig{Enabled: true, Timeout: 30 * time.Second},
+				Engine:                 "tinyasr",
+				Workers:                0, // real core count, capped in the service
+				QueueSize:              64,
+				PerInstanceConcurrency: 4,
+			},
 			Chart: ChartConfig{
 				ServiceConfig: ServiceConfig{Enabled: true, Timeout: 30 * time.Second},
 				// One minute, not fifteen seconds. The shorter window made

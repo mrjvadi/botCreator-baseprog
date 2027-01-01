@@ -192,6 +192,11 @@ func handle(h core.HandlerFunc) http.HandlerFunc {
 				status, msg = http.StatusNotFound, "not found"
 			case errors.Is(err, core.ErrBadRequest):
 				status, msg = http.StatusBadRequest, "bad request"
+			default:
+				var coded *core.CodedError
+				if errors.As(err, &coded) && coded.Status >= 400 && coded.Status < 600 && coded.Code != "" {
+					status, msg = coded.Status, coded.Code
+				}
 			}
 			// Raw internal error text never reaches the customer
 			// (CORE-03, A2-P1-04); it is logged under the same
