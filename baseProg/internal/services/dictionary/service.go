@@ -19,40 +19,23 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 	"baseprog/internal/platform/traffic"
 )
 
 // flexInt decodes a JSON number or a numeric string as an int — see
 // news/service.go's flexInt for why (HTTP GET folds query params into the
 // request body as strings).
-type flexInt int
-
-func (n *flexInt) UnmarshalJSON(b []byte) error {
-	s := string(b)
-	if len(s) >= 2 && s[0] == '"' {
-		unq, err := strconv.Unquote(s)
-		if err != nil {
-			return fmt.Errorf("flexInt: %q is not a number", s)
-		}
-		s = unq
-	}
-	if s == "" {
-		*n = 0
-		return nil
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
-		return fmt.Errorf("flexInt: %q is not a number: %w", s, err)
-	}
-	*n = flexInt(v)
-	return nil
-}
+type flexInt = svcx.FlexInt
 
 // cacheTTL bounds how long a successful lookup/search response is served
 // from Redis before the next call re-checks the store/provider — short on
 // purpose, this is a read-load shock absorber, not a source of truth (the
 // Mongo store is).
 const cacheTTL = 30 * time.Second
+
+const negativeCacheTTL = 60 * time.Second
 
 // Config combines this service's own typed settings with the runtime
 // handles main.go builds once and injects (see currency's Config for
@@ -65,6 +48,7 @@ type Config struct {
 }
 
 type Service struct {
+	degraded  bool
 	store     *Store
 	agent     *syncAgent
 	cache     *redis.Client // nil disables caching
@@ -75,14 +59,17 @@ type Service struct {
 }
 
 func New(cfg Config) *Service {
+	// No log.Fatalf (D2-P2-15): missing Mongo degrades loudly.
 	if cfg.Mongo == nil {
-		log.Fatalf("dictionary: mongo unavailable — the store depends on it, cannot start")
+		log.Printf("dictionary: DEGRADED mongo unavailable; endpoints unavailable")
+		return &Service{cache: cfg.Redis, degraded: true, languages: map[string]string{}, timeout: cfg.Timeout}
 	}
 	ctx := context.Background()
 	coll := cfg.Mongo.Collection("dictionary_entries")
 	store, err := NewStore(ctx, coll)
 	if err != nil {
-		log.Fatalf("dictionary: store init: %v", err)
+		log.Printf("dictionary: DEGRADED store init failed: %v", err)
+		return &Service{cache: cfg.Redis, degraded: true, languages: map[string]string{}, timeout: cfg.Timeout}
 	}
 
 	languages := parseLanguageSet(strings.Join(cfg.Languages, ","))
@@ -96,10 +83,10 @@ func New(cfg Config) *Service {
 		return nil
 	}}
 
-	enabled := providerSet(strings.Join(cfg.Providers, ","))
+	enabled := svcx.ProviderSet(strings.Join(cfg.Providers, ","))
 	var mw *mediaWikiProvider
 	var providers []provider
-	if enabled["mediawiki"] && !validProviderBaseURL(cfg.MediaWiki.BaseURL) {
+	if enabled["mediawiki"] && !validProviderBaseURLFor("mediawiki", cfg.MediaWiki.BaseURL) {
 		log.Printf("dictionary: mediawiki base URL is not https; provider disabled")
 	} else if enabled["mediawiki"] {
 		mw = &mediaWikiProvider{
@@ -108,7 +95,7 @@ func New(cfg Config) *Service {
 		}
 		providers = append(providers, mw)
 	}
-	if enabled["dictionaryapi"] && !validProviderBaseURL(cfg.DictionaryAPI.BaseURL) {
+	if enabled["dictionaryapi"] && !validProviderBaseURLFor("dictionaryapi", cfg.DictionaryAPI.BaseURL) {
 		log.Printf("dictionary: dictionaryapi base URL is not https; provider disabled")
 	} else if enabled["dictionaryapi"] {
 		providers = append(providers, &dictionaryAPIProvider{
@@ -117,8 +104,12 @@ func New(cfg Config) *Service {
 		})
 	}
 
+	if len(languages) == 0 || len(providers) == 0 {
+		log.Printf("dictionary: DEGRADED empty configuration: languages=%d providers=%d; lookups will fail loudly, never silently", len(languages), len(providers))
+	}
 	svc := &Service{
-		store: store, cache: cfg.Redis, providers: providers,
+		degraded: len(languages) == 0 || len(providers) == 0,
+		store:    store, cache: cfg.Redis, providers: providers,
 		languages: languages, publish: cfg.Publish, timeout: cfg.Timeout,
 	}
 
@@ -128,19 +119,11 @@ func New(cfg Config) *Service {
 		interval: cfg.FetchInterval,
 		timeout:  cfg.CycleTimeout,
 		publish:  cfg.Publish,
+		box:      outbox.New(cfg.Mongo, "dictionary", cfg.Publish),
 	}
 	return svc
 }
 
-func providerSet(raw string) map[string]bool {
-	out := make(map[string]bool)
-	for _, name := range strings.Split(raw, ",") {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
-			out[name] = true
-		}
-	}
-	return out
-}
 func filterLanguages(codes []string, allowed map[string]string) []string {
 	var out []string
 	for _, c := range codes {
@@ -159,7 +142,19 @@ func (s *Service) Agents() []core.Agent {
 	}
 	return []core.Agent{s.agent}
 }
+func (s *Service) unavailable(_ context.Context, _ []byte) ([]byte, error) {
+	return nil, fmt.Errorf("dictionary: unavailable (degraded configuration or store)")
+}
+
 func (s *Service) Endpoints() []core.Endpoint {
+	if s.store == nil {
+		return []core.Endpoint{
+			{Name: "lookup", Handler: s.unavailable},
+			{Name: "search", Handler: s.unavailable},
+			{Name: "languages", Handler: s.languagesEndpoint},
+			{Name: "related", Handler: s.unavailable},
+		}
+	}
 	return []core.Endpoint{
 		{Name: "lookup", Handler: s.lookup},
 		{Name: "search", Handler: s.search},
@@ -266,9 +261,17 @@ func (s *Service) resolve(ctx context.Context, wordDisplay, wordKey, language st
 			continue
 		}
 		changed, upsertErr := s.store.UpsertAll(ctx, batch)
-		if s.publish != nil && len(changed) > 0 {
+		if len(changed) > 0 && (s.agent != nil || s.publish != nil) {
 			if data, marshalErr := json.Marshal(changed); marshalErr == nil {
-				s.publish("events.dictionary.updated", data)
+				emit := func() error {
+					if s.agent != nil {
+						return s.agent.emit(ctx, "events.dictionary.updated", data)
+					}
+					return s.publish("events.dictionary.updated", data)
+				}
+				if emitErr := emit(); emitErr != nil {
+					log.Printf("dictionary: event outbox relay failed for language %s", language)
+				}
 			}
 		}
 		if upsertErr != nil {
@@ -341,11 +344,22 @@ func (s *Service) lookup(ctx context.Context, req []byte) ([]byte, error) {
 		}
 	}
 
+	negKey := lookupCacheKey(owner, keyID, "negative", wordKey, language, providerFilter)
+	if s.cache != nil {
+		if _, cacheErr := s.cache.Get(ctx, negKey).Bytes(); cacheErr == nil {
+			return nil, fmt.Errorf("%w: no %q definition found for %q", core.ErrNotFound, language, wordDisplay)
+		}
+	}
 	entries, persisted, err := s.resolve(ctx, wordDisplay, wordKey, language, providers, providerFilter)
 	if err != nil {
 		return nil, err
 	}
 	if len(entries) == 0 {
+		// Confirmed miss only: provider-unavailable above is never
+		// negative-cached (D2-P2-12).
+		if s.cache != nil {
+			s.cache.Set(ctx, negKey, []byte("1"), negativeCacheTTL)
+		}
 		return nil, fmt.Errorf("%w: no %q definition found for %q", core.ErrNotFound, language, wordDisplay)
 	}
 
@@ -388,7 +402,9 @@ func (s *Service) related(ctx context.Context, req []byte) ([]byte, error) {
 	cacheKey := lookupCacheKey(owner, keyID, "related", wordKey, language, providerFilter)
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
-			return cached, nil
+			if out, ok := sanitizeCachedRelated(cached); ok {
+				return out, nil
+			}
 		}
 	}
 
@@ -487,7 +503,9 @@ func (s *Service) search(ctx context.Context, req []byte) ([]byte, error) {
 	cacheKey := lookupCacheKey(owner, keyID, "search", strings.ToLower(query), strconv.Itoa(limit), strconv.Itoa(skip))
 	if s.cache != nil {
 		if cached, cacheErr := s.cache.Get(ctx, cacheKey).Bytes(); cacheErr == nil {
-			return cached, nil
+			if out, ok := sanitizeCachedSearch(cached); ok {
+				return out, nil
+			}
 		}
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, s.timeout)
@@ -524,4 +542,33 @@ func (s *Service) languagesEndpoint(_ context.Context, _ []byte) ([]byte, error)
 
 func sortLanguageInfo(out []languageInfo) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+}
+
+func sanitizeCachedRelated(cached []byte) ([]byte, bool) {
+	var payload struct {
+		Word     string   `json:"word"`
+		Language string   `json:"language"`
+		Related  []string `json:"related"`
+	}
+	if err := json.Unmarshal(cached, &payload); err != nil || payload.Related == nil {
+		return nil, false
+	}
+	related := sanitizeList(payload.Related, maxRelated)
+	out, err := json.Marshal(map[string]any{"word": sanitizePlainText(payload.Word), "language": payload.Language, "related": related})
+	return out, err == nil
+}
+
+func sanitizeCachedSearch(cached []byte) ([]byte, bool) {
+	var payload struct {
+		Query string   `json:"query"`
+		Limit int      `json:"limit"`
+		Skip  int      `json:"skip"`
+		Words []string `json:"words"`
+	}
+	if err := json.Unmarshal(cached, &payload); err != nil || payload.Words == nil {
+		return nil, false
+	}
+	words := sanitizeList(payload.Words, maxSearchHits)
+	out, err := json.Marshal(map[string]any{"query": sanitizePlainText(payload.Query), "count": len(words), "limit": payload.Limit, "skip": payload.Skip, "words": words})
+	return out, err == nil
 }

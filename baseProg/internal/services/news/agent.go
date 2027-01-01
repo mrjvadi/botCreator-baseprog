@@ -1,14 +1,15 @@
 package news
 
 import (
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 	"context"
 	"encoding/json"
 	"log"
 	"time"
 )
 
-// Publisher lets the agent announce updates (e.g. on NATS). Nil disables events.
-type Publisher func(subject string, data []byte)
+type Publisher = svcx.Publisher
 
 type articleFetcher interface {
 	Name() string
@@ -26,6 +27,7 @@ type fetchAgent struct {
 	interval time.Duration
 	timeout  time.Duration
 	publish  Publisher
+	box      *outbox.Box
 }
 
 func (a *fetchAgent) Name() string            { return a.client.Name() + "-fetcher" }
@@ -38,6 +40,9 @@ func (a *fetchAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := a.relayPending(ctx); err != nil {
+		return err
+	}
 	articles, err := a.client.FetchAll(ctx)
 	if err != nil {
 		return err
@@ -46,14 +51,38 @@ func (a *fetchAgent) Run(ctx context.Context) error {
 	// Publish what was written even on partial failure, then report the
 	// error: a written change must not lose its event forever (D2-P1-07).
 	log.Printf("news: %s fetched %d articles (%d changed)", a.client.Name(), len(articles), len(changed))
-	if a.publish != nil && len(changed) > 0 {
+	if len(changed) > 0 {
 		summaries := make(map[string]ArticleSummary, len(changed))
 		for id, article := range changed {
 			summaries[id] = article.SummaryView()
 		}
-		if data, err := json.Marshal(summaries); err == nil {
-			a.publish("events.news.updated", data)
+		data, merr := json.Marshal(summaries)
+		if merr != nil {
+			return merr
+		}
+		if eerr := a.emit(ctx, "events.news.updated", data); eerr != nil && err == nil {
+			err = eerr
 		}
 	}
 	return err
+}
+
+// emit writes the change event to the durable outbox and relays it;
+// only an acked publish is marked sent (E2-P1-07). Without a box
+// (unit tests) it falls back to the direct error-returning publish.
+func (a *fetchAgent) emit(ctx context.Context, subject string, payload []byte) error {
+	if a.box != nil {
+		return a.box.Enqueue(ctx, "news", subject, payload)
+	}
+	if a.publish != nil {
+		return a.publish(subject, payload)
+	}
+	return nil
+}
+
+func (a *fetchAgent) relayPending(ctx context.Context) error {
+	if a.box != nil {
+		return a.box.Relay(ctx)
+	}
+	return nil
 }

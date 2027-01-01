@@ -400,9 +400,11 @@ func buildEdges() []Edge {
 	var edges []Edge
 	// Admin panel -> platform core: agent control and key/config admin.
 	for _, subject := range []string{"admin.trigger", "admin.pause", "admin.resume"} {
-		edges = append(edges, pub(AdminPanel, subject, "high",
-			"body<=64KiB, delegation<=60s, operator non-readonly, audit before/after", Platform))
+		edges = append(edges, req(AdminPanel, Platform, subject, "high",
+			"body<=64KiB, timeout=4s, delegation<=60s, operator non-readonly, audit before/after, ack with paused state"))
 	}
+	edges = append(edges, req(AdminPanel, Platform, "admin.registry", "medium",
+		"body<=1KiB, timeout=4s, operator delegation, live service/agent registry"))
 	for _, subject := range []string{
 		"admin.keys.list", "admin.keys.create", "admin.keys.revoke",
 		"admin.keys.rotate", "admin.keys.migrate", "admin.keys.close-legacy",
@@ -427,6 +429,7 @@ func buildEdges() []Edge {
 		{"news", "latest"}, {"movies", "latest"}, {"music", "latest"},
 		{"jokes", "categories"}, {"fortune", "about"}, {"weather", "geocode"},
 		{"dictionary", "languages"}, {"translation", "languages"},
+		{"cdn", "list"}, {"currency", "chart"},
 	} {
 		edges = append(edges, req(AdminPanel, probe.svc, "svc.v1."+probe.svc+"."+probe.ep, "low",
 			"body<=1KiB, timeout=4s, operator delegation"))

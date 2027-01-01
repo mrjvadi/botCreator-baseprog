@@ -781,6 +781,7 @@
 - کلیدواژه: احراز هویت پنل، fail-closed | panel authentication, fail closed
 
 ### LAW-BASEPROG-ADMIN-04 — probe وضعیت باید سلامت واقعی را از پاسخ خطا جدا کند
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): panel coverage includes cdn, chart and telegram from the live server registry; probe state is up only on a healthy reply, degraded on an error reply and down with no responder, and detail stays masked to the fields the browser needs. کلیدواژه موج 2: پوشش پنل cdn chart telegram probe سلامت | wave2 panel coverage cdn chart telegram probe health registry
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: معنای probe فعلی (هر پاسخ یعنی بالا) برای عملیات قابل اتکا نیست؛ قرارداد سلامت باید اصلاح و تست شود.
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: snapshot کانفیگ لودشده 10 سرویس (currency, news, movies, music, weather, jokes, fortune, dictionary, translation, telegram) را برمی‌گرداند؛ cdn و chart در map نیستند و `unknown service` می‌گیرند. فیلدهایی که نامشان APIKey/Token/Secret/Password/Seed/PrivateKey دارد و به Env ختم نمی‌شود `[redacted]` می‌شوند؛ ارجاع‌های `*_Env` دیده می‌شوند. Duration به رشته انسانی و structهای embedded تخت می‌شوند.
@@ -793,6 +794,7 @@
 
 - اصلاحیه موج 1 پنل (Rule): A probe reply that is a business or transport error is not proof of health for display: the panel distinguishes up, degraded (reachable with an error reply) and down (no responder), never forwards a raw service reply body to the browser beyond the masked provider-health fields, and history is labelled in-memory and temporary in the page. Until a dedicated health endpoint per service exists this degraded meaning is the contract, not any-reply-means-up.
 ### LAW-BASEPROG-ADMIN-05 — تاریخچه وضعیت فقط در حافظه و سقف‌دار است
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): status history is persisted when ADMIN_HISTORY_FILE is configured and its in-memory-only mode is stated explicitly in the page when it is not; history is capped either way. کلیدواژه موج 2: تاریخچه وضعیت پنل ماندگار | wave2 panel status history persisted capped
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: پنل مستقل از باز بودن داشبورد هر 30 ثانیه probe می‌گیرد و برای هر سرویس حداکثر 200 نمونه نگه می‌دارد (حدود 100 دقیقه)؛ با restart پاک می‌شود و عمداً Redis ندارد. Snapshot کپی برمی‌گرداند تا encoder بدون قفل کار کند. فقط 9 سرویس probed تاریخچه دارند.
@@ -817,6 +819,7 @@
 - اصلاحیه موج 1 پنل (Rule): The feed preview is cut on a rune boundary and masked (no raw provider keys, tokens or full payloads), a slow client sees an explicit dropped-event marker instead of silent loss, SSE connections are capped, and chart.image.updated.v1 is in the fixed subject list with its publisher identity checked like every other subject.
 - اصلاحیه دور 2 موج 1 پنل (Rule): Every feed subject has a registered publisher identity in the panel (chart.image.updated.v1 is published by chart); a subject without a registered publisher is a defect, a correctly signed chart event is delivered, and a forged one is dropped. Preview masking covers every sensitive key family (authorization, credential, seed, cookie, session, private, token, secret, password, api key and key) at any depth, and a non-JSON payload is never shown raw: only a fixed non-JSON marker with its size is previewed.
 ### LAW-BASEPROG-ADMIN-07 — trigger و pause و resume انتشار آتش‌وفراموش‌اند، نه تأیید اجرا
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): agent trigger, pause and resume are request-reply with a real ack carrying the resulting paused state; the service/agent pair must be in the live registry allowlist, pause requires confirm and a non-blank reason, and a stale page or unknown agent is refused and audited. کلیدواژه موج 2: کنترل ایجنت ack وضعیت paused دلیل | wave2 agent control ack paused state reason allowlist
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: سه عملیات با `POST /api/trigger|pause|resume` و بدنه `{service, agent}` روی subjectهای `admin.trigger`، `admin.pause`، `admin.resume` publish می‌شوند؛ پاسخ HTTP فقط یعنی انتشار موفق بوده، نه اینکه ایجنتی شنیده یا اجرا/متوقف شده. نام سرویس و ایجنت در پنل اعتبارسنجی یا allowlist ندارد و فرم آزاد صفحه هم همین را می‌فرستد؛ ایجنت ناشناخته سمت baseProg فقط لاگ می‌شود. «غیرفعال کردن provider» currency همان pause ایجنت متناظرش است و سازوکار دومی وجود ندارد. وضعیت paused هیچ‌جا در پنل خوانده یا نشان داده نمی‌شود؛ تأیید فرود عملیات فقط از فید رویداد و poll بعدی حدس زده می‌شود.
@@ -908,6 +911,7 @@
 - کلیدواژه: ثبت حسابرسی، هدف audit، کلید خام در audit، کلید هگز در audit، key_id بدون رکورد، نام کوتاه در audit، ردپای عملیات، هویت اپراتور، کلید فقط تولید سروری، دستی ممنوع | admin audit log, audit target, raw key in audit, raw hex key audit, nonexistent key_id hashed, short name audit hashed, operator identity, audit trail, server-generated key only, manual key forbidden
 
 ### LAW-BASEPROG-ADMIN-15 — فهرست‌های سخت‌کد پنل preset هستند، نه منبع حقیقت و نه اجرا
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): the panel service, agent and provider lists come from the live server registry, not a hard-coded page list; a new service appears without editing the panel, and any remaining preset is labelled as a preset. کلیدواژه موج 2: رجیستری زنده پنل سرویس ایجنت provider | wave2 live registry panel service agent provider list
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: `probes` (9)، `TriggerableAgents` (15)، `ProviderAgents` (7) و `AllServices` (10) در کد پنل سخت‌کدند و با تغییر سرویس‌ها دستی باید به‌روز شوند؛ هیچ‌کدام در سمت مقابل enforce نمی‌شوند. صفحه حتی `triggerable_agents` برگشتی از `/api/status` را نمی‌خواند و فهرست ایجنت خودش را سخت‌کد کرده (currency فقط 3 ایجنت از 9 تای فهرست سرور). drift فعلی در نقص F-P1-05 و اختلاف D-06 آمده.
@@ -932,6 +936,7 @@
 
 - اصلاحیه موج 1 پنل: متن قدیمی شبکه مشترک و چک فقط 2 کلید منسوخ است؛ قرارداد جاری در LAW-BASEPROG-ADMIN-20 است (شبکه اختصاصی باس، env اجباری کامل، استقرار اتمیک، سلامت و rollback و backup).
 ### LAW-BASEPROG-ADMIN-17 — صفحه پنل فارسی RTL و تک‌فایل embed شده است
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): the panel uses one design-token system with component classes, Motion-style transitions that respect prefers-reduced-motion, a fa/en language switch, mobile cards instead of horizontal table scroll, visible labels, 44px touch targets, keyboard focus and aria-live regions; poll updates in place and never destroys an editor, filter, selection, draft or scroll position. A full React shadcn rewrite is not claimed until it exists in the repo with the mobile and desktop journey proven. کلیدواژه موج 2: بازنویسی پنل motion چندزبانه موبایل دسترس پذیری poll | wave2 panel motion i18n mobile accessibility poll preserve draft
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: پنل عملیات baseprog-admin و سطح admin سمت baseProg. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: کل رابط یک `index.html` است که با `//go:embed` داخل باینری می‌رود و از `/` سرو می‌شود؛ build فرانت جدا وجود ندارد. زبان صفحه فارسی و جهت RTL است، نام سرویس و ایجنت و کلید LTR و مونو نمایش داده می‌شوند. ورود با کلید عملیاتی، ذخیره آن فقط در sessionStorage همان تب (نه localStorage) و escape همه داده برگشتی پیش از innerHTML و نبود handler درون‌خطی با داده درون‌یابی‌شده تا زنجیره XSS تا دزدی کلید اپراتور بسته باشد، 4 صفحه نمای‌کلی/سرویس‌ها/کلیدها/رویدادها و تازه‌سازی 15 ثانیه‌ای سفر ثابت صفحه است (بخش 1.4). وابستگی بیرونی صفحه فقط فونت Google است.
@@ -1990,6 +1995,7 @@
 - کلیدواژه: شکست جزئی | partial provider failure
 
 ### LAW-BASEPROG-NEWS-09 — استخراج متن کامل با robots و ادب میزبان
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): robots fetch failures are cached per origin for a short bounded TTL so one failing origin is not re-fetched for every article; the crawler contact address is an owner decision and example.invalid is never claimed as a real contact. کلیدواژه موج 2: کش خطای robots تماس خزنده | wave2 robots error cache crawler contact
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: قبل از گرفتن صفحه: Resolve، بعد robots.txt همان origin (کش 24 ساعته، حداکثر 256 origin؛ 404 و 410 یعنی مجاز، هر خطای دیگر یعنی ممنوع)، بعد تأخیر per-host و فقط 1 درخواست هم‌زمان برای هر host. وضعیت‌ها: metadata_only و extracted و robots_denied و unsupported و failed و paywalled.
@@ -2056,6 +2062,7 @@
 - کلیدواژه: کوچک‌سازی عکس، تکراری | image resize, dedupe by digest
 
 ### LAW-BASEPROG-NEWS-15 — نگهداری عکس روزانه و جدا از متن
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): media retention deletion and a concurrent Save of the same image have a deterministic winner; a saved image is never deleted under a live article reference and retention never resurrects a deleted image. کلیدواژه موج 2: مسابقه حذف نگهداری عکس ذخیره همزمان | wave2 media retention save race deterministic winner
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: اگر روزهای نگهداری مثبت باشد، agent روزانه (با نگهبان restart در Redis: حداقل فاصله 20 ساعت، سقف اجرا 2 ساعت) عکس‌های قدیمی‌تر را دسته‌ای 500تایی حذف می‌کند؛ اول ارجاع مقاله‌ها پاک می‌شود بعد فایل، و متن مقاله می‌ماند. صفر یعنی خاموش. برای خود مقاله‌ها هیچ انقضایی در این بخش نیست.
@@ -2068,6 +2075,7 @@
 
 - اصلاحیه 2027-01-01 (موج 1 خبر، فقط commit محلی و بدون push): نگهداری سقف‌دار مقاله هم اجباری شد: ArticleRetentionDays پیش‌فرض 90 روز (NEWS_ARTICLE_RETENTION_DAYS) و رسانه پیش‌فرض 30 روز و روی سرور 7 روز؛ مقاله کهنه‌تر از سقف بر اساس discovered_at در دسته‌های سقف‌دار حذف می‌شود و 0 یا منفی به پیش‌فرض برمی‌گردد تا رشد بی‌سقف ممکن نباشد. نوشتن مقاله و رسانه هر دو پیش از نوشتن نگهبان diskcap و سقف 2000000000 بایت LAW-BASEPROG-DISK-01 را چک می‌کنند. رکورد بهینه است: فقط یک نسخه content_text ذخیره می‌شود و content_html در BSON نیست و اندازه رکورد قبل و بعد با تست عددی سنجیده می‌شود.
 ### LAW-BASEPROG-NEWS-16 — ذخیره اتمیک و تشخیص تغییر
+- اصلاحیه موج 2 دادگاه بخش D و E و F در 2027-01-01 (Rule): every catalog agent writes its change event to a durable Mongo outbox with a unique event_id before the cursor advances; publish returns an error (ack) and only an acked event is marked sent; pending events relay again on the next cycle and after restart with attempts and backoff recorded; a failed publish never advances the cursor and never loses the event silently. Identity, quota and traffic come from the credential layer and report_id stays unique; provider keys never reach consumers. Residual crash window between the record write and the outbox enqueue on a standalone Mongo without transactions stays explicit and is not claimed closed. کلیدواژه موج 2: outbox ماندگار رویداد ack cursor | wave2 durable outbox event ack cursor relay
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس news و آرشیو و عرضه خبر آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: upsert با FindOneAndReplace اتمیک است و فقط جدید/تغییرکرده برگردانده می‌شود؛ مقایسه روی کل Article است. ایندکس‌ها: متن روی title و publisher و summary و content_text با زبان none، published_at نزولی، language و country با تاریخ، و canonical_url یکتا وقتی خالی نیست.
@@ -2180,6 +2188,7 @@
 - کلیدواژه: حریم خصوصی، نشت | privacy, redacted errors, request id
 
 ### LAW-BASEPROG-TRANSLATION-05 — کش متن فقط با override صریح
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): shared flex types, the error-returning Publisher contract and provider-set parsing live once in platform/svcx; services alias them and keep no parallel copy (D2-P2-14 and E2-P2-14). کلیدواژه موج 2: کد مشترک flex publisher provider set | wave2 shared flex publisher provider set svcx
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس translation و providerهای ترجمه آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: کش Redis پیش‌فرض خاموش است و فقط وقتی فعال می‌شود که پیکربندی صریحاً حساس‌نبودن را اعلام کند و Redis باشد؛ فعال‌شدن با log هشدار اعلام می‌شود. کلید SHA-256 بدون نمک روی متن و source و target و provider با جداکننده 0x1f است و مقدار، نتیجه ترجمه به‌صورت JSON است؛ پرچم cached فقط وقتی همه قطعه‌ها از کش آمده باشند true است.
@@ -2349,6 +2358,7 @@
 - کلیدواژه: هویت مدخل | entry identity, content equality
 
 ### LAW-BASEPROG-DICTIONARY-06 — فقط متن ساده، بدون هیچ markup
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): each dictionary provider base is validated against its own known host only (mediawiki only *.wiktionary.org, dictionaryapi only api.dictionaryapi.dev, http only loopback fixture); attribution text and related/search cache values are re-sanitized on every read, so a legacy poisoned document or cache entry never serves a foreign URL. کلیدواژه موج 2: میزبان جدا هر provider لغت attribution پاک‌سازی خواندن | wave2 dictionary per provider host attribution sanitize read
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: تعریف و مثال و related و عنوان جست‌وجو از HTML به متن گره‌های متنی تبدیل می‌شوند؛ هر element حذف می‌شود و script و style با محتوایشان می‌روند و parse ناموفق یعنی خالی (fail-closed). سقف‌ها: تعریف 20، مثال 10، related برابر 20، تلفظ 10، نتیجه جست‌وجو 50؛ تکراری و خالی حذف می‌شوند و مدخل بدون تعریف ساخته نمی‌شود.
@@ -2373,6 +2383,7 @@
 - کلیدواژه: مجوز، انتساب | license, attribution, revision
 
 ### LAW-BASEPROG-DICTIONARY-08 — اول کش، بعد انبار، بعد provider زنده
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): a confirmed dictionary miss is negative-cached for a short TTL under an owner-scoped hashed key so a missing word does not hit providers on every call; provider-unavailable is never negative-cached as a miss. Empty language/provider configuration is a loud degraded state, never a silently dead service. کلیدواژه موج 2: کش منفی واژه ناموجود لغت | wave2 dictionary negative cache missing word
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: lookup و related اول Redis (30 ثانیه)، بعد Mongo و فقط اگر انبار خالی بود providerها را به ترتیب و با سقف زمانی مشترک صدا می‌زنند؛ نتیجه زنده upsert و در صورت تغییر منتشر می‌شود. مدخل موجود در انبار هرگز در مسیر درخواست تازه نمی‌شود.
@@ -2451,6 +2462,7 @@
 - کلیدواژه: تلاش دوباره واژه | bounded fetch, retry
 
 ### LAW-BASEPROG-DICTIONARY-15 — انبار Mongo با ایندکس واژه و زبان
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): news and dictionary constructors never log.Fatalf; missing Mongo or a failed store init degrades that service loudly with unavailable endpoints and a failing agent cycle, and the rest of the process stays alive. کلیدواژه موج 2: سازنده خبر لغت fatal ندارد degrade | wave2 news dictionary constructor no fatal degraded
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس dictionary و مدخل‌های آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: مدخل‌ها در `dictionary_entries` با ایندکس word_key و language و source نگه داشته می‌شوند و ByWord مرتب بر اساس part_of_speech برمی‌گردد؛ upsert اتمیک است و فقط تغییر محتوایی را گزارش می‌کند. Mongo نبودن شروع سرویس را با log.Fatalf می‌کشد (news هم همین‌طور).
@@ -2546,6 +2558,7 @@
 - کلیدواژه: کش، ردیس | cache, redis, TTL
 
 ### LAW-BASEPROG-MOVIES-08 — تشخیص تغییر و رویداد
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): movies, music, jokes and fortune events go through the durable outbox of LAW-BASEPROG-NEWS-16 with unique event_id and publish ack; cursor and history never advance past an unacked event. کلیدواژه موج 2: outbox فیلم موسیقی جوک فال | wave2 movies music jokes fortune outbox ack
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس movies و کاتالوگ فیلم آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: تغییر یعنی تفاوت محتوایی بدون timestampها (SourceFetchedAt/UpdatedAt نادیده)؛ رویداد فقط summary فیلم‌های تغییریافته را دارد (overview/credits هرگز در رویداد نیست) و اگر publish nil یا تغییری نباشد رویدادی نیست؛ تاریخچه changes هم فقط summary نگه می‌دارد و سقف خواندنش 200 است.
@@ -2674,6 +2687,7 @@
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): cover_art_url فقط https روی coverartarchive.org یا *.archive.org ذخیره و عرضه می‌شود و بقیه خالی می‌ماند؛ شکست کاور غیر 404 چرخه را ناقص می‌کند و throttle کاور جدا اعمال می‌شود.
 
 ### LAW-BASEPROG-MUSIC-08 — کش و رویداد
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): cache-miss stampede is bounded by singleflight in the shared platform package; concurrent misses for one key run one load. کلیدواژه موج 2: singleflight کش miss همزمان | wave2 singleflight cache miss stampede
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس music و کاتالوگ موسیقی آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: کش لیست 10 ثانیه با کلید شامل endpoint و همه فیلترها؛ رویداد `events.music.updated` فقط ReleaseSummaryهای تغییریافته (تغییر = تفاوت بدون UpdatedAt) و فقط برای releases است، تغییر recording/artist به‌تنهایی رویداد و رکورد changes نمی‌سازد.
@@ -2816,6 +2830,7 @@
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): خطای Elasticsearch با بدنه خام به مشتری و لاگ نمی‌رسد؛ خواندن بدنه سقف‌دار و خطای عمومی ثابت و لاگ فقط وضعیت است.
 
 ### LAW-BASEPROG-JOKES-09 — چرخه sync و رویداد
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): the Elasticsearch integration test is a CI gate with real infrastructure and a skip there fails the gate; a local skip is never green. Unregistered external connections fail the CI connection scan against laws/EXTERNAL-CONNECTIONS.md. کلیدواژه موج 2: اسکن CI اتصال ثبت نشده elasticsearch skip | wave2 ci scan unregistered connection elasticsearch skip gate
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس jokes و corpus آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: timeout پیش‌فرض چرخه 1 دقیقه؛ شکست یک provider فقط log می‌شود و بقیه ادامه می‌دهند و اگر هیچ جوکی نماند Run با nil (موفق) برمی‌گردد؛ تغییر = تفاوت بدون UpdatedAt؛ رویداد `events.jokes.updated` نقشه کامل Jokeهای تغییریافته است (بدون سقف اندازه)؛ حذف جوک از منبع هیچ‌جا اعمال نمی‌شود (نه Mongo، نه ES).
@@ -2904,6 +2919,7 @@
 - کلیدواژه: تصادفی، قرعه | random, crypto rand, unbiased
 
 ### LAW-BASEPROG-FORTUNE-06 — انتخاب روزانه دترمینیستیک تهران
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): an invalid or empty configured timezone is a loud degraded daily state, never a silent +03:30 or Asia/Tehran fallback; only missing tzdata for Asia/Tehran itself may use the fixed offset. کلیدواژه موج 2: timezone نامعتبر فال روزانه خطای بلند | wave2 invalid timezone fortune daily loud degraded
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: daily از SHA-256 روی `date|seed` ایندکس می‌سازد؛ همان seed و همان تاریخ تقویم تهران (منطقه زمانی کانفیگ، پیش‌فرض Asia/Tehran، نبود tzdata یعنی offset ثابت +03:30) همان غزل را می‌دهد و نیمه‌شب تهران عوض می‌شود؛ seed خالی یعنی فال مشترک همه؛ seed حداکثر 128 بایت (در کد len بایتی، نه کاراکتر) و هیچ‌جا ذخیره/log نمی‌شود و از هویت/کلید ساخته نمی‌شود.
@@ -2930,6 +2946,7 @@
 - اصلاحیه 2027-01-01 (موج 1 movies و music و jokes و fortune و weather، فقط commit محلی و بدون push): sync ناقص خطای صریح با شمارش موفق و ردشده است و corpus ناقص جای corpus کامل نمی‌نشیند؛ base فقط https روی api.ganjoor.net است (http فقط loopback fixture) و redirect فقط هم‌میزبان و retry و throttle و concurrency سقف‌دار است.
 
 ### LAW-BASEPROG-FORTUNE-08 — تشخیص تغییر، کش و رویداد
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): fortune corpus loading is singleflight-bounded and its event uses the durable outbox; deletion-only sync still invalidates caches and relays its event. کلیدواژه موج 2: singleflight corpus فال outbox حذف تنها | wave2 fortune corpus singleflight outbox deletion
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس fortune و فال آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: تغییر فقط با ContentHash (SHA-256 عنوان+بیت‌ها به ترتیب) سنجیده می‌شود؛ فقط وقتی تغییری هست کش corpus (`fortune:corpus`، TTL ‏10 دقیقه) باطل و `events.fortune.updated` با نقشه کامل غزل‌های تغییریافته منتشر می‌شود؛ کش item ‏1 ساعت است و با تغییر corpus باطل نمی‌شود؛ حذف غزل از گنجور اعمال نمی‌شود.
@@ -3052,6 +3069,7 @@
 - کلیدواژه: افق پیش‌بینی، فیلد مجاز | forecast days, allow-list, fields
 
 ### LAW-BASEPROG-WEATHER-09 — کش fail-open با TTL ثابت
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): weather cache misses are singleflight-bounded per cache key and the cached reply still echoes the current caller coordinates. کلیدواژه موج 2: singleflight کش هواشناسی مختصات | wave2 weather cache singleflight coordinates echo
 - وضعیت: approved — تاریخ: 2026-12-31
 - دامنه: سرویس weather و داده آب‌وهوای آن. بیرون از این دامنه این قانون حاکم نیست و قانون بخش خودش را دارد.
 - قانون: geocode و location_id ‏24 ساعت، current ‏5 دقیقه، forecast و air-quality ‏15 دقیقه؛ کلید شامل مختصات گرد‌شده تا 4 رقم اعشار و واحدها و timezone و فیلدها و days است؛ Redis نباشد یا خطا بدهد پاسخ تازه از provider می‌آید.
@@ -3966,6 +3984,7 @@
 
 
 ### LAW-BASEPROG-ADMIN-20 — استقرار اتمیک و سلامت و backup و دانلود checksumدار | atomic deploy, health, backup and checksummed downloads
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): pinning is exact where the repo controls it (golang patch tag matching go.mod, exact service tags, sha256 checksums for build downloads); alpine, mongo, distroless and apk package pins and base-image digests stay explicit open owner/registry items and are never claimed pinned beyond the code. BACKUP_* settings are documented in both .env.example files and READMEs. کلیدواژه موج 2: پین دقیق digest backup env | wave2 exact pin digest backup env documented
 - وضعیت: approved — تاریخ: 2027-01-01؛ موج 1 پنل و استقرار و اسناد، نقص‌های F2-P1-01 و 02 و 03 و 04 و 05 و 19 و 20.
 - دامنه: compose و Dockerfile و اسکریپت استقرار و backup هر دو ماژول baseProg و baseprog-admin.
 - قانون (Rule): Deploy is atomic and honest. Required environment is a closed list per deployment; a missing, empty, sample, placeholder or weak required value, a non-TLS bus URL, a wrong identity bundle, or a removed shared token aborts before packing, transfer or build, and values are never printed. The .env.example of each module lists every environment name the code and compose actually read, with empty placeholders and explanations only, never a real or sample-usable secret. A release is extracted into a new versioned directory, checksummed (sha256 of the tarball verified on the server), and switched by an atomic symlink flip under a deploy lock; files deleted in the new release never survive, the temporary transfer path is unpredictable, remote paths are quoted and validated, and .env and secrets are never packed, extracted or overwritten while .env.example is shipped. Before switching, a bounded backup of the persistent volumes is taken; after switching, health is verified and a failed health check rolls back to the previous release and image automatically. Every compose service has a real healthcheck, depends_on uses health conditions where a dependency must be ready, restart policy is uniform (unless-stopped), containers run non-root where the image allows with cap_drop ALL, no-new-privileges, pids and memory and CPU limits and bounded rotating logs under LAW-BASEPROG-DISK-01, and only loopback host ports are published. Local and server compose are separate profiles: starting the server profile never starts local-only services (nats, elasticsearch) and an absent service is never referenced by a live URL. Every file downloaded during an image build is pinned by an exact version and verified by a fixed sha256 checksum in the Dockerfile; a checksum mismatch fails the build. Image tags are exact versions, never latest; digest pinning of base images is recorded as an open owner operation until registry access is approved and the digests are read from the registry, never guessed. The jokes corpus ships inside the app image at the default path. Persistent data (mongo, dragonfly, elasticsearch, nats jetstream, cdn) lives on named volumes with a documented backup and restore script pair; restore is tested with fake data locally and a real-server restore remains an owner operation. Backup size counts toward the 2 GB per-service disk cap and old backups are pruned to a bounded keep count.
@@ -3979,6 +3998,7 @@
 - اصلاحیه دور 2 موج 1 پنل (Rule): A failed pre-switch backup aborts the deploy before the current symlink flips and before build or start; backup failure is never swallowed, and a missing backup script is also an abort, not a skip. backup.sh is fail-closed on size before writing: it measures each existing volume and the backups already kept, and refuses before writing any archive that would push a service over the 2000000000 byte disk cap (volume plus kept backups plus the new archive estimate) or over the configured backup budget or free-disk floor; with mongo near the cap the backup is refused, never written past the cap. restore.sh requires the sha256 sidecar: an archive without its checksum sidecar is rejected before any volume is created or written, and a tampered archive stays rejected. The .env.example completeness scan covers every env-reading helper (os.Getenv, getenv, env.String/Int/Bool/Duration, envFloat, envNonNegInt and compose names), not only some of them. Image tags are pinned as exactly as the registry allows without guessing (patch-level golang/alpine/mongo/distroless tags and pinned apk package versions where the distro repo allows); base-image digest pinning stays an explicit open owner operation until digests are read from the registry with owner approval.
 
 ### LAW-BASEPROG-ADMIN-21 — اعتبارسنجی سرور پنل و خطای عمومی و روش صریح هر مسیر | panel server validation, generic errors and explicit methods
+- اصلاحیه موج 2 دادگاه 2027-01-01 (Rule): every 405 reply carries an Allow header, including login, session, logout and nil admin actions; event preview masks JSON string and string-array payloads as well as object keys and non-JSON; the env completeness scan also catches env helpers whose names contain digits. کلیدواژه موج 2: Allow همه 405 ماسک preview رشته env رقم | wave2 allow header every 405 string preview mask env digit helper
 - وضعیت: approved — تاریخ: 2027-01-01؛ موج 1 پنل و استقرار و اسناد، نقص‌های F2-P1-10 و 11 و 12 و 13 و 22 و 23.
 - دامنه: سرور HTTP پنل baseprog-admin و صفحه آن.
 - قانون (Rule): Every panel route has an explicit method set; a wrong method is 405. Every mutation is validated on the server before any bus call: closed plan and scope sets for customer keys, owner and symbol and agent shapes, body size caps, unknown JSON fields rejected, reason and explicit confirm for destructive and catalog writes, and a customer key is only ever server-generated and shown once, never typed, never listed in full, never logged. Internal bus errors never reach the browser raw: the operator gets a fixed generic message with a correlation id and the detail stays in the server log without secrets. The readonly role is rejected by the server for every mutation, config and event previews are masked and minimal, and finer operator roles beyond admin/readonly are an owner decision that is not guessed. The page has no external requests, no native prompt or confirm, password fields for every key input with autocomplete off, an in-page consequence confirmation naming the target and effect, labels on inputs, keyboard-focusable service cards, 44px touch targets, no horizontal table scroll on a 390px phone, and polling never closes an open editor or discards filter, draft or scroll. The HTTP server has header and body limits and timeouts with an SSE exception, listens on localhost by default, and sends a CSP with no external source and no unsafe-inline script.

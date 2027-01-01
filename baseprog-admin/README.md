@@ -126,3 +126,5 @@ management coverage is wave 2).
 Local compose: `docker compose up -d --build` (panel on
 127.0.0.1:8091). Server compose joins only the dedicated
 `baseprog_bus` network.
+
+Backup settings (`scripts/backup.sh`): `BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_VOLUMES`, `BACKUP_DISK_CAP_BYTES` (default 2000000000), `BACKUP_MAX_BYTES` and `BACKUP_MIN_FREE_BYTES` are documented in `.env.example`; a backup that would pass the per-service disk cap is refused before writing, and a failed backup aborts deploy before the switch.

@@ -1,15 +1,16 @@
 package dictionary
 
 import (
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 	"context"
 	"encoding/json"
 	"log"
 	"time"
 )
 
-// Publisher lets the agent (and request-time lookups, via Service) announce
 // updates on NATS. Nil disables events.
-type Publisher func(subject string, data []byte)
+type Publisher = svcx.Publisher
 
 // syncAgent keeps a small, explicitly configured set of "popular words" warm
 // in the store, per the plan's "sync only configured popular words
@@ -24,6 +25,7 @@ type syncAgent struct {
 	interval  time.Duration
 	timeout   time.Duration
 	publish   Publisher
+	box       *outbox.Box
 }
 
 func (a *syncAgent) Name() string            { return "dictionary-sync" }
@@ -39,6 +41,9 @@ func (a *syncAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := a.relayPending(ctx); err != nil {
+		return err
+	}
 
 	fetched := 0
 	changed := make(map[string]Entry)
@@ -83,10 +88,32 @@ func (a *syncAgent) Run(ctx context.Context) error {
 		}
 	}
 	log.Printf("dictionary: sync fetched %d entries across %d words (%d changed)", fetched, len(a.words), len(changed))
-	if a.publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish("events.dictionary.updated", data)
+	if len(changed) > 0 {
+		data, err := json.Marshal(changed)
+		if err != nil {
+			return err
 		}
+		return a.emit(ctx, "events.dictionary.updated", data)
+	}
+	return nil
+}
+
+// emit writes the change event to the durable outbox and relays it;
+// only an acked publish is marked sent (E2-P1-07). Without a box
+// (unit tests) it falls back to the direct error-returning publish.
+func (a *syncAgent) emit(ctx context.Context, subject string, payload []byte) error {
+	if a.box != nil {
+		return a.box.Enqueue(ctx, "dictionary", subject, payload)
+	}
+	if a.publish != nil {
+		return a.publish(subject, payload)
+	}
+	return nil
+}
+
+func (a *syncAgent) relayPending(ctx context.Context) error {
+	if a.box != nil {
+		return a.box.Relay(ctx)
 	}
 	return nil
 }

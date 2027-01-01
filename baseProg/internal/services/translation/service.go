@@ -1,6 +1,7 @@
 package translation
 
 import (
+	"baseprog/internal/platform/svcx"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,7 +24,7 @@ import (
 // registration uniformity with every other service in this repo — but per
 // the plan's privacy contract ("publish no text events by default") it is
 // never actually called: this service publishes nothing.
-type Publisher func(subject string, data []byte)
+type Publisher = svcx.Publisher
 
 // Config combines this service's own typed settings with the runtime
 // handles main.go builds once and injects (see currency's Config for

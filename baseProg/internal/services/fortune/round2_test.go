@@ -119,7 +119,7 @@ func TestRound2DeletionOnlyInvalidatesCachesAndPublishes(t *testing.T) {
 	fetcher := &fakeFetcher{items: map[string]Fortune{keep.ID: keep, gone.ID: gone}}
 	var published [][]byte
 	agent := &syncAgent{client: fetcher, store: store, cache: cache, timeout: time.Second,
-		publish: func(subject string, data []byte) { published = append(published, data) }}
+		publish: func(subject string, data []byte) error { published = append(published, data); return nil }}
 	if err := agent.Run(ctx); err != nil {
 		t.Fatal(err)
 	}

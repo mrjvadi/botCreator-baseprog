@@ -193,6 +193,28 @@
   .btn, .svc-tab, .nav-item, .logout-btn { min-height: 44px; }
   .field-label { display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin-bottom:6px; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  /* Motion-style transitions on the shared design tokens; reduced
+     motion above disables them (F2-P1-15). */
+  .svc-card, .btn, .nav-item, .svc-tab, .prov-chip { transition: transform .18s ease, background-color .18s ease, border-color .18s ease, opacity .18s ease; }
+  .svc-card:hover { transform: translateY(-2px); }
+  .page { animation: toast-in .22s ease; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .prov-chip button, .chip, .sym-row-remove { min-height: 44px; min-width: 44px; }
+  label { display: block; font-size: 12.5px; color: var(--ink-soft); margin-bottom: 6px; }
+  @media (max-width: 1024px) {
+    :root { --sidebar-w: 220px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  }
+  @media (max-width: 768px) {
+    .content { padding: 16px 12px 64px; }
+    .grid { grid-template-columns: 1fr; }
+    table { min-width: 0; }
+  }
+  @media (max-width: 480px) {
+    .topbar { padding: 10px 12px; }
+    .btn, .svc-tab, .nav-item { min-height: 44px; }
+    .agent-actions .btn { flex: 1 1 30%; }
+  }
   .btn:disabled { opacity: .5; cursor: default; transform: none; box-shadow: none; }
 
   h2.section-title { font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); margin: 0 0 14px; }
@@ -488,6 +510,7 @@
           <div class="sub" id="pageSub">وضعیتِ لحظه‌ایِ همه‌ی سرویس‌ها</div>
         </div>
       </div>
+      <button class="btn small" id="langToggle" type="button" aria-label="Language">EN</button>
       <button class="btn" id="topRefresh">
         <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6M19 16v-6h-6"/><path d="M16.5 7A7 7 0 0 0 4.3 4.3L1 10m18 0l-3.3 5.7A7 7 0 0 1 3.5 13"/></svg>
         تازه‌سازی
@@ -807,9 +830,11 @@
       if (editing) return;
       if (!$('symEditor').hidden) return;
     }
-    if (currentPage === 'dashboard') loadDashboard();
-    else if (currentPage === 'services') loadServiceDetail(force);
-    else if (currentPage === 'keys') loadKeys();
+    const scrollY = window.scrollY;
+    const done = () => requestAnimationFrame(() => window.scrollTo(0, scrollY));
+    if (currentPage === 'dashboard') loadDashboard().finally(done);
+    else if (currentPage === 'services') loadServiceDetail(force).finally(done);
+    else if (currentPage === 'keys') loadKeys().finally(done);
   }
 
   let pollTimer = null;
@@ -893,8 +918,9 @@
       if (!reason) return;
     }
     try {
-      await api('/api/' + action, { method: 'POST', body: JSON.stringify({ service, agent, reason, confirm: true }) });
-      showToast(`${actionVerbs[action]} منتشر شد → ${service}/${agent}`, 'success');
+      const ack = await api('/api/' + action, { method: 'POST', body: JSON.stringify({ service, agent, reason, confirm: true }) });
+      showToast(`${actionVerbs[action]} تایید شد → ${service}/${agent} (${ack.paused ? 'paused' : 'running'})`, 'success');
+      loadServiceDetail(true);
     } catch (e) {
       showToast(`خطا: ${e.message}`, 'error');
     }
@@ -958,8 +984,8 @@
   function sourceRowHTML(src) {
     src = src || {};
     return `<div class="sym-row">
-      <input class="sym-source-source" placeholder="source (tgju)" value="${escapeHtml(src.source || '')}">
-      <input class="sym-source-key" placeholder="key (مثلاً crypto-bitcoin)" value="${escapeHtml(src.key || '')}">
+      <input aria-label="source" class="sym-source-source" placeholder="source (tgju)" value="${escapeHtml(src.source || '')}">
+      <input aria-label="key" class="sym-source-key" placeholder="key (مثلاً crypto-bitcoin)" value="${escapeHtml(src.key || '')}">
       <input class="sym-source-currency w-sm" placeholder="currency" value="${escapeHtml(src.currency || '')}">
       <input class="sym-source-changeto w-sm" placeholder="change_to (اختیاری)" value="${escapeHtml(src.change_to || '')}">
       <button type="button" class="sym-row-remove">×</button>
@@ -968,8 +994,8 @@
   function aliasRowHTML(alias) {
     alias = alias || {};
     return `<div class="sym-row">
-      <input class="sym-alias-lang w-sm" placeholder="زبان (fa)" value="${escapeHtml(alias.language || '')}">
-      <input class="sym-alias-labels" placeholder="برچسب‌ها، با کاما جدا کنید" value="${escapeHtml((alias.labels || []).join(', '))}">
+      <input aria-label="language" class="sym-alias-lang w-sm" placeholder="زبان (fa)" value="${escapeHtml(alias.language || '')}">
+      <input aria-label="labels" class="sym-alias-labels" placeholder="برچسب‌ها، با کاما جدا کنید" value="${escapeHtml((alias.labels || []).join(', '))}">
       <button type="button" class="sym-row-remove">×</button>
     </div>`;
   }
@@ -1120,7 +1146,8 @@
   async function loadServiceDetail(force) {
     try {
       if (force || !lastStatus) await loadStatusAndHistory();
-      const all = lastStatus.all_services || [];
+      const regServices = ((lastStatus.registry && lastStatus.registry.services) || []).map(x => x.name);
+      const all = regServices.length ? [...new Set([...regServices, ...(lastStatus.all_services || [])])] : (lastStatus.all_services || []);
       renderTabs(all);
 
       const svc = lastStatus.services.find(s => s.service === selectedService);
@@ -1155,16 +1182,20 @@
         loadSymbolsTable();
       }
 
-      const agents = (lastStatus.triggerable_agents || []).filter(p => (p.Service || p.service) === selectedService).map(p => p.Agent || p.agent);
-      $('detailAgents').innerHTML = agents.length ? agents.map(a => `
+      const regAgents = ((lastStatus.registry && lastStatus.registry.agents) || [])
+        .filter(p => p.service === selectedService);
+      const agents = regAgents.length ? regAgents
+        : (lastStatus.triggerable_agents || []).filter(p => (p.Service || p.service) === selectedService)
+            .map(p => ({ agent: p.Agent || p.agent, paused: false }));
+      $('detailAgents').innerHTML = agents.length ? agents.map(entry => { const a = entry.agent; return `
         <div class="agent-row">
-          <span class="agent-name">${escapeHtml(a)}</span>
+          <span class="agent-name">${escapeHtml(a)} ${entry.paused ? '<span class="pill off">paused</span>' : '<span class="pill on">running</span>'}</span>
           <div class="agent-actions">
             <button class="btn small" data-control="trigger" data-service="${escapeHtml(selectedService)}" data-agent="${escapeHtml(a)}">اجرا</button>
             <button class="btn small" data-control="pause" data-service="${escapeHtml(selectedService)}" data-agent="${escapeHtml(a)}">توقف</button>
             <button class="btn small" data-control="resume" data-service="${escapeHtml(selectedService)}" data-agent="${escapeHtml(a)}">ازسرگیری</button>
           </div>
-        </div>`).join('') : `<div class="empty-note">این سرویس agentِ زمان‌بندی‌شده نداره.</div>`;
+        </div>`; }).join('') : `<div class="empty-note">این سرویس agentِ زمان‌بندی‌شده نداره.</div>`;
 
       if (!$('detailConfig').children.length) $('detailConfig').innerHTML = '<div class="skel skel-row"></div>';
       try {
@@ -1312,6 +1343,26 @@
     };
   }
 })();
+  // fa/en shell language switch (F2-P1-15): nav and page titles in
+  // both languages; service names and data stay as-is.
+  const i18n = {
+    fa: { dashboard: 'نمای‌کلی', services: 'سرویس‌ها', keys: 'کلیدهای API', events: 'رویدادها', dir: 'rtl', lang: 'fa', toggle: 'EN' },
+    en: { dashboard: 'Overview', services: 'Services', keys: 'API keys', events: 'Events', dir: 'ltr', lang: 'en', toggle: 'FA' },
+  };
+  let uiLang = 'fa';
+  const langBtn = document.getElementById('langToggle');
+  if (langBtn) langBtn.onclick = () => {
+    uiLang = uiLang === 'fa' ? 'en' : 'fa';
+    const t = i18n[uiLang];
+    document.documentElement.lang = t.lang;
+    document.documentElement.dir = t.dir;
+    langBtn.textContent = t.toggle;
+    document.querySelectorAll('.nav-item').forEach(el => {
+      const label = t[el.dataset.page];
+      if (label) el.childNodes.forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) n.textContent = ' ' + label + ' '; });
+    });
+    $('pageTitle').textContent = t[currentPage] || $('pageTitle').textContent;
+  };
 </script>
 </body>
 </html>

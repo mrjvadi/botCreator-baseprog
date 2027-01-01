@@ -183,6 +183,32 @@ func (f *catalogFetcher) FetchAll(ctx context.Context) (map[string]Article, erro
 		candidates = candidates[:maxCandidatesPerCycle]
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].PublishedAt.After(candidates[j].PublishedAt) })
+	// Deterministic dedupe (D2-P2-04): the same article URL from two
+	// feeds is processed once; the winner is fixed by feed/license
+	// order, never by goroutine completion order.
+	{
+		seen := make(map[string]bool, len(candidates))
+		deduped := candidates[:0]
+		sorted := append([]Candidate(nil), candidates...)
+		sort.SliceStable(sorted, func(i, j int) bool {
+			if sorted[i].URL != sorted[j].URL {
+				return sorted[i].URL < sorted[j].URL
+			}
+			if sorted[i].Feed != sorted[j].Feed {
+				return sorted[i].Feed < sorted[j].Feed
+			}
+			return sorted[i].LicenseMode < sorted[j].LicenseMode
+		})
+		for _, c := range sorted {
+			key := normalizeArticleURL(c.URL)
+			if key != "" && seen[key] {
+				continue
+			}
+			seen[key] = true
+			deduped = append(deduped, c)
+		}
+		candidates = deduped
+	}
 	out := make(map[string]Article, len(candidates))
 	concurrency := f.concurrency
 	if concurrency <= 0 {

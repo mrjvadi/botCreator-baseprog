@@ -115,6 +115,30 @@ func validProviderURL(raw string) string {
 // *.wiktionary.org, dictionaryapi: api.dictionaryapi.dev), http only
 // on loopback for a local fixture. An unknown https host disables
 // the provider, so words never go to an unknown destination.
+// validProviderBaseURLFor validates one provider against its own
+// known host only: mediawiki never accepts api.dictionaryapi.dev and
+// dictionaryapi never accepts *.wiktionary.org.
+func validProviderBaseURLFor(provider, raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if u.Scheme == "http" {
+		return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	}
+	if u.Scheme != "https" {
+		return false
+	}
+	switch provider {
+	case "mediawiki":
+		return strings.HasSuffix(host, ".wiktionary.org")
+	case "dictionaryapi":
+		return host == "api.dictionaryapi.dev"
+	}
+	return false
+}
+
 func validProviderBaseURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Hostname() == "" || u.User != nil {
@@ -144,6 +168,9 @@ func sanitizeEntry(e Entry) Entry {
 	e.Examples = sanitizeList(e.Examples, maxExamples)
 	e.Related = sanitizeList(e.Related, maxRelated)
 	e.SourceURL = validProviderURL(e.SourceURL)
+	// Attribution is re-sanitized on every read: a legacy document
+	// carrying a foreign URL in attribution never serves it raw.
+	e.Attribution = sanitizeAttribution(e.Attribution)
 	prons := make([]Pronunciation, 0, len(e.Pronunciations))
 	for _, pr := range e.Pronunciations {
 		text, audio := sanitizePlainText(pr.Text), validProviderURL(pr.Audio)
@@ -157,4 +184,18 @@ func sanitizeEntry(e Entry) Entry {
 	}
 	e.Pronunciations = prons
 	return e
+}
+
+// sanitizeAttribution keeps attribution as plain text and drops any
+// URL that is not https on a known dictionary host.
+func sanitizeAttribution(raw string) string {
+	clean := sanitizePlainText(raw)
+	fields := strings.Fields(clean)
+	for i, f := range fields {
+		trimmed := strings.Trim(f, "(),.;")
+		if strings.Contains(trimmed, "://") && validProviderURL(trimmed) == "" {
+			fields[i] = strings.Replace(f, trimmed, "", 1)
+		}
+	}
+	return strings.Join(strings.Fields(strings.Join(fields, " ")), " ")
 }

@@ -45,11 +45,12 @@ func TestAgentPublishesOnlyOnChangeAndInvalidatesCache(t *testing.T) {
 	f := fixtureFortune(1, "1", []string{"بیت اول"})
 	fetcher := &fakeFetcher{items: map[string]Fortune{f.ID: f}}
 	var published []byte
-	agent := &syncAgent{client: fetcher, store: store, cache: cache, timeout: time.Second, publish: func(subject string, data []byte) {
+	agent := &syncAgent{client: fetcher, store: store, cache: cache, timeout: time.Second, publish: func(subject string, data []byte) error {
 		if subject != "events.fortune.updated" {
 			t.Fatalf("unexpected publish subject %q", subject)
 		}
 		published = data
+		return nil
 	}}
 
 	if err := agent.Run(ctx); err != nil {

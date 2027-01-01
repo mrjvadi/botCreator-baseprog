@@ -48,13 +48,19 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			return
 		}
 		statuses := client.Probe(4 * time.Second)
-		writeJSON(w, map[string]any{
+		reg, regErr := client.Registry(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()))
+		out := map[string]any{
 			"checked_at":         time.Now().UTC(),
 			"services":           statuses,
 			"all_services":       AllServices,
 			"triggerable_agents": TriggerableAgents,
 			"provider_agents":    ProviderAgents,
-		})
+			"registry_available": regErr == nil,
+		}
+		if regErr == nil {
+			out["registry"] = reg
+		}
+		writeJSON(w, out)
 	})))
 
 	mux.Handle("/api/config", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +84,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 		if !methodOnly(w, r, http.MethodGet) {
 			return
 		}
-		writeJSON(w, map[string]any{"history": history.Snapshot(), "in_memory": true})
+		writeJSON(w, map[string]any{"history": history.Snapshot(), "in_memory": !history.Persisted(), "persisted": history.Persisted()})
 	})))
 
 	mux.Handle("/api/currency/symbols", auth.RequireSession(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +206,7 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 				return
 			}
 			if r.Method != http.MethodPost {
+				w.Header().Set("Allow", "POST")
 				writeJSONError(w, http.StatusMethodNotAllowed, "POST only for nil admin write actions")
 				return
 			}
@@ -252,11 +259,15 @@ func NewMux(client *Client, hub *Hub, history *History, auth *Auth) http.Handler
 			"action": action, "result": out})
 	})))
 
-	mux.Handle("/api/trigger", auth.RequireSession(agentControlHandler("triggered",
-		func(op, role, service, agent, _ string) error { return client.Trigger(op, role, service, agent) })))
-	mux.Handle("/api/pause", auth.RequireSession(agentControlHandler("paused", client.Pause)))
-	mux.Handle("/api/resume", auth.RequireSession(agentControlHandler("resumed",
-		func(op, role, service, agent, _ string) error { return client.Resume(op, role, service, agent) })))
+	mux.Handle("/api/trigger", auth.RequireSession(agentControlHandler(client, "triggered",
+		func(op, role, service, agent, _ string) (AgentAck, error) {
+			return client.Trigger(op, role, service, agent)
+		})))
+	mux.Handle("/api/pause", auth.RequireSession(agentControlHandler(client, "paused", client.Pause)))
+	mux.Handle("/api/resume", auth.RequireSession(agentControlHandler(client, "resumed",
+		func(op, role, service, agent, _ string) (AgentAck, error) {
+			return client.Resume(op, role, service, agent)
+		})))
 
 	keysHandler := func(action string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -454,7 +465,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 // fire-and-forget-publish shape behind /api/trigger, /api/pause, and
 // /api/resume — they differ only in which Client method they call and
 // what past-tense verb they report back.
-func agentControlHandler(verb string, apply func(operator, role, service, agent, reason string) error) http.Handler {
+func agentControlHandler(client *Client, verb string, apply func(operator, role, service, agent, reason string) (AgentAck, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -467,7 +478,7 @@ func agentControlHandler(verb string, apply func(operator, role, service, agent,
 			Reason  string `json:"reason"`
 			Confirm bool   `json:"confirm"`
 		}
-		if err := decodeStrict(w, r, 1<<16, &body); err != nil || !validAgentPair(body.Service, body.Agent) {
+		if err := decodeStrict(w, r, 1<<16, &body); err != nil || !client.ValidAgentPair(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent) {
 			writeJSONError(w, http.StatusBadRequest, "unknown service/agent pair")
 			return
 		}
@@ -475,16 +486,14 @@ func agentControlHandler(verb string, apply func(operator, role, service, agent,
 			writeJSONError(w, http.StatusBadRequest, "pause reason and explicit confirm are required")
 			return
 		}
-		if err := apply(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent, body.Reason); err != nil {
+		ack, err := apply(operatorFromContext(r.Context()), operatorRoleFromContext(r.Context()), body.Service, body.Agent, body.Reason)
+		if err != nil {
 			writeBusError(w, err)
 			return
 		}
-		// These subjects are fire-and-forget pub/sub (see status.go) —
-		// there's no reply to wait for, and no way to know here whether
-		// any process is actually listening (e.g. no ROLE=worker/all
-		// process is up). The dashboard's own event feed and next status
-		// poll are how an operator confirms it landed.
-		writeJSON(w, map[string]any{verb: true, "service": body.Service, "agent": body.Agent})
+		// Real ack from the server with the resulting paused state
+		// (F2-P1-09), not fire-and-forget.
+		writeJSON(w, map[string]any{verb: true, "service": body.Service, "agent": body.Agent, "paused": ack.Paused, "ack": ack.OK})
 	})
 }
 

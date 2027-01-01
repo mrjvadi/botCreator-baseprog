@@ -6,12 +6,18 @@ import (
 )
 
 func TestLoadTehranLocationFallback(t *testing.T) {
-	loc := loadTehranLocation("Not/AZone")
-	if loc == nil {
-		t.Fatalf("expected a non-nil fallback location")
+	// Wave 2 law: an invalid timezone is loud degraded, never a
+	// silent Tehran fallback.
+	loc, valid := loadTimezone("Not/AZone")
+	if valid || loc != time.UTC {
+		t.Fatalf("invalid timezone must be invalid UTC, got %v valid=%v", loc, valid)
 	}
-	if _, offset := time.Date(2026, 8, 25, 12, 0, 0, 0, loc).Zone(); offset != 3*3600+30*60 {
-		t.Fatalf("expected fallback offset +03:30, got %d seconds", offset)
+	tehran, valid := loadTimezone("Asia/Tehran")
+	if !valid {
+		t.Fatalf("Asia/Tehran must be valid (tzdata or fixed +03:30)")
+	}
+	if _, offset := time.Date(2026, 8, 25, 12, 0, 0, 0, tehran).Zone(); offset != 3*3600+30*60 {
+		t.Fatalf("expected Tehran offset +03:30, got %d seconds", offset)
 	}
 }
 
@@ -34,7 +40,7 @@ func TestTehranDateRollover(t *testing.T) {
 }
 
 func TestTehranDateFixedZoneFallback(t *testing.T) {
-	loc := loadTehranLocation("Not/AZone")
+	loc := loadTehranLocation("Asia/Tehran")
 	before := time.Date(2026, 8, 25, 20, 29, 0, 0, time.UTC)
 	after := time.Date(2026, 8, 25, 20, 30, 0, 0, time.UTC)
 	if got := tehranDate(before, loc); got != "2026-08-25" {

@@ -17,7 +17,7 @@ func TestAgentEventExcludesFullContent(t *testing.T) {
 	large := strings.Repeat("x", 1<<20)
 	var subject string
 	var payload []byte
-	agent := &fetchAgent{client: staticFetcher{"large": {ID: "large", Title: "Large", ContentText: large, ContentHTML: "<p>" + large + "</p>", ExtractionStatus: ExtractionExtracted}}, store: store, timeout: time.Second, publish: func(s string, b []byte) { subject, payload = s, append([]byte(nil), b...) }}
+	agent := &fetchAgent{client: staticFetcher{"large": {ID: "large", Title: "Large", ContentText: large, ContentHTML: "<p>" + large + "</p>", ExtractionStatus: ExtractionExtracted}}, store: store, timeout: time.Second, publish: func(s string, b []byte) error { subject, payload = s, append([]byte(nil), b...); return nil }}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}

@@ -272,6 +272,7 @@ func (a *Auth) recordSuccess(addr string) {
 // keeps in memory only. Failed attempts are locked out per address.
 func (a *Auth) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
 		writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 		return
 	}
@@ -361,6 +362,7 @@ func (a *Auth) sessionFromRequest(r *http.Request) (*session, string, bool) {
 // so a page reload can restore the UI without the raw operator key.
 func (a *Auth) SessionHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
 		writeJSONError(w, http.StatusMethodNotAllowed, "GET only")
 		return
 	}
@@ -381,6 +383,7 @@ func (a *Auth) SessionHandler(w http.ResponseWriter, r *http.Request) {
 // It is a mutation, so it goes through RequireSession's CSRF check.
 func (a *Auth) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
 		writeJSONError(w, http.StatusMethodNotAllowed, "POST only")
 		return
 	}

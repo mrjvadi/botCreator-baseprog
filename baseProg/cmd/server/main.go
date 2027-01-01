@@ -222,28 +222,28 @@ func main() {
 		reg.Register(chartOnlyService{chart: chartSvc})
 	}
 	registerIf(reg, cfg.Services.News.Enabled, "news", func() core.Service {
-		return news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")})
+		return news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("news")})
 	})
 	registerIf(reg, cfg.Services.Movies.Enabled, "movies", func() core.Service {
-		return movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")})
+		return movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("movies")})
 	})
 	registerIf(reg, cfg.Services.Music.Enabled, "music", func() core.Service {
-		return music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")})
+		return music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("music")})
 	})
 	registerIf(reg, cfg.Services.Jokes.Enabled, "jokes", func() core.Service {
-		return jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publishFor("jokes")})
+		return jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: bus.publishForErr("jokes")})
 	})
 	registerIf(reg, cfg.Services.Fortune.Enabled, "fortune", func() core.Service {
-		return fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("fortune")})
+		return fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("fortune")})
 	})
 	registerIf(reg, cfg.Services.Weather.Enabled, "weather", func() core.Service {
-		return weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publishFor("weather")})
+		return weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: bus.publishForErr("weather")})
 	})
 	registerIf(reg, cfg.Services.Dictionary.Enabled, "dictionary", func() core.Service {
-		return dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")})
+		return dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("dictionary")})
 	})
 	registerIf(reg, cfg.Services.Translation.Enabled, "translation", func() core.Service {
-		return translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")})
+		return translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: bus.publishForErr("translation")})
 	})
 	registerIf(reg, cfg.Services.Telegram.Enabled, "telegram", func() core.Service {
 		return telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")})
@@ -277,9 +277,10 @@ func main() {
 	// provider-enabled concept to keep in sync with this.
 	keysStore := apikeys.NewStore(redisClient, staticAPIKeys())
 	if bus != nil && runAgents {
-		subscribeAdminControl(bus, keysStore, "admin.trigger", sched.Trigger)
-		subscribeAdminControl(bus, keysStore, "admin.pause", sched.Pause)
-		subscribeAdminControl(bus, keysStore, "admin.resume", sched.Resume)
+		subscribeAdminControl(bus, keysStore, sched, "admin.trigger", sched.Trigger)
+		subscribeAdminControl(bus, keysStore, sched, "admin.pause", sched.Pause)
+		subscribeAdminControl(bus, keysStore, sched, "admin.resume", sched.Resume)
+		subscribeAdminRegistry(bus, reg, sched)
 	}
 
 	// admin.keys.* let the admin panel manage the customer gateway's API
@@ -707,15 +708,45 @@ func runAuditedOpReason(store auditor, operator, action, target, reason string, 
 	return v, err
 }
 
-func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string, apply func(service, agent string) bool) {
+// subscribeAdminRegistry serves the live service/endpoint/agent
+// registry with paused state to the panel (F2-P1-07): the panel list
+// comes from here, not a hard-coded page list.
+func subscribeAdminRegistry(bus *busWiring, reg *core.Registry, sched *core.Scheduler) {
+	if _, err := bus.conns[busid.Platform].Subscribe("admin.registry", func(m *nats.Msg) {
+		if _, ok := adminAuthorized(bus, m, false); !ok {
+			respondSigned(bus, m, []byte(`{"error":"unauthorized admin caller"}`))
+			return
+		}
+		type svcInfo struct {
+			Name      string   `json:"name"`
+			Endpoints []string `json:"endpoints"`
+		}
+		services := []svcInfo{}
+		for _, svc := range reg.Services() {
+			eps := []string{}
+			for _, ep := range svc.Endpoints() {
+				eps = append(eps, ep.Name)
+			}
+			services = append(services, svcInfo{Name: svc.Name(), Endpoints: eps})
+		}
+		data, _ := json.Marshal(map[string]any{"services": services, "agents": sched.Snapshot()})
+		respondSigned(bus, m, data)
+	}); err != nil {
+		log.Printf("admin.registry: subscribe failed: %v", err)
+	}
+}
+
+func subscribeAdminControl(bus *busWiring, store *apikeys.Store, sched *core.Scheduler, subject string, apply func(service, agent string) bool) {
 	if _, err := bus.conns[busid.Platform].Subscribe(subject, func(m *nats.Msg) {
 		op, ok := adminAuthorized(bus, m, true)
 		if !ok {
 			log.Printf("%s: rejected unauthorized admin caller", subject)
+			respondSigned(bus, m, []byte(`{"ok":false,"error":"unauthorized"}`))
 			return
 		}
 		if len(m.Data) > adminMaxPayloadBytes {
 			log.Printf("%s: payload too large rejected", subject)
+			respondSigned(bus, m, []byte(`{"ok":false,"error":"payload too large"}`))
 			return
 		}
 		var req struct {
@@ -726,15 +757,18 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 		}
 		if err := json.Unmarshal(m.Data, &req); err != nil {
 			log.Printf("%s: bad payload: %v", subject, err)
+			respondSigned(bus, m, []byte(`{"ok":false,"error":"bad payload"}`))
 			return
 		}
 		target := req.Service + "/" + req.Agent
 		if !busid.KnownAgent(req.Service, req.Agent) {
 			log.Printf("%s: unknown agent %s rejected", subject, target)
+			respondSigned(bus, m, []byte(`{"ok":false,"error":"unknown agent"}`))
 			return
 		}
-		if subject == "admin.pause" && req.Reason != "" && strings.TrimSpace(req.Reason) == "" {
-			log.Printf("%s: whitespace-only pause reason rejected", subject)
+		if subject == "admin.pause" && (strings.TrimSpace(req.Reason) == "" || !req.Confirm) {
+			log.Printf("%s: pause without reason/confirm rejected", subject)
+			respondSigned(bus, m, []byte(`{"ok":false,"error":"pause reason and confirm required"}`))
 			return
 		}
 		_, err := runAuditedOpReason(store, op, subject, target, req.Reason, func() (any, string, error) {
@@ -746,7 +780,12 @@ func subscribeAdminControl(bus *busWiring, store *apikeys.Store, subject string,
 		})
 		if err != nil {
 			log.Printf("%s: not applied or audit failed: %v", subject, err)
+			respondSigned(bus, m, []byte(`{"ok":false,"error":"not applied"}`))
+			return
 		}
+		paused, _ := sched.Paused(req.Service, req.Agent)
+		ack, _ := json.Marshal(map[string]any{"ok": true, "service": req.Service, "agent": req.Agent, "paused": paused})
+		respondSigned(bus, m, ack)
 	}); err != nil {
 		log.Printf("%s: subscribe failed: %v", subject, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"sync"
 	"time"
 
 	"baseprog/internal/platform/diskcap"
@@ -17,6 +18,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
+
+// mediaMu serializes image Save against retention deletion in this
+// process so the winner is deterministic (D2-P2-04); retention also
+// rechecks uploadDate before deleting for other processes.
+var mediaMu sync.Mutex
 
 type mediaStore struct {
 	http   *safeHTTPClient
@@ -39,6 +45,8 @@ func newMediaStore(db *mongo.Database, client *safeHTTPClient, opts mediaOptions
 // Save downloads an image, shrinks it and stores it in GridFS keyed by the
 // SHA-256 of the downloaded bytes, so the same picture is stored once.
 func (s *mediaStore) Save(ctx context.Context, rawURL string) (MediaRef, error) {
+	mediaMu.Lock()
+	defer mediaMu.Unlock()
 	resp, err := s.http.Get(ctx, rawURL, maxImageBytes)
 	if err != nil {
 		return MediaRef{}, err

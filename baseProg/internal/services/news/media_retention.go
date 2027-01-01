@@ -96,6 +96,24 @@ func (r *mediaRetention) expired(ctx context.Context, cutoff time.Time) ([]expir
 }
 
 func (r *mediaRetention) removeBatch(ctx context.Context, batch []expiredFile, stats *retentionStats) error {
+	mediaMu.Lock()
+	defer mediaMu.Unlock()
+	// Recheck expiry under the lock: an image re-saved (touched)
+	// after listing is no longer expired and must survive.
+	cutoff := r.now().UTC().Add(-time.Duration(r.days) * hoursPerDay)
+	live := batch[:0]
+	for _, f := range batch {
+		var doc struct {
+			UploadDate time.Time `bson:"uploadDate"`
+		}
+		if err := r.files.FindOne(ctx, bson.M{"_id": f.ID}).Decode(&doc); err != nil {
+			continue
+		}
+		if doc.UploadDate.Before(cutoff) {
+			live = append(live, f)
+		}
+	}
+	batch = live
 	ids := make([]string, len(batch))
 	for i, f := range batch {
 		ids[i] = f.ID

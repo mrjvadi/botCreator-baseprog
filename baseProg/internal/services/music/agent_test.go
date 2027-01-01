@@ -25,7 +25,7 @@ func TestAgentFirstRunBoundsWindowToOverlap(t *testing.T) {
 	release := Release{ID: "11111111-1111-1111-1111-111111111111", Title: "Fixture", Source: "musicbrainz"}
 	provider := &fakeProvider{batch: Batch{Releases: map[string]Release{release.ID: release}, Recordings: map[string]Recording{}, Artists: map[string]Artist{}}}
 	var payload []byte
-	agent := &musicAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) { payload = append([]byte(nil), b...) }}
+	agent := &musicAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) error { payload = append([]byte(nil), b...); return nil }}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestAgentRestartResumesFromPersistedCursorAndIsIdempotent(t *testing.T) {
 	// process restart) sharing the same persisted store must resume from the
 	// cursor rather than re-walking history from "no cursor".
 	var payload []byte
-	restarted := &musicAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) { payload = append([]byte(nil), b...) }}
+	restarted := &musicAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) error { payload = append([]byte(nil), b...); return nil }}
 	if err := restarted.Run(context.Background()); err != nil {
 		t.Fatalf("restart Run: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAgentOnlyPublishesChangedReleases(t *testing.T) {
 		Artists:    map[string]Artist{},
 	}}
 	var payload []byte
-	agent := &musicAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) { payload = append([]byte(nil), b...) }}
+	agent := &musicAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) error { payload = append([]byte(nil), b...); return nil }}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}

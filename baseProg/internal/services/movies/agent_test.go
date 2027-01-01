@@ -31,7 +31,7 @@ func TestAgentPersistsCursorUsesOverlapAndBoundsEvent(t *testing.T) {
 	movie := Movie{ID: 7, Title: "Fixture", Overview: large, CreditsJSON: large, Source: "tmdb"}
 	provider := &fakeProvider{snapshot: map[int64]Movie{7: movie}, changed: map[int64]Movie{7: movie}}
 	var payload []byte
-	agent := &tmdbAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) { payload = append([]byte(nil), b...) }}
+	agent := &tmdbAgent{provider: provider, store: store, timeout: time.Second, overlap: 48 * time.Hour, now: func() time.Time { return now }, publish: func(_ string, b []byte) error { payload = append([]byte(nil), b...); return nil }}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}

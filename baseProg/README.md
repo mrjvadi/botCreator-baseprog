@@ -1033,3 +1033,5 @@ internal/services/telegram/        نوتیفایر تلگرام — چند نم
 internal/services/cdn/             هاب کش فایل/CDN — آپلود مستقیم + کش pull-through برای URLهای خارجی
 internal/services/chart/           تولید تصویر نمودار قیمت — resvg + کش 15ثانیه + گرم‌نگه‌داشتنِ پرطرفدارها، آپلود روی cdn و حذف فایل جایگزین‌شده
 ```
+
+Backup settings (`scripts/backup.sh`): `BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_VOLUMES`, `BACKUP_DISK_CAP_BYTES` (default 2000000000), `BACKUP_MAX_BYTES` and `BACKUP_MIN_FREE_BYTES` are documented in `.env.example`; a backup that would pass the per-service disk cap is refused before writing, and a failed backup aborts deploy before the switch.

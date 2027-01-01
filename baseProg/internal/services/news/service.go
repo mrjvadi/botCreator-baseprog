@@ -18,46 +18,17 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 )
 
 // flexInt decodes a JSON number or a numeric string as an int — HTTP GET
 // requests fold query params into the request body as strings (see
 // httpapi.buildRequest), while NATS/direct JSON callers naturally send a
 // real number; this accepts either so "?limit=3" and {"limit":3} both work.
-type flexInt int
+type flexInt = svcx.FlexInt
 
-func (n *flexInt) UnmarshalJSON(b []byte) error {
-	s := string(b)
-	if len(s) >= 2 && s[0] == '"' {
-		unq, err := strconv.Unquote(s)
-		if err != nil {
-			return fmt.Errorf("flexInt: %q is not a number", s)
-		}
-		s = unq
-	}
-	if s == "" {
-		*n = 0
-		return nil
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
-		return fmt.Errorf("flexInt: %q is not a number: %w", s, err)
-	}
-	*n = flexInt(v)
-	return nil
-}
-
-type flexBool bool
-
-func (b *flexBool) UnmarshalJSON(data []byte) error {
-	s := strings.Trim(string(data), `"`)
-	v, err := strconv.ParseBool(s)
-	if err != nil {
-		return fmt.Errorf("flexBool: %q is not a boolean: %w", s, err)
-	}
-	*b = flexBool(v)
-	return nil
-}
+type flexBool = svcx.FlexBool
 
 // Config combines this service's own typed settings with the runtime
 // handles main.go builds once and injects (see currency's Config for
@@ -75,22 +46,27 @@ type Config struct {
 const cacheTTL = 10 * time.Second
 
 type Service struct {
-	store *Store
-	agent *fetchAgent
-	cache *redis.Client // nil disables caching — see newCacheClient
+	degraded bool
+	store    *Store
+	agent    *fetchAgent
+	cache    *redis.Client // nil disables caching — see newCacheClient
 	// retention is nil when image expiry is disabled (NEWS_MEDIA_RETENTION_DAYS=0).
 	retention *mediaRetentionAgent
 }
 
 func New(cfg Config) *Service {
+	// No log.Fatalf (D2-P2-15): missing Mongo degrades this service
+	// loudly; the rest of the process stays alive.
 	if cfg.Mongo == nil {
-		log.Fatalf("news: mongo unavailable — the store depends on it, cannot start")
+		log.Printf("news: DEGRADED mongo unavailable; endpoints unavailable, agent cycle will fail")
+		return &Service{cache: cfg.Redis, degraded: true}
 	}
 	ctx := context.Background()
 	coll := cfg.Mongo.Collection("articles")
 	store, err := NewStore(ctx, coll)
 	if err != nil {
-		log.Fatalf("news: store init: %v", err)
+		log.Printf("news: DEGRADED store init failed: %v", err)
+		return &Service{cache: cfg.Redis, degraded: true}
 	}
 
 	safeClient := newSafeHTTPClient(safeHTTPConfig{Timeout: cfg.Timeout, UserAgent: cfg.UserAgent})
@@ -98,7 +74,7 @@ func New(cfg Config) *Service {
 
 	svc := &Service{
 		store: store,
-		agent: &fetchAgent{client: fetcher, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, publish: cfg.Publish},
+		agent: &fetchAgent{client: fetcher, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, publish: cfg.Publish, box: outbox.New(cfg.Mongo, "news", cfg.Publish)},
 		cache: cfg.Redis,
 	}
 	// Article retention always runs (bounded storage, NEWS-15);
@@ -121,7 +97,7 @@ func buildFetcher(cfg Config, safeClient *safeHTTPClient) (articleFetcher, *medi
 		}
 		return &hnClient{baseURL: cfg.HackerNewsURL, http: safeClient, limit: limit}, nil
 	}
-	names := providerSet(strings.Join(cfg.Providers, ","))
+	names := svcx.ProviderSet(strings.Join(cfg.Providers, ","))
 	if len(names) == 1 && names["hackernews"] {
 		return hn()
 	}
@@ -168,27 +144,31 @@ func buildProviders(cfg Config, safeClient *safeHTTPClient, feeds []FeedConfig, 
 	return providers
 }
 
-func providerSet(raw string) map[string]bool {
-	out := make(map[string]bool)
-	for _, name := range strings.Split(raw, ",") {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
-			out[name] = true
-		}
-	}
-	return out
-}
-
 func (s *Service) Name() string    { return "news" }
 func (s *Service) Version() string { return "v1" }
 
 func (s *Service) Agents() []core.Agent {
+	if s.agent == nil {
+		return nil
+	}
 	if s.retention == nil {
 		return []core.Agent{s.agent}
 	}
 	return []core.Agent{s.agent, s.retention}
 }
 
+func (s *Service) unavailable(_ context.Context, _ []byte) ([]byte, error) {
+	return nil, fmt.Errorf("news: store unavailable (degraded)")
+}
+
 func (s *Service) Endpoints() []core.Endpoint {
+	if s.degraded || s.store == nil {
+		return []core.Endpoint{
+			{Name: "latest", Handler: s.unavailable},
+			{Name: "item", Handler: s.unavailable},
+			{Name: "search", Handler: s.unavailable},
+		}
+	}
 	return []core.Endpoint{
 		{Name: "latest", Handler: s.latest},
 		{Name: "item", Handler: s.item},

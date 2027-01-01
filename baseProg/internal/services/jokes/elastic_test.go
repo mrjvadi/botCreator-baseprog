@@ -443,23 +443,32 @@ func TestStoreSearchReturnsErrorOnElasticsearchFailureResponse(t *testing.T) {
 // store_test.go's testMongoClient / news's store_test.go.
 func testElasticsearchClient(t *testing.T) *elasticsearch.Client {
 	t.Helper()
+	// CI gate (E2-P2-07): with REQUIRE_ELASTICSEARCH=1 a skip is a
+	// failure, never green.
+	require := os.Getenv("REQUIRE_ELASTICSEARCH") == "1"
+	skipf := func(format string, args ...any) {
+		if require {
+			t.Fatalf("REQUIRE_ELASTICSEARCH=1 but "+format, args...)
+		}
+		t.Skipf(format, args...)
+	}
 	url := os.Getenv("ELASTICSEARCH_TEST_URL")
 	if url == "" {
 		url = "http://127.0.0.1:9250"
 	}
 	client, err := elasticsearch.NewClient(elasticsearch.Config{Addresses: []string{url}})
 	if err != nil {
-		t.Skipf("elasticsearch client: %v", err)
+		skipf("elasticsearch client: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	res, err := client.Info(client.Info.WithContext(ctx))
 	if err != nil {
-		t.Skipf("elasticsearch not reachable at %q (start this repo's docker-compose, or set ELASTICSEARCH_TEST_URL): %v", url, err)
+		skipf("elasticsearch not reachable at %q (start this repo's docker-compose, or set ELASTICSEARCH_TEST_URL): %v", url, err)
 	}
 	defer res.Body.Close()
 	if res.IsError() {
-		t.Skipf("elasticsearch not reachable at %q: unexpected status %d", url, res.StatusCode)
+		skipf("elasticsearch not reachable at %q: unexpected status %d", url, res.StatusCode)
 	}
 
 	// A shared dev Elasticsearch can be in a state where cluster health
@@ -476,7 +485,7 @@ func testElasticsearchClient(t *testing.T) *elasticsearch.Client {
 			Status string `json:"status"`
 		}
 		if json.NewDecoder(healthRes.Body).Decode(&health) == nil && health.Status == "red" {
-			t.Skipf("elasticsearch cluster health is red at %q (e.g. disk watermark exhausted) — skipping rather than hanging on an unassigned shard", url)
+			skipf("elasticsearch cluster health is red at %q (e.g. disk watermark exhausted)", url)
 		}
 	}
 	return client

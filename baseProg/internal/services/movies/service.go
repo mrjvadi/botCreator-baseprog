@@ -17,7 +17,9 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/outbox"
 	"baseprog/internal/platform/providerhttp"
+	"baseprog/internal/platform/svcx"
 )
 
 type Config struct {
@@ -34,25 +36,7 @@ type Service struct {
 
 const cacheTTL = 10 * time.Second
 
-type flexInt int
-
-func (n *flexInt) UnmarshalJSON(b []byte) error {
-	if string(b) == "null" {
-		*n = 0
-		return nil
-	}
-	s := strings.Trim(string(b), `"`)
-	if s == "" {
-		*n = 0
-		return nil
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
-		return err
-	}
-	*n = flexInt(v)
-	return nil
-}
+type flexInt = svcx.FlexInt
 
 type flexInt64 int64
 
@@ -93,7 +77,7 @@ func New(cfg Config) *Service {
 		return service
 	}
 	provider := &tmdbClient{baseURL: cfg.TMDB.BaseURL, token: token, region: cfg.Region, language: cfg.Language, http: providerhttp.Client(&http.Client{Timeout: cfg.Timeout}), pageLimit: cfg.PageLimit, retryBase: cfg.Retry.BaseDelay}
-	service.agent = &tmdbAgent{provider: provider, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, overlap: cfg.ChangeOverlap, publish: cfg.Publish}
+	service.agent = &tmdbAgent{provider: provider, store: store, interval: cfg.FetchInterval, timeout: cfg.CycleTimeout, overlap: cfg.ChangeOverlap, publish: cfg.Publish, box: outbox.New(cfg.Mongo, "movies", cfg.Publish)}
 	return service
 }
 

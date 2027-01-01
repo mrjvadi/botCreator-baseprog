@@ -117,6 +117,47 @@ func (s *Scheduler) setPaused(serviceName, agentName string, paused bool) bool {
 	return true
 }
 
+// AgentState is one scheduled agent's live state for the panel
+// registry (F2-P1-07/F2-P1-09).
+type AgentState struct {
+	Service string `json:"service"`
+	Agent   string `json:"agent"`
+	Paused  bool   `json:"paused"`
+}
+
+// Snapshot lists every scheduled agent with its paused state, sorted
+// by service/agent for a stable panel list.
+func (s *Scheduler) Snapshot() []AgentState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]AgentState, 0, len(s.triggers))
+	for key := range s.triggers {
+		for i := 0; i < len(key); i++ {
+			if key[i] == '/' {
+				out = append(out, AgentState{Service: key[:i], Agent: key[i+1:], Paused: s.paused[key]})
+				break
+			}
+		}
+	}
+	for i := 0; i < len(out); i++ {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].Service < out[i].Service || (out[j].Service == out[i].Service && out[j].Agent < out[i].Agent) {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out
+}
+
+// Paused reports (paused, scheduled) for one agent.
+func (s *Scheduler) Paused(serviceName, agentName string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := triggerKey(serviceName, agentName)
+	_, ok := s.triggers[key]
+	return s.paused[key], ok
+}
+
 func (s *Scheduler) isPaused(serviceName, agentName string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

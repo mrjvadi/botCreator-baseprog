@@ -15,7 +15,9 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/outbox"
 	"baseprog/internal/platform/providerhttp"
+	"baseprog/internal/platform/svcx"
 )
 
 // Config combines this service's own typed settings with the runtime
@@ -51,12 +53,15 @@ type Service struct {
 	now       func() time.Time
 	mu        sync.Mutex
 	dailySnap map[string][]Fortune
+	tzInvalid bool
+	flight    svcx.Flight
 }
 
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
 		log.Printf("fortune: mongo unavailable; endpoints return unavailable and sync is disabled")
-		return &Service{loc: loadTehranLocation(cfg.Timezone), now: time.Now}
+		loc, valid := loadTimezone(cfg.Timezone)
+		return &Service{loc: loc, tzInvalid: !valid, now: time.Now}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -64,10 +69,11 @@ func New(cfg Config) *Service {
 	store, err := NewStore(ctx, coll)
 	if err != nil {
 		log.Printf("fortune: store init failed (%v); endpoints return unavailable and sync is disabled", err)
-		return &Service{loc: loadTehranLocation(cfg.Timezone), now: time.Now}
+		loc, valid := loadTimezone(cfg.Timezone)
+		return &Service{loc: loc, tzInvalid: !valid, now: time.Now}
 	}
 
-	loc := loadTehranLocation(cfg.Timezone)
+	loc, tzOK := loadTimezone(cfg.Timezone)
 
 	client := &ganjoorClient{
 		baseURL:     cfg.SourceURL,
@@ -78,15 +84,15 @@ func New(cfg Config) *Service {
 	return &Service{
 		store: store,
 		cache: cfg.Redis,
-		loc:   loc,
-		now:   time.Now,
+		loc:   loc, tzInvalid: !tzOK,
+		now: time.Now,
 		agent: &syncAgent{
 			client:   client,
 			store:    store,
 			cache:    cfg.Redis,
 			interval: cfg.SyncInterval,
 			timeout:  cfg.SyncTimeout,
-			publish:  cfg.Publish,
+			publish:  cfg.Publish, box: outbox.New(cfg.Mongo, "fortune", cfg.Publish),
 		},
 	}
 }
@@ -140,10 +146,13 @@ func (s *Service) corpus(ctx context.Context) ([]Fortune, error) {
 	if s.cache != nil {
 		version, _ = s.cache.Get(ctx, corpusVersionKey).Result()
 	}
-	items, err := s.store.All(ctx)
+	loaded, err := s.flight.Do(ctx, "corpus", func() (any, error) {
+		return s.store.All(ctx)
+	})
 	if err != nil {
 		return nil, err
 	}
+	items := loaded.([]Fortune)
 	if s.cache != nil && len(items) > 0 {
 		// Do not re-prime a stale corpus over the agent's invalidation:
 		// only cache if the version did not change while reading.
@@ -193,6 +202,9 @@ type dailyRequest struct {
 // absent/empty seed is valid: it yields the day's shared "public"
 // fortune rather than a per-anonymous-client one.
 func (s *Service) daily(ctx context.Context, req []byte) ([]byte, error) {
+	if s.tzInvalid {
+		return nil, fmt.Errorf("fortune: daily unavailable: invalid configured timezone")
+	}
 	if s.store == nil {
 		return nil, fmt.Errorf("fortune store unavailable")
 	}

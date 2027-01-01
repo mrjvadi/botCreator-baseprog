@@ -178,7 +178,7 @@ func TestNoLeakageOnCancellationAndBadInput(t *testing.T) {
 // at all. A Publisher that fails the test if invoked backs that up.
 func TestConfigNeverPublishesEvents(t *testing.T) {
 	called := false
-	publish := Publisher(func(subject string, data []byte) { called = true })
+	publish := Publisher(func(subject string, data []byte) error { called = true; return nil })
 	svc := New(Config{Publish: publish})
 
 	reqBody, _ := json.Marshal(TranslateRequest{Text: sensitiveText, Target: "fa"})

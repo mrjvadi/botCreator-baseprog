@@ -1,6 +1,8 @@
 package jokes
 
 import (
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,8 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Publisher lets the agent announce updates (e.g. on NATS). Nil disables events.
-type Publisher func(subject string, data []byte)
+type Publisher = svcx.Publisher
 
 // jokeFetcher is one joke source: the local corpus, JokeAPI, or
 // icanhazdadjoke. Every adapter returns its jokes keyed by contentID so
@@ -40,6 +41,7 @@ type syncAgent struct {
 	interval    time.Duration
 	timeout     time.Duration
 	publish     Publisher
+	box         *outbox.Box
 }
 
 func (a *syncAgent) Name() string            { return "jokes-fetcher" }
@@ -52,6 +54,9 @@ func (a *syncAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := a.relayPending(ctx); err != nil {
+		return err
+	}
 
 	// Phase 1: fetch every provider and decide the whole cycle before
 	// any mutation. A failed cycle must apply no deletion and leave the
@@ -182,10 +187,12 @@ func (a *syncAgent) Run(ctx context.Context) error {
 	// are disjoint from all, so indexing can never resurrect them.
 	indexJokes(ctx, a.es, all)
 
-	if a.publish != nil && len(changed) > 0 {
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish("events.jokes.updated", data)
+	if len(changed) > 0 {
+		data, err := json.Marshal(changed)
+		if err != nil {
+			return err
 		}
+		return a.emit(ctx, "events.jokes.updated", data)
 	}
 	return nil
 }
@@ -224,4 +231,24 @@ func (a *syncAgent) acceptable(j Joke) bool {
 		return false
 	}
 	return true
+}
+
+// emit writes the change event to the durable outbox and relays it;
+// only an acked publish is marked sent (E2-P1-07). Without a box
+// (unit tests) it falls back to the direct error-returning publish.
+func (a *syncAgent) emit(ctx context.Context, subject string, payload []byte) error {
+	if a.box != nil {
+		return a.box.Enqueue(ctx, "jokes", subject, payload)
+	}
+	if a.publish != nil {
+		return a.publish(subject, payload)
+	}
+	return nil
+}
+
+func (a *syncAgent) relayPending(ctx context.Context) error {
+	if a.box != nil {
+		return a.box.Relay(ctx)
+	}
+	return nil
 }

@@ -60,10 +60,11 @@ func testService(t *testing.T, providers []provider) (*Service, *[]map[string]an
 	svc := &Service{
 		store: store, cache: testDictCache(t), providers: providers,
 		languages: parseLanguageSet(defaultLanguages), timeout: 5_000_000_000, // 5s
-		publish: func(subject string, data []byte) {
+		publish: func(subject string, data []byte) error {
 			var m map[string]any
 			json.Unmarshal(data, &m)
 			*published = append(*published, map[string]any{"subject": subject, "data": m})
+			return nil
 		},
 	}
 	return svc, published

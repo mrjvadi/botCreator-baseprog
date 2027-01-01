@@ -39,6 +39,8 @@ var probes = []serviceProbe{
 	{"weather", "geocode"},
 	{"dictionary", "languages"},
 	{"translation", "languages"},
+	{"cdn", "list"},
+	{"chart", "chart"},
 }
 
 // TriggerableAgents lists (service, agent) pairs the admin dashboard
@@ -204,6 +206,9 @@ func sanitizeProviderDetail(raw []byte) json.RawMessage {
 
 func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 	subject := "svc.v1." + p.Service + "." + p.Endpoint
+	if p.Service == "chart" {
+		subject = "svc.v1.currency.chart"
+	}
 	start := time.Now()
 	msg, err := c.requestAs(subject, []byte("{}"), "system:panel-probe", "readonly")
 	latency := time.Since(start).Milliseconds()
@@ -223,7 +228,18 @@ func (c *Client) probeOne(p serviceProbe, timeout time.Duration) ServiceStatus {
 // Trigger publishes to admin.trigger, the subject cmd/server's main.go
 // listens on (if it's running with NATS available) to call
 // core.Scheduler.Trigger for the named agent — see internal/core/agent.go.
-func (c *Client) Trigger(operator, role, service, agent string) error {
+// AgentAck is the server's real reply to an agent control command:
+// the command was applied (or refused) and the resulting paused
+// state is readable here, never fire-and-forget (F2-P1-09).
+type AgentAck struct {
+	OK      bool   `json:"ok"`
+	Service string `json:"service"`
+	Agent   string `json:"agent"`
+	Paused  bool   `json:"paused"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (c *Client) Trigger(operator, role, service, agent string) (AgentAck, error) {
 	return c.publishControl(operator, role, "admin.trigger", service, agent, "")
 }
 
@@ -234,34 +250,83 @@ func (c *Client) Trigger(operator, role, service, agent string) error {
 // 1:1 to one agent (tgju-fetcher/wallex-ws/tabdeal-ws — see
 // ProviderAgents below), so pausing that agent IS disabling the
 // provider, live, without inventing a second control mechanism.
-func (c *Client) Pause(operator, role, service, agent, reason string) error {
+func (c *Client) Pause(operator, role, service, agent, reason string) (AgentAck, error) {
 	return c.publishControl(operator, role, "admin.pause", service, agent, reason)
 }
-func (c *Client) Resume(operator, role, service, agent string) error {
+func (c *Client) Resume(operator, role, service, agent string) (AgentAck, error) {
 	return c.publishControl(operator, role, "admin.resume", service, agent, "")
 }
 
-func (c *Client) publishControl(operator, role, subject, service, agent, reason string) error {
+func (c *Client) publishControl(operator, role, subject, service, agent, reason string) (AgentAck, error) {
 	if c == nil || c.Bus == nil || c.NC == nil {
-		return errors.New("bus not connected")
+		return AgentAck{}, errors.New("bus not connected")
 	}
-	if !validAgentPair(service, agent) {
-		return errors.New("unknown agent pair")
+	if !c.ValidAgentPair(operator, role, service, agent) {
+		return AgentAck{}, errors.New("unknown agent pair")
 	}
-	// The pause reason travels downstream into the audit record
-	// (round 2); trigger/resume carry none.
 	payload, err := json.Marshal(map[string]any{
 		"service": service, "agent": agent,
 		"reason": reason, "confirm": reason != "",
 	})
 	if err != nil {
-		return err
+		return AgentAck{}, err
 	}
-	m := &nats.Msg{Subject: subject, Data: payload, Header: nats.Header{}}
-	if err := c.Bus.sign(m, subject, operator, role); err != nil {
-		return err
+	msg, err := c.requestAs(subject, payload, operator, role)
+	if err != nil {
+		return AgentAck{}, err
 	}
-	return c.NC.PublishMsg(m)
+	var ack AgentAck
+	if err := json.Unmarshal(msg.Data, &ack); err != nil {
+		return AgentAck{}, errors.New("invalid agent control ack")
+	}
+	if !ack.OK {
+		return ack, errors.New("agent control refused by server")
+	}
+	return ack, nil
+}
+
+// Registry is the live server registry: services, endpoints and
+// agents with paused state, read from admin.registry (F2-P1-07).
+type Registry struct {
+	Services []struct {
+		Name      string   `json:"name"`
+		Endpoints []string `json:"endpoints"`
+	} `json:"services"`
+	Agents []struct {
+		Service string `json:"service"`
+		Agent   string `json:"agent"`
+		Paused  bool   `json:"paused"`
+	} `json:"agents"`
+}
+
+func (c *Client) Registry(operator, role string) (Registry, error) {
+	var reg Registry
+	msg, err := c.requestAs("admin.registry", []byte("{}"), operator, role)
+	if err != nil {
+		return reg, err
+	}
+	if err := json.Unmarshal(msg.Data, &reg); err != nil {
+		return reg, errors.New("invalid registry reply")
+	}
+	return reg, nil
+}
+
+// ValidAgentPair accepts a preset pair or a pair in the live server
+// registry; a stale page naming an unknown agent is refused.
+func (c *Client) ValidAgentPair(operator, role, service, agent string) bool {
+	if validAgentPair(service, agent) {
+		return true
+	}
+	reg, err := c.Registry(operator, role)
+	if err != nil {
+		return false
+	}
+	for _, a := range reg.Agents {
+		if a.Service == service && a.Agent == agent {
+			return true
+		}
+	}
+	return false
 }
 
 // ProviderAgents maps each currency provider id (as shown in /providers'

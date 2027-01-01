@@ -2,6 +2,9 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
+	"log"
+	"os"
 	"sync"
 	"time"
 )
@@ -29,9 +32,47 @@ const maxSamples = 200
 type History struct {
 	mu      sync.Mutex
 	samples map[string][]Sample
+	file    string // ADMIN_HISTORY_FILE; empty = in-memory only, stated in the page
 }
 
-func NewHistory() *History { return &History{samples: make(map[string][]Sample)} }
+func NewHistory() *History {
+	h := &History{samples: make(map[string][]Sample), file: os.Getenv("ADMIN_HISTORY_FILE")}
+	if h.file != "" {
+		if data, err := os.ReadFile(h.file); err == nil {
+			var saved map[string][]Sample
+			if json.Unmarshal(data, &saved) == nil {
+				for svc, buf := range saved {
+					if len(buf) > maxSamples {
+						buf = buf[len(buf)-maxSamples:]
+					}
+					h.samples[svc] = buf
+				}
+			}
+		}
+	}
+	return h
+}
+
+// Persisted reports whether history survives a panel restart.
+func (h *History) Persisted() bool { return h.file != "" }
+
+func (h *History) persistLocked() {
+	if h.file == "" {
+		return
+	}
+	data, err := json.Marshal(h.samples)
+	if err != nil {
+		return
+	}
+	tmp := h.file + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		log.Printf("admin: history persist failed: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, h.file); err != nil {
+		log.Printf("admin: history persist rename failed: %v", err)
+	}
+}
 
 func (h *History) record(service string, s Sample) {
 	h.mu.Lock()
@@ -41,6 +82,7 @@ func (h *History) record(service string, s Sample) {
 		buf = buf[len(buf)-maxSamples:]
 	}
 	h.samples[service] = buf
+	h.persistLocked()
 }
 
 // Snapshot returns a copy of every service's accumulated samples — safe

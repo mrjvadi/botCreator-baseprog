@@ -10,7 +10,7 @@ import (
 func TestSyncAgentNoOpWithoutWordsLanguagesOrProviders(t *testing.T) {
 	store := newTestDictStore(t)
 	published := false
-	publish := func(string, []byte) { published = true }
+	publish := func(string, []byte) error { published = true; return nil }
 
 	cases := []*syncAgent{
 		{words: nil, languages: []string{"en"}, providers: []provider{&fakeDictProvider{name: "mediawiki"}}, store: store, publish: publish},
@@ -35,7 +35,7 @@ func TestSyncAgentFetchesUpsertsAndPublishesOnlyChanges(t *testing.T) {
 	var payloads [][]byte
 	agent := &syncAgent{
 		words: []string{"cat"}, languages: []string{"en"}, providers: []provider{fake}, store: store,
-		timeout: time.Second, publish: func(_ string, b []byte) { payloads = append(payloads, append([]byte(nil), b...)) },
+		timeout: time.Second, publish: func(_ string, b []byte) error { payloads = append(payloads, append([]byte(nil), b...)); return nil },
 	}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatalf("first run: %v", err)
@@ -75,7 +75,7 @@ func TestSyncAgentTriesFallbackProviderPerLanguage(t *testing.T) {
 	}}
 	agent := &syncAgent{
 		words: []string{"cat"}, languages: []string{"en"}, providers: []provider{miss, fallback}, store: store,
-		timeout: time.Second, publish: func(string, []byte) {},
+		timeout: time.Second, publish: func(string, []byte) error { ; return nil },
 	}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestSyncAgentSkipsInvalidWordsWithoutFailingTheRun(t *testing.T) {
 	agent := &syncAgent{
 		words:     []string{"", "cat"}, // "" fails normalizeWord and must just be skipped
 		languages: []string{"en"}, providers: []provider{fake}, store: store,
-		timeout: time.Second, publish: func(string, []byte) {},
+		timeout: time.Second, publish: func(string, []byte) error { ; return nil },
 	}
 	if err := agent.Run(context.Background()); err != nil {
 		t.Fatal(err)

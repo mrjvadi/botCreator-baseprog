@@ -171,6 +171,22 @@ func maskPreview(data []byte) string {
 		// fixed marker with its size reaches the browser.
 		return "[non-JSON payload masked]"
 	}
+	// A JSON string or string-array payload is masked whole: a bare
+	// string can carry a bearer token with no key to match.
+	switch v.(type) {
+	case string:
+		return "[string payload masked]"
+	case []any:
+		allStrings := true
+		for _, item := range v.([]any) {
+			if _, ok := item.(string); !ok {
+				allStrings = false
+			}
+		}
+		if allStrings && len(v.([]any)) > 0 {
+			return "[string payload masked]"
+		}
+	}
 	var mask func(any) any
 	mask = func(x any) any {
 		switch t := x.(type) {
@@ -190,6 +206,12 @@ func maskPreview(data []byte) string {
 				out[i] = mask(val)
 			}
 			return out
+		case string:
+			lower := strings.ToLower(t)
+			if strings.Contains(lower, "bearer ") || strings.Contains(lower, "token") {
+				return "[masked]"
+			}
+			return t
 		default:
 			return x
 		}

@@ -16,7 +16,9 @@ import (
 
 	"baseprog/internal/core"
 	platformconfig "baseprog/internal/platform/config"
+	"baseprog/internal/platform/outbox"
 	"baseprog/internal/platform/providerhttp"
+	"baseprog/internal/platform/svcx"
 )
 
 type Config struct {
@@ -33,25 +35,7 @@ type Service struct {
 
 const cacheTTL = 10 * time.Second
 
-type flexInt int
-
-func (n *flexInt) UnmarshalJSON(b []byte) error {
-	if string(b) == "null" {
-		*n = 0
-		return nil
-	}
-	s := strings.Trim(string(b), `"`)
-	if s == "" {
-		*n = 0
-		return nil
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
-		return err
-	}
-	*n = flexInt(v)
-	return nil
-}
+type flexInt = svcx.FlexInt
 
 func New(cfg Config) *Service {
 	if cfg.Mongo == nil {
@@ -103,7 +87,7 @@ func New(cfg Config) *Service {
 		interval: cfg.FetchInterval,
 		timeout:  cfg.CycleTimeout,
 		overlap:  cfg.DateOverlap,
-		publish:  cfg.Publish,
+		publish:  cfg.Publish, box: outbox.New(cfg.Mongo, "music", cfg.Publish),
 	}
 	return service
 }

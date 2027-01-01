@@ -1,19 +1,22 @@
 package movies
 
 import (
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 	"context"
 	"encoding/json"
 	"log"
 	"time"
 )
 
-type Publisher func(string, []byte)
+type Publisher = svcx.Publisher
 
 type tmdbAgent struct {
 	provider                   movieProvider
 	store                      *Store
 	interval, timeout, overlap time.Duration
 	publish                    Publisher
+	box                        *outbox.Box
 	now                        func() time.Time
 }
 
@@ -26,6 +29,9 @@ func (a *tmdbAgent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := a.relayPending(ctx); err != nil {
+		return err
+	}
 	now := time.Now
 	if a.now != nil {
 		now = a.now
@@ -83,18 +89,44 @@ func (a *tmdbAgent) Run(ctx context.Context) error {
 	if err := a.store.RecordChanges(ctx, changed, created); err != nil {
 		return err
 	}
-	if err := a.store.SetCursor(ctx, cycleEnd); err != nil {
-		return err
-	}
-	log.Printf("movies: %s fetched %d records (%d changed)", a.provider.Name(), len(movies), len(changed))
-	if a.publish != nil && len(changed) > 0 {
+	// Outbox before cursor: an unacked event keeps the cursor back
+	// so the window is re-walked and the event relays (E2-P1-07).
+	if len(changed) > 0 {
 		summaries := make(map[int64]MovieSummary, len(changed))
 		for id, movie := range changed {
 			summaries[id] = movie.Summary()
 		}
-		if payload, marshalErr := json.Marshal(summaries); marshalErr == nil {
-			a.publish("events.movies.updated", payload)
+		payload, err := json.Marshal(summaries)
+		if err != nil {
+			return err
 		}
+		if err := a.emit(ctx, "events.movies.updated", payload); err != nil {
+			return err
+		}
+	}
+	if err := a.store.SetCursor(ctx, cycleEnd); err != nil {
+		return err
+	}
+	log.Printf("movies: %s fetched %d records (%d changed)", a.provider.Name(), len(movies), len(changed))
+	return nil
+}
+
+// emit writes the change event to the durable outbox and relays it;
+// only an acked publish is marked sent (E2-P1-07). Without a box
+// (unit tests) it falls back to the direct error-returning publish.
+func (a *tmdbAgent) emit(ctx context.Context, subject string, payload []byte) error {
+	if a.box != nil {
+		return a.box.Enqueue(ctx, "movies", subject, payload)
+	}
+	if a.publish != nil {
+		return a.publish(subject, payload)
+	}
+	return nil
+}
+
+func (a *tmdbAgent) relayPending(ctx context.Context) error {
+	if a.box != nil {
+		return a.box.Relay(ctx)
 	}
 	return nil
 }

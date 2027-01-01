@@ -1,6 +1,8 @@
 package fortune
 
 import (
+	"baseprog/internal/platform/outbox"
+	"baseprog/internal/platform/svcx"
 	"context"
 	"encoding/json"
 	"log"
@@ -9,9 +11,8 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Publisher lets the agent announce corpus changes (e.g. on NATS). Nil
 // disables events.
-type Publisher func(subject string, data []byte)
+type Publisher = svcx.Publisher
 
 type corpusFetcher interface {
 	FetchAll(ctx context.Context) (map[string]Fortune, error)
@@ -30,6 +31,7 @@ type syncAgent struct {
 	interval time.Duration
 	timeout  time.Duration
 	publish  Publisher
+	box      *outbox.Box
 }
 
 func (a *syncAgent) Name() string            { return "ganjoor-hafez-sync" }
@@ -49,6 +51,9 @@ func (a *syncAgent) Run(ctx context.Context) error {
 	// the whole divan can take most of a 5-minute budget, leaving the
 	// Mongo upsert loop with ~0ms and failing every write with "context
 	// deadline exceeded" even though the fetch itself fully succeeded.
+	if err := a.relayPending(ctx); err != nil {
+		return err
+	}
 	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
 	items, err := a.client.FetchAll(fetchCtx)
 	cancel()
@@ -84,13 +89,32 @@ func (a *syncAgent) Run(ctx context.Context) error {
 			log.Printf("fortune: corpus version bump failed: %v", err)
 		}
 	}
+	// The payload is the new/changed map; a deletion-only sync
+	// publishes an empty map as the corpus-changed signal and never
+	// includes the deleted ghazal, so consumers cannot resurrect it.
+	data, err := json.Marshal(changed)
+	if err != nil {
+		return err
+	}
+	return a.emit(storeCtx, "events.fortune.updated", data)
+}
+
+// emit writes the change event to the durable outbox and relays it;
+// only an acked publish is marked sent (E2-P1-07). Without a box
+// (unit tests) it falls back to the direct error-returning publish.
+func (a *syncAgent) emit(ctx context.Context, subject string, payload []byte) error {
+	if a.box != nil {
+		return a.box.Enqueue(ctx, "fortune", subject, payload)
+	}
 	if a.publish != nil {
-		// The payload is the new/changed map; a deletion-only sync
-		// publishes an empty map as the corpus-changed signal and never
-		// includes the deleted ghazal, so consumers cannot resurrect it.
-		if data, err := json.Marshal(changed); err == nil {
-			a.publish("events.fortune.updated", data)
-		}
+		return a.publish(subject, payload)
+	}
+	return nil
+}
+
+func (a *syncAgent) relayPending(ctx context.Context) error {
+	if a.box != nil {
+		return a.box.Relay(ctx)
 	}
 	return nil
 }

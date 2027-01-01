@@ -12,22 +12,28 @@ import (
 // since 2022, so a fixed offset is a safe approximation, just one that
 // won't self-correct if that ever changes again.
 func loadTehranLocation(name string) *time.Location {
+	loc, _ := loadTimezone(name)
+	return loc
+}
+
+// loadTimezone reports validity: an empty or invalid configured
+// timezone is invalid (loud degraded daily, E2-P2-13), never a silent
+// fallback. Only missing tzdata for Asia/Tehran itself is valid with
+// the fixed +03:30 offset.
+func loadTimezone(name string) (*time.Location, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		log.Printf("fortune: timezone is empty; daily uses Asia/Tehran fallback")
-		name = "Asia/Tehran"
+		log.Printf("fortune: DEGRADED timezone is empty; daily unavailable until FORTUNE_TIMEZONE is set")
+		return time.UTC, false
 	}
 	if loc, err := time.LoadLocation(name); err == nil {
-		return loc
+		return loc, true
 	}
-	if name != "Asia/Tehran" {
-		log.Printf("fortune: invalid timezone %q; daily uses Asia/Tehran fallback", name)
-		if loc, err := time.LoadLocation("Asia/Tehran"); err == nil {
-			return loc
-		}
+	if name == "Asia/Tehran" {
+		return time.FixedZone("+0330", int((3*time.Hour + 30*time.Minute).Seconds())), true
 	}
-	// Only missing tzdata for Asia/Tehran gets the fixed offset.
-	return time.FixedZone("+0330", int((3*time.Hour + 30*time.Minute).Seconds()))
+	log.Printf("fortune: DEGRADED invalid timezone %q; daily unavailable until it is fixed", name)
+	return time.UTC, false
 }
 
 // tehranDate formats t as a calendar date (YYYY-MM-DD) in loc — the
