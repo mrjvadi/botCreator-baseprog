@@ -236,6 +236,10 @@ func withFallbacks(c platformconfig.ChartConfig) platformconfig.ChartConfig {
 
 // Name is the sub-identity inside currency; chart is not a
 // separately registered service (court C7).
+// Enabled reports the configured enabled flag; currency attaches
+// chart endpoints/agents only when true (checkpoint 92 A-1).
+func (s *Service) Enabled() bool { return s.cfg.Enabled }
+
 func (s *Service) Name() string    { return "chart" }
 func (s *Service) Version() string { return "v1" }
 

@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"strconv"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -126,7 +126,6 @@ func New(addr string, reg *core.Registry, deps Deps) *http.Server {
 			"owner": id.Owner,
 			// Page totals only, never labelled grand totals (A2-P2-12).
 			"page_download_bytes": down, "page_upload_bytes": up,
-			"download_bytes": down, "upload_bytes": up,
 			"limit": limit, "offset": offset, "has_more": hasMore,
 			"reports": reports,
 		})

@@ -194,19 +194,15 @@ func main() {
 		cdnStore.SetQuota(int64(cfg.Services.CDN.OwnerQuotaMB) << 20)
 	}
 	// Chart's whole view of cdn: save/delete with explicit owner;
-	// delete only ever removes the same owner's file.
-	saveFile := func(data []byte, filename, contentType, owner string) (string, string, error) {
-		meta, err := cdnStore.SaveWithOwner(data, filename, contentType, "", owner)
-		if err != nil {
-			return "", "", err
-		}
-		return meta.ID, fmt.Sprintf("%s/f/%s/%s", cfg.Services.CDN.PublicBaseURL, meta.ID, meta.Filename), nil
+	// delete only ever removes the same owner's file. Nil store is
+	// an explicit error, never a panic (checkpoint 92 A-1).
+	saveFile, deleteFile := chartFileFuncs(cdnStore, cfg.Services.CDN.PublicBaseURL)
+	// A disabled chart is never constructed: no agents, no
+	// subscription, no workers, no endpoint (A-1/A-2).
+	var chartSvc *chart.Service
+	if chartEnabled {
+		chartSvc = chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publishFor("chart"), Subscribe: subscribeFor("chart"), Request: request, SaveFile: saveFile, DeleteFile: deleteFile, Traffic: trafficRec})
 	}
-	deleteFile := func(id, owner string) error {
-		_, err := cdnStore.DeleteForOwner(id, owner)
-		return err
-	}
-	chartSvc := chart.New(chart.Config{ChartConfig: cfg.Services.Chart, Publish: publishFor("chart"), Subscribe: subscribeFor("chart"), Request: request, SaveFile: saveFile, DeleteFile: deleteFile, Traffic: trafficRec})
 
 	// Every service gets registered regardless of role — Registry just
 	// holds metadata (which endpoints/agents exist). What Role controls is
@@ -215,28 +211,46 @@ func main() {
 	// config.Load()); the shared Redis/Mongo/Elasticsearch clients built
 	// above are injected only into the services that use them.
 	reg := core.NewRegistry()
-	registerIf := func(enabled bool, svc core.Service) {
-		if enabled {
-			reg.Register(svc)
-		} else {
-			log.Printf("service %s disabled: no route, subject or agent", svc.Name())
-		}
+	// Constructors run only for enabled services (A-2): a disabled
+	// service is never built, so it cannot fatal, seed or write.
+	registerIf(reg, cfg.Services.Currency.Enabled, "currency", func() core.Service {
+		return currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("currency"), Subscribe: subscribeFor("currency"), Chart: chartSvc})
+	})
+	if chartEnabled && !cfg.Services.Currency.Enabled {
+		// Chart alone still serves its contract subject
+		// svc.v1.currency.chart, with no currency endpoint/agent.
+		reg.Register(chartOnlyService{chart: chartSvc})
 	}
-	registerIf(cfg.Services.Currency.Enabled, currency.New(currency.Config{CurrencyConfig: cfg.Services.Currency, Redis: redisClient, Mongo: mongoDB, Publish: bus.publishForErr("currency"), Subscribe: subscribeFor("currency"), Chart: chartSvc}))
-	registerIf(cfg.Services.News.Enabled, news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")}))
-	registerIf(cfg.Services.Movies.Enabled, movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")}))
-	registerIf(cfg.Services.Music.Enabled, music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")}))
-	registerIf(cfg.Services.Jokes.Enabled, jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publishFor("jokes")}))
-	registerIf(cfg.Services.Fortune.Enabled, fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("fortune")}))
-	registerIf(cfg.Services.Weather.Enabled, weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publishFor("weather")}))
-	registerIf(cfg.Services.Dictionary.Enabled, dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")}))
-	registerIf(cfg.Services.Translation.Enabled, translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")}))
-	registerIf(cfg.Services.Telegram.Enabled, telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")}))
-	if cdnEnabled {
-		reg.Register(cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec, Store: cdnStore}))
-	} else {
-		log.Printf("service cdn disabled: no route, subject or agent")
-	}
+	registerIf(reg, cfg.Services.News.Enabled, "news", func() core.Service {
+		return news.New(news.Config{NewsConfig: cfg.Services.News, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("news")})
+	})
+	registerIf(reg, cfg.Services.Movies.Enabled, "movies", func() core.Service {
+		return movies.New(movies.Config{MoviesConfig: cfg.Services.Movies, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("movies")})
+	})
+	registerIf(reg, cfg.Services.Music.Enabled, "music", func() core.Service {
+		return music.New(music.Config{MusicConfig: cfg.Services.Music, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("music")})
+	})
+	registerIf(reg, cfg.Services.Jokes.Enabled, "jokes", func() core.Service {
+		return jokes.New(jokes.Config{JokesConfig: cfg.Services.Jokes, Redis: redisClient, Mongo: mongoDB, Elasticsearch: esClient, Publish: publishFor("jokes")})
+	})
+	registerIf(reg, cfg.Services.Fortune.Enabled, "fortune", func() core.Service {
+		return fortune.New(fortune.Config{FortuneConfig: cfg.Services.Fortune, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("fortune")})
+	})
+	registerIf(reg, cfg.Services.Weather.Enabled, "weather", func() core.Service {
+		return weather.New(weather.Config{WeatherConfig: cfg.Services.Weather, Redis: redisClient, Publish: publishFor("weather")})
+	})
+	registerIf(reg, cfg.Services.Dictionary.Enabled, "dictionary", func() core.Service {
+		return dictionary.New(dictionary.Config{DictionaryConfig: cfg.Services.Dictionary, Redis: redisClient, Mongo: mongoDB, Publish: publishFor("dictionary")})
+	})
+	registerIf(reg, cfg.Services.Translation.Enabled, "translation", func() core.Service {
+		return translation.New(translation.Config{TranslationConfig: cfg.Services.Translation, Redis: redisClient, Publish: publishFor("translation")})
+	})
+	registerIf(reg, cfg.Services.Telegram.Enabled, "telegram", func() core.Service {
+		return telegram.New(telegram.Config{TelegramConfig: cfg.Services.Telegram, Subscribe: subscribeFor("telegram")})
+	})
+	registerIf(reg, cdnEnabled, "cdn", func() core.Service {
+		return cdn.New(cdn.Config{CDNConfig: cfg.Services.CDN, Traffic: trafficRec, Store: cdnStore})
+	})
 	// Register the next services here — add its typed config to
 	// ServicesConfig (internal/platform/config/services.go) and its
 	// default values (defaults.go); nothing else in this file changes.
@@ -364,6 +378,52 @@ func main() {
 	}
 	sched.Wait()
 	closeClients(redisClient, mongoClient)
+}
+
+// registerIf builds and registers a service only when enabled
+// (checkpoint 92 A-2): the constructor of a disabled service never
+// runs, so it cannot fatal on a nil client, read a catalog, seed,
+// backfill or write anything.
+func registerIf(reg *core.Registry, enabled bool, name string, build func() core.Service) {
+	if !enabled {
+		log.Printf("service %s disabled: not constructed, no route, subject or agent", name)
+		return
+	}
+	reg.Register(build())
+}
+
+// chartOnlyService serves chart alone (currency disabled, chart
+// enabled) under currency's name so the contract subject stays
+// svc.v1.currency.chart; it exposes only chart endpoints/agents.
+type chartOnlyService struct{ chart *chart.Service }
+
+func (s chartOnlyService) Name() string               { return "currency" }
+func (s chartOnlyService) Version() string            { return "v1" }
+func (s chartOnlyService) Endpoints() []core.Endpoint { return s.chart.Endpoints() }
+func (s chartOnlyService) Agents() []core.Agent       { return s.chart.Agents() }
+
+// chartFileFuncs is chart's whole view of cdn storage. A nil store
+// (cdn and chart storage not built) is an explicit error on save
+// and delete, never a nil dereference panic (A-1).
+func chartFileFuncs(store *cdn.Store, publicBaseURL string) (chart.FileSaver, chart.FileDeleter) {
+	save := func(data []byte, filename, contentType, owner string) (string, string, error) {
+		if store == nil {
+			return "", "", errors.New("chart: file storage unavailable (cdn store not built)")
+		}
+		meta, err := store.SaveWithOwner(data, filename, contentType, "", owner)
+		if err != nil {
+			return "", "", err
+		}
+		return meta.ID, fmt.Sprintf("%s/f/%s/%s", publicBaseURL, meta.ID, meta.Filename), nil
+	}
+	del := func(id, owner string) error {
+		if store == nil {
+			return errors.New("chart: file storage unavailable (cdn store not built)")
+		}
+		_, err := store.DeleteForOwner(id, owner)
+		return err
+	}
+	return save, del
 }
 
 // closeClients closes the shared Redis/Mongo clients on shutdown;

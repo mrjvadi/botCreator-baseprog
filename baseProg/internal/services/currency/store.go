@@ -135,6 +135,14 @@ var errHistoryUnavailable = errors.New("price history is unavailable")
 
 const keysSetKey = "currency:keys"
 
+// keysZSetKey is the lexicographically ordered index over the same
+// names (score 0 for all): paged reads (latest/keys) take one
+// ZRANGE page and ZCARD for total instead of scanning every key
+// (checkpoint 92 B-2). Maintained by the same upsert script that
+// maintains keysSetKey; a legacy set without the index is backfilled
+// once, atomically, on first paged read.
+const keysZSetKey = "currency:keys:z"
+
 // redisLocation resolves a raw store key to where it physically lives:
 // the hash key, and the price/json field names within that hash. See the
 // Store doc comment above for why this isn't always one hash per key.
@@ -181,8 +189,9 @@ const quoteHashTTL = 30 * 24 * time.Hour
 // redisLocation) share one hash across multiple sources, each writing
 // its own field pair.
 const upsertScriptSrc = `
-local keysSet = KEYS[#KEYS]
-local n = #KEYS - 1
+local keysSet = KEYS[#KEYS - 1]
+local keysZSet = KEYS[#KEYS]
+local n = #KEYS - 2
 local changed = {}
 for i = 0, n - 1 do
 	local key        = KEYS[i + 1]
@@ -214,6 +223,7 @@ for i = 0, n - 1 do
 			redis.call('HSET', key, seenField, seen)
 		end
 		redis.call('SADD', keysSet, name)
+		redis.call('ZADD', keysZSet, 0, name)
 		redis.call('EXPIRE', key, ttl)
 	end
 end
@@ -312,7 +322,7 @@ func (s *Store) upsert(ctx context.Context, q map[string]Quote, preserve bool) (
 	if len(kept) == 0 {
 		return nil, nil
 	}
-	keys = append(keys, keysSetKey)
+	keys = append(keys, keysSetKey, keysZSetKey)
 
 	res, err := upsertScript.Run(ctx, s.rdb, keys, argv...).Result()
 	if err != nil {
@@ -702,9 +712,80 @@ func (s *Store) Keys(ctx context.Context) ([]string, error) {
 	}
 	if len(stale) > 0 {
 		s.rdb.SRem(ctx, keysSetKey, stale...)
+		s.rdb.ZRem(ctx, keysZSetKey, stale...)
 	}
 	sort.Strings(live)
 	return live, nil
+}
+
+// backfillKeysIndexScript builds the ordered index from a legacy
+// keys set exactly once (only when the index is empty and the set is
+// not): one atomic migration scan, never a per-request scan.
+var backfillKeysIndexScript = redis.NewScript(`
+if redis.call('ZCARD', KEYS[2]) == 0 and redis.call('SCARD', KEYS[1]) > 0 then
+  for _, name in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+    redis.call('ZADD', KEYS[2], 0, name)
+  end
+end
+return redis.call('ZCARD', KEYS[2])
+`)
+
+// KeysPage returns one lexicographic page of live quote keys with
+// total and hasMore, reading only the page (plus refill past stale
+// members pruned from both indexes) — never the whole keyspace
+// (checkpoint 92 B-2). Total is ZCARD minus members pruned in this
+// call; a stale member beyond the page still counts until a page
+// reaches it, exactly as the set did before pruning.
+func (s *Store) KeysPage(ctx context.Context, offset, limit int) (page []string, total int, hasMore bool, err error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	total64, err := backfillKeysIndexScript.Run(ctx, s.rdb, []string{keysSetKey, keysZSetKey}).Int64()
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("currency store: keys page: %w", err)
+	}
+	total = int(total64)
+	page = []string{}
+	cursor := offset
+	for len(page) < limit && cursor < total {
+		want := limit - len(page)
+		names, err := s.rdb.ZRange(ctx, keysZSetKey, int64(cursor), int64(cursor+want-1)).Result()
+		if err != nil {
+			return nil, 0, false, fmt.Errorf("currency store: keys page: %w", err)
+		}
+		if len(names) == 0 {
+			break
+		}
+		cursor += len(names)
+		pipe := s.rdb.Pipeline()
+		cmds := make([]*redis.BoolCmd, len(names))
+		for i, name := range names {
+			redisKey, _, jsonField := s.redisLocation(name)
+			cmds[i] = pipe.HExists(ctx, redisKey, jsonField)
+		}
+		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+			return nil, 0, false, fmt.Errorf("currency store: keys page prune check: %w", err)
+		}
+		var stale []any
+		for i, name := range names {
+			if ok, err := cmds[i].Result(); err == nil && ok {
+				page = append(page, name)
+			} else {
+				stale = append(stale, name)
+			}
+		}
+		if len(stale) > 0 {
+			s.rdb.SRem(ctx, keysSetKey, stale...)
+			s.rdb.ZRem(ctx, keysZSetKey, stale...)
+			total -= len(stale)
+			cursor -= len(stale) // index shifted left under the cursor
+		}
+	}
+	hasMore = offset+len(page) < total
+	return page, total, hasMore, nil
 }
 
 func (s *Store) fetchedAt(ctx context.Context) (time.Time, error) {

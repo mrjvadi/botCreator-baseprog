@@ -164,6 +164,13 @@ func (a *symbolChangeAgent) emitIfChanged(ctx context.Context, sym SymbolRecord)
 	if res.Price < prev {
 		direction = "down"
 	}
+	// Record this event's own price before reading history/daily
+	// range, so the event's newest candle closes at its own price
+	// (checkpoint 92 B-1). Baseline still moves only after a
+	// successful publish below; a failed publish retries the same
+	// change and re-recording the same price only folds into the
+	// same minute candle.
+	a.svc.store.RecordSymbolPrice(ctx, sym.Symbol, res.Price)
 	dailyMin, dailyMax, haveDailyRange, err := a.svc.store.DailyRange(ctx, sym.Symbol)
 	if err != nil {
 		log.Printf("symbol-change-notifier: %s: daily range: %v", sym.Symbol, err)
@@ -187,7 +194,6 @@ func (a *symbolChangeAgent) emitIfChanged(ctx context.Context, sym SymbolRecord)
 		log.Printf("symbol-change-notifier: %s: publish failed, baseline kept: %v", sym.Symbol, err)
 		return false
 	}
-	a.svc.store.RecordSymbolPrice(ctx, sym.Symbol, res.Price)
 	if err := a.setLastPrice(ctx, sym.Symbol, res.Price); err != nil {
 		log.Printf("symbol-change-notifier: %s: baseline: %v", sym.Symbol, err)
 		return false

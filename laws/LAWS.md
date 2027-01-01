@@ -741,7 +741,8 @@
 - تست و مدرک: دارد — `baseProg/internal/core/transport/httpapi/metering_test.go:12-52`.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه موج 2 دادگاه 2027-01-01: نگهداری سقف‌دار است؛ گزارش مسموم ترافیک با backoff و dead-letter راه بقیه را نمی‌بندد، گزارش acked و شمارنده مصرف و audit قاعده نگهداری و سقف دارند و خطای Update گزارش می‌شود (A2-P1-16). حذف خودکار داده موجود تا تصمیم مالک درباره مدت نگهداری انجام نمی‌شود و فقط سقف و عبور از مسموم اعمال می‌شود. کلیدواژه موج 2: صف مسموم ترافیک dead letter | wave2 poison traffic queue dead letter retention cap
-- کلیدواژه: متر مصرف، شمارنده روزانه | metering, usage counter
+- اصلاحیه دور 2 موج 2 دادگاه 2027-01-01 (checkpoint 92 نقص A-3): گزارش enforce بی‌رزرو هم هر تلاشش شمرده می‌شود و همان backoff و dead-letter سقف 20 تلاش را دارد؛ رکورد dead می‌ماند و بی‌صدا حذف نمی‌شود و Pending از گزارش‌های مسموم در backoff عبور می‌کند تا گزارش سالم بعدی برسد؛ مسیر عادی ارسال و ack حفظ می‌شود. کلیدواژه موج 2: گزارش بی‌رزرو صف مسموم dead letter | wave2 round2 unreserved report poison queue dead letter backoff
+- کلیدواژه: متر مصرف، شمارنده روزانه، صف مسموم ترافیک dead letter، گزارش بی‌رزرو | metering, usage counter, poison traffic queue dead letter, unreserved report backoff
 
 ## بخش ADMIN
 
@@ -1068,7 +1069,8 @@
 - تست و مدرک: جزئی — پیش‌فرض chart در chart_test؛ enabled و telegram مشتق‌شده تست ندارد.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه موج 2 دادگاه 2027-01-01: enabled هر سرویس یک معنا دارد؛ سرویس خاموش route و subject و ایجنت ندارد و worker بدون CDN خاموش بالا می‌آید و enabled تلگرام فقط از credential مشتق است (A2-P1-07). کلیدواژه موج 2: سرویس خاموش endpoint ندارد | wave2 disabled service has no endpoint agent
-- کلیدواژه: پیش‌فرض، فعال بودن سرویس | defaults, service enabled
+- اصلاحیه دور 2 موج 2 دادگاه 2027-01-01 (checkpoint 92 نقص A-1 و A-2): سازنده سرویس خاموش اصلاً اجرا نمی‌شود؛ نه ساخت، نه نوشتن seed و backfill و ensureGram، نه fatal از Redis یا رجیستری خراب. chart خاموش با currency روشن هیچ route و subject و ایجنت chart ندارد؛ currency خاموش و chart روشن فقط سطح chart با همان subject قبلی svc.v1.currency.chart ثبت می‌شود و هیچ endpoint یا ایجنت currency ندارد؛ cdn خاموش و chart روشن store chart را می‌سازد و ذخیره فایل بدون store خطای صریح است نه panic؛ هر ترکیب currency و chart و cdn بدون panic و بدون route یا ایجنت اضافی است. کلیدواژه موج 2: سازنده سرویس خاموش اجرا نمی‌شود ترکیب currency chart cdn | wave2 round2 disabled constructor never runs currency chart cdn combination
+- کلیدواژه: پیش‌فرض، فعال بودن سرویس، سرویس خاموش endpoint ندارد، سازنده خاموش اجرا نمی‌شود | defaults, service enabled, disabled service has no endpoint agent, disabled constructor never runs
 
 ### LAW-BASEPROG-CONFIG-07 — مقدار نامعتبر env نباید بی‌صدا پیش‌فرض شود
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1290,8 +1292,9 @@
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه 2026-12-31 (موج 1 currency؛ Rule): A configured provider registry that is missing or malformed is a fatal, explicit startup error, never an empty registry with every source silently enabled; a source absent from a successfully loaded registry is disabled, not enabled. Dead config is removed or wired: the symbols seed path seeds an empty catalog (including gram, still draft until live proof), health multipliers come from typed config (yaml and env override the same fields), and malformed or typo'd currency yaml is a fatal explicit error. External inputs are bounded: websocket message size and silent-connection read deadline, HTTP body size, item/key counts, symbol/key shape, and subscription allowlists; unsubscribed or malformed upstream symbols are dropped, never stored. Connection registry for currency lives in laws/EXTERNAL-CONNECTIONS.md.
 - اصلاحیه 2026-12-31 (دور 2 موج 1 currency؛ Rule): When the catalog is empty and a seed path is configured, a missing, malformed or empty (no symbols declared) seed file is a fatal explicit startup error, never a log line with an empty catalog; a non-empty catalog still never reads the seed. Strict currency yaml decoding reads the whole file: a second yaml document after the first is a fatal explicit error, not silently ignored. Provider health future activity: activity more than 5 minutes in the future is degraded (not proof of health); activity up to 5 minutes in the future (for example +1 minute of clock skew) is within tolerance and may still be healthy. Currency source destination URLs from config are scheme-validated at startup (https/wss, plaintext http/ws only to a private or loopback host); the coinmarketcap cost and quota cap with automatic stop (part of B2-P1-12) remains explicitly open for the next cycle and is not claimed closed.
-- اصلاحیه موج 2 دادگاه 2027-01-01: گذار سلامت اتمیک است و موفقیت فقط با داده سالم ثبت می‌شود و فعالیت آینده در هر اندازه degraded است؛ سهمیه و هزینه provider سقف و شمارش credit و circuit breaker دارد و منبع scraping سقف نرخ اختصاصی دارد (B2-P2-01 و بخش quota و cost از B2-P1-12). کلیدواژه موج 2: گذار اتمیک سلامت سقف هزینه provider | wave2 atomic health transition provider cost quota circuit breaker
-- کلیدواژه: رجیستری منبع، غیرفعال کردن منبع، seed خراب، seed گمشده، سند دوم yaml، اعتبارسنجی scheme منبع، سقف هزینه quota | provider registry, disable source, fatal seed, missing seed, second yaml document, source scheme validation, quota cap
+- اصلاحیه موج 2 دادگاه 2027-01-01: گذار سلامت اتمیک است و موفقیت فقط با داده سالم ثبت می‌شود و فعالیت آینده بیش از 5 دقیقه degraded است و تا 5 دقیقه تلرانس ساعت است و می‌تواند healthy بماند؛ سهمیه و هزینه provider سقف و شمارش credit و circuit breaker دارد و منبع scraping سقف نرخ اختصاصی دارد (B2-P2-01 و بخش quota و cost از B2-P1-12). کلیدواژه موج 2: گذار اتمیک سلامت سقف هزینه provider | wave2 atomic health transition provider cost quota circuit breaker
+- اصلاحیه دور 2 موج 2 دادگاه 2027-01-01 (checkpoint 92 نقص B-3): سقف credit ماهانه coinmarketcap ماندگار در Redis است و با restart پروسه صفر نمی‌شود و رزرو credit اتمیک است؛ circuit breaker سهمیه و 429 حفظ و ماندگار است؛ مقدار نامعتبر CURRENCY_CMC_MONTHLY_CREDIT_CAP با نام متغیر و بدون مقدار fatal یا رد صریح است و هرگز بی‌صدا پیش‌فرض 12000 نمی‌شود. کلیدواژه موج 2: سقف credit ماندگار restart env نامعتبر | wave2 round2 durable credit cap restart invalid env fatal
+- کلیدواژه: رجیستری منبع، غیرفعال کردن منبع، seed خراب، seed گمشده، سند دوم yaml، اعتبارسنجی scheme منبع، سقف هزینه quota، سقف credit ماندگار | provider registry, disable source, fatal seed, missing seed, second yaml document, source scheme validation, quota cap, durable credit cap
 
 ### LAW-BASEPROG-CURRENCY-11 — ایجنت‌های دریافت: snapshot دوره‌ای و WebSocket زنده
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1303,7 +1306,8 @@
 - تست و مدرک: `agent_test.go` (2 تست)، تست handle هر منبع (`wallex_ws_test.go`، `tabdeal_ws_test.go`، `binance_ws_test.go`، `kraken_ws_test.go`، `nobitex_ws_test.go`، `biquote_ws_test.go`)
 - اشتباه نیازمند اصلاح: در متن قانون نقص رفتار فعلی ثبت شده است؛ اصلاح آن در صف ساخت و laws/reports/defects.md است و approved بودن قانون به معنای تأیید رفتار فعلی نیست.
 - اصلاحیه موج 2 دادگاه 2027-01-01: رویداد قیمت سن و stale و effective time و variant واحد دارد، baseline فقط پس از publish موفق جابه‌جا می‌شود، حرکت فقط-تبدیل‌واحد و coinmarketcap هم رویداد می‌سازد و اولین مشاهده در تاریخچه ثبت می‌شود و fingerprint فقط قیمت خام نیست (B2-P1-03). کلیدواژه موج 2: baseline پس از publish موفق رویداد قیمت | wave2 price event baseline after successful publish
-- کلیدواژه: ایجنت دریافت، فید زنده، پول دوره‌ای | ingestion agent, snapshot, websocket feed
+- اصلاحیه دور 2 موج 2 دادگاه 2027-01-01 (checkpoint 92 نقص B-1): قیمت خود رویداد پیش از خواندن history و daily range در تاریخچه ثبت می‌شود تا کندل تازه رویداد همان قیمت رویداد را داشته باشد؛ baseline فقط پس از publish موفق جابه‌جا می‌شود و publish شکست‌خورده retry می‌شود و اولین مشاهده بدون اعلام change baseline و در تاریخچه ثبت می‌شود. کلیدواژه موج 2: تاریخچه رویداد قیمت خود رویداد | wave2 round2 price event history includes own price
+- کلیدواژه: ایجنت دریافت، فید زنده، پول دوره‌ای، تاریخچه رویداد قیمت خود رویداد، baseline پس از publish موفق | ingestion agent, snapshot, websocket feed, price event history own price, baseline after successful publish
 
 ### LAW-BASEPROG-CURRENCY-12 — نرمال‌سازی واحد در لحظه ورود، per-source
 - وضعیت: approved — تاریخ: 2026-12-31
@@ -1526,7 +1530,7 @@
 - تست و مدرک: تست‌های store و history_rollup و freshness در همین چرخه؛ نتیجه واقعی در گزارش چرخه ساخت ثبت است.
 - اشتباه نیازمند اصلاح: ایجنت rollup روزانه هنوز فقط با فعال‌سازی صریح config روشن می‌شود؛ تا روشن‌شدن در تولید، پلکان روی داده زنده اثبات نشده است.
 - اصلاحیه 2026-12-31 (اصلاح حکم REJECT بازرس سرویس 1): نشان `merged_srcs` روی نوشتن اول rollup، استثنای تغییر متادیتا در قیمت ثابت، TTL ردیس از ثابت واحد `quoteHashTTL` (نه عدد ثابت جدا در Lua) و ثبت کلید در ست کلیدها روی هر تحویل (حتی بدون تغییر قیمت) صریح شد.
-- اصلاحیه موج 2 دادگاه 2027-01-01: ست کلیدهای Redis pruning و fetched_at و health TTL دارند، خواندن latest و keys و symbols سقف و صفحه‌بندی و hours سقف دارد و blob خراب فقط همان منبع را می‌اندازد؛ OHLC با ترتیب timestamp و سقف batch و maxTimeMS و قفل rollup توزیع‌شده یا اثبات تک‌replica است (B2-P1-11 و B2-P2-06). کلیدواژه موج 2: pruning ست کلید صفحه‌بندی خواندن | wave2 redis key pruning pagination hours cap ohlc order
+- اصلاحیه موج 2 دادگاه 2027-01-01: ست کلیدهای Redis pruning و fetched_at و health TTL دارند، خواندن latest و keys و symbols سقف و صفحه‌بندی کامل با total و has_more و hours سقف دارد و latest بدون items از ایندکس مرتب صفحه می‌خواند نه اسکن همه کلیدها و blob خراب فقط همان منبع را می‌اندازد؛ OHLC با ترتیب timestamp و سقف batch و maxTimeMS و قفل rollup توزیع‌شده یا اثبات تک‌replica است (B2-P1-11 و B2-P2-06). کلیدواژه موج 2: pruning ست کلید صفحه‌بندی خواندن | wave2 redis key pruning pagination hours cap ohlc order
 - کلیدواژه: ذخیره قیمت، کندل دقیقه‌ای، نگهداری پلکانی، حذف داده تکراری، ایندکس، انقضا | price storage, price storage, price storage, minute candle, tiered retention, deduplication, index, TTL
 
 ### LAW-BASEPROG-CURRENCY-31 — نرخ TON و سن واقعی: گیت تازگی مسیر پولی در خود currency
@@ -1891,7 +1895,8 @@
 - تست و مدرک: ندارد (نبود رفتار تست‌پذیر در این پکیج).
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه موج 2 دادگاه 2027-01-01: ارسال تلگرام از کلاینت مشترک platform می‌گذرد و تکرارزدایی و retry و سقف نرخ در همان کلاینت است و توکن در خطا و لاگ نمی‌آید (C-P2-16). کلیدواژه موج 2: کلاینت مشترک تلگرام تکرارزدایی | wave2 shared telegram client dedup retry
-- کلیدواژه: بدون ذخیره، بدون تکرارزدایی، stateless, no storage, no dedup
+- اصلاحیه دور 2 موج 2 دادگاه 2027-01-01 (checkpoint 92 نقص C-1): Redact کلاینت مشترک همه فرم‌های توکن را می‌پوشاند: raw و PathEscape و QueryEscape و percent-encoding کامل با حروف بزرگ و کوچک و ترکیب آن‌ها (%3a و %2d و %5f و %2b و %2f و مانند آن). کلیدواژه موج 2: redact percent حروف کوچک توکن | wave2 round2 redact lowercase percent token
+- کلیدواژه: بدون ذخیره، بدون تکرارزدایی، stateless, no storage, no dedup، redact توکن percent | redact lowercase percent token
 
 ## بخش NEWS
 - اصلاحیه موج 1: تکرارزدایی رویداد با event_id در حافظه سقف‌دار و TTLدار انجام می‌شود و رویداد تکراری پیام دوم نمی‌سازد؛ این حافظه وضعیت حساب و اجاره نیست.
@@ -3386,7 +3391,8 @@
 - تست و مدرک: برنامه ساخت و تست در متن وضعیت همین مدخل و حکم دادگاه تخصصی آمده است؛ تا ساخته‌شدن، مدرک اجرا وجود ندارد و قابلیت زنده فرض نمی‌شود.
 - اشتباه نیازمند اصلاح: اشتباه جداگانه‌ای برای این قانون در حکم ثبت نشده است؛ نقص‌های مرتبط در laws/reports/defects.md آمده‌اند.
 - اصلاحیه موج 2 دادگاه 2027-01-01: خواندن مصرف صفحه‌بندی و بازه زمانی و برچسب روشن جمع دارد و جمع صفحه جمع کل جا زده نمی‌شود و مصرف دیگری دیده نمی‌شود (A2-P2-12). کلیدواژه موج 2: صفحه‌بندی مصرف ترافیک | wave2 traffic usage pagination range
-- کلیدواژه: دیدن مصرف خود، حریم بین پروژه‌ها | own consumption only, cross-project privacy
+- اصلاحیه دور 2 موج 2 دادگاه 2027-01-01 (مشاهده checkpoint 92): پاسخ مصرف فقط page_download_bytes و page_upload_bytes دارد و برچسب قدیمی download_bytes و upload_bytes با جمع صفحه حذف است تا جمع کل خوانده نشود. کلیدواژه موج 2: برچسب جمع صفحه مصرف | wave2 round2 page download bytes label
+- کلیدواژه: دیدن مصرف خود، حریم بین پروژه‌ها، صفحه‌بندی مصرف ترافیک، برچسب جمع صفحه | own consumption only, cross-project privacy, traffic usage pagination, page download bytes
 
 ### LAW-BASEPROG-TRAFFIC-09 — قرارداد رسمی خواندن مصرف و گزارش دوره‌ای
 - وضعیت: draft — تاریخ: 2026-12-31؛ دلیل draft: draft — چنین قراردادی امروز نیست. برنامه ساخت: endpoint و subject خواندن مصرف، تجمیع روزانه، تست اینکه credential یک پروژه با هیچ فیلتری داده پروژه دیگر را نمی‌گیرد.

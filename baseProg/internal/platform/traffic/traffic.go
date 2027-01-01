@@ -480,10 +480,18 @@ func (r *Recorder) deliver(ctx context.Context, rep Report) Report {
 	if r.sender == nil || !r.enforce {
 		return rep
 	}
+	if rep.Status == "dead" || rep.Status == "acked" {
+		return rep // terminal: attempts never grow past the cap
+	}
 	if len(rep.ReservationIDs) == 0 {
 		// A queued shadow report from before enforcement has no
-		// reservation to reconcile against: it stays pending for
-		// reconciliation, it is never sent as a bare deduction.
+		// reservation to reconcile against: it is never sent as a
+		// bare deduction. The attempt still counts (checkpoint 92
+		// A-3): the same backoff and dead-letter cap as a failed
+		// send applies, so 100 such reports cannot block the queue
+		// forever; the dead record stays stored, never dropped.
+		rep.Attempts++
+		rep.UpdatedAt = r.now().UTC()
 		rep.LastError = ErrReportWithoutReservation.Error()
 		return r.failDelivery(ctx, rep)
 	}

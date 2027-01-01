@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // coinmarketcapClient is a broad-coverage global crypto source — "every
@@ -35,6 +37,7 @@ type coinmarketcapClient struct {
 	apiKey string
 	http   *http.Client
 	budget *providerBudget
+	redis  *redis.Client // durable credit cap/breaker (B-3); nil = in-memory (tests)
 }
 
 type coinmarketcapResponse struct {
@@ -75,7 +78,12 @@ func (c *coinmarketcapClient) httpClient() *http.Client {
 
 func (c *coinmarketcapClient) fetchAll(ctx context.Context) (map[string]Quote, error) {
 	if c.budget == nil {
-		c.budget = newProviderBudget("CURRENCY_CMC_MONTHLY_CREDIT_CAP", 12000, 20)
+		budget, err := newProviderBudget("CURRENCY_CMC_MONTHLY_CREDIT_CAP", 12000, 20)
+		if err != nil {
+			// Invalid cap env is explicit, never a silent default (B-3).
+			return nil, fmt.Errorf("coinmarketcap: %w", err)
+		}
+		c.budget = budget.withRedis(c.redis, "coinmarketcap")
 	}
 	if err := c.budget.reserve(); err != nil {
 		return nil, fmt.Errorf("coinmarketcap: %w", err)

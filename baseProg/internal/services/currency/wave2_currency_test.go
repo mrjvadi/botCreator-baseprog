@@ -91,7 +91,10 @@ func TestWave2AmbiguousBridgeDropped(t *testing.T) {
 
 // B2-P1-12: provider budget cap and circuit breaker.
 func TestWave2ProviderBudget(t *testing.T) {
-	b := newProviderBudget("CURRENCY_TEST_CAP_UNSET", 40, 20)
+	b, err := newProviderBudget("CURRENCY_TEST_CAP_UNSET", 40, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := b.reserve(); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +104,10 @@ func TestWave2ProviderBudget(t *testing.T) {
 	if err := b.reserve(); err == nil || !strings.Contains(err.Error(), "cap") {
 		t.Fatalf("third call must hit cap, err=%v", err)
 	}
-	b2 := newProviderBudget("CURRENCY_TEST_CAP_UNSET", 1000, 20)
+	b2, err := newProviderBudget("CURRENCY_TEST_CAP_UNSET", 1000, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b2.trip(time.Hour)
 	if err := b2.reserve(); err == nil {
 		t.Fatal("open circuit must refuse")

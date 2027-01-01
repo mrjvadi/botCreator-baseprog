@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -38,32 +39,31 @@ func ValidBaseURL(raw string) bool {
 	return !strings.Contains(host, ".")
 }
 
-// Redact masks a token in raw, PathEscape and QueryEscape forms.
+// Redact masks a token in every form it can reach a log or error:
+// raw, PathEscape, QueryEscape (space as +) and percent-encoding of
+// any byte with upper, lower or mixed hex (%3A, %3a, %2d, %5f,
+// %2b, %2f — checkpoint 92 C-1). Each byte matches either itself or
+// its %XX form case-insensitively, so no combination survives.
 func Redact(s, token string) string {
 	if token == "" {
 		return s
 	}
-	s = strings.ReplaceAll(s, token, "[redacted]")
-	if esc := url.PathEscape(token); esc != token {
-		s = strings.ReplaceAll(s, esc, "[redacted]")
-	}
-	if esc := url.QueryEscape(token); esc != token {
-		s = strings.ReplaceAll(s, esc, "[redacted]")
-	}
-	// Full percent-encoding variant (every non-alphanumeric byte).
 	var b strings.Builder
+	b.WriteString("(?i)")
 	for i := 0; i < len(token); i++ {
 		c := token[i]
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
-			b.WriteByte(c)
-		} else {
-			fmt.Fprintf(&b, "%%%02X", c)
+		b.WriteString("(?:")
+		b.WriteString(regexp.QuoteMeta(string(c)))
+		if c == ' ' {
+			b.WriteString(`|\+`)
 		}
+		fmt.Fprintf(&b, "|%%%02x)", c)
 	}
-	if esc := b.String(); esc != token {
-		s = strings.ReplaceAll(s, esc, "[redacted]")
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return strings.ReplaceAll(s, token, "[redacted]")
 	}
-	return s
+	return re.ReplaceAllString(s, "[redacted]")
 }
 
 type Client struct {

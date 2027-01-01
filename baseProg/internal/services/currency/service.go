@@ -242,7 +242,11 @@ func New(cfg Config) *Service {
 			// service. Same pattern TMDB/DeepL use elsewhere in this platform.
 			log.Printf("coinmarketcap: COINMARKETCAP_API_KEY not set — source disabled")
 		} else {
-			coinmarketcap := &coinmarketcapClient{url: cfg.CoinMarketCapURL, apiKey: cfg.CoinMarketCapAPIKey, http: &http.Client{Timeout: coinmarketcapTimeout}}
+			budget, err := newProviderBudget("CURRENCY_CMC_MONTHLY_CREDIT_CAP", 12000, 20)
+			if err != nil {
+				log.Fatalf("currency: %v", err)
+			}
+			coinmarketcap := &coinmarketcapClient{url: cfg.CoinMarketCapURL, apiKey: cfg.CoinMarketCapAPIKey, http: &http.Client{Timeout: coinmarketcapTimeout}, redis: cfg.Redis, budget: budget.withRedis(cfg.Redis, "coinmarketcap")}
 			// chunked publish: a single fetch can change thousands of keys at once
 			// (up to 5000) — publishing that as one raw-subject
 			// message blows past NATS's max
@@ -300,7 +304,7 @@ func New(cfg Config) *Service {
 		agents = append(agents, &usdtPegAdjustAgent{svc: svc, store: store, subscribe: cfg.Subscribe, publish: cfg.Publish, reconnectDelay: cfg.WSReconnectDelay})
 		agents = append(agents, &fiatRateAgent{store: store, subscribe: cfg.Subscribe, publish: cfg.Publish, reconnectDelay: cfg.WSReconnectDelay})
 	}
-	if cfg.Chart != nil {
+	if cfg.Chart != nil && cfg.Chart.Enabled() {
 		svc.chartSvc = cfg.Chart
 		agents = append(agents, cfg.Chart.Agents()...)
 	}
@@ -421,15 +425,20 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	var quotes map[string]Quote
 	var fetchedAt time.Time
+	total, hasMore := 0, false
 	if len(items) == 0 {
-		names, kerr := s.store.Keys(ctx)
+		// One ordered-index page, never a full key scan (B-2).
+		pageNames, t, hm, kerr := s.store.KeysPage(ctx, offset, limit)
 		if kerr != nil {
 			return nil, kerr
 		}
-		pageNames, _ := pageSlice(names, limit, offset)
+		total, hasMore = t, hm
 		quotes, fetchedAt, err = s.store.Some(ctx, pageNames)
 	} else {
-		quotes, fetchedAt, err = s.store.Some(ctx, items)
+		total = len(items)
+		pageItems, hm := pageSlice(items, limit, offset)
+		hasMore = hm
+		quotes, fetchedAt, err = s.store.Some(ctx, pageItems)
 	}
 	if err != nil {
 		return nil, err
@@ -441,10 +450,14 @@ func (s *Service) latest(ctx context.Context, req []byte) ([]byte, error) {
 		}
 		quotes[k] = converted
 	}
+	if quotes == nil {
+		quotes = map[string]Quote{}
+	}
 	return json.Marshal(map[string]any{
 		"fetched_at": fetchedAt,
 		"count":      len(quotes),
-		"limit":      limit, "offset": offset,
+		"total":      total, "has_more": hasMore,
+		"limit": limit, "offset": offset,
 		"quotes": quotes,
 	})
 }
@@ -649,12 +662,10 @@ func (s *Service) keys(ctx context.Context, req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.store.Keys(ctx)
+	page, total, hasMore, err := s.store.KeysPage(ctx, offset, limit)
 	if err != nil {
 		return nil, err
 	}
-	total := len(keys)
-	page, hasMore := pageSlice(keys, limit, offset)
 	if page == nil {
 		page = []string{}
 	}
